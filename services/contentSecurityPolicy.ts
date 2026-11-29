@@ -11,7 +11,7 @@ export const CONTENT_SECURITY_POLICY = {
   fontSrc: ["'self'", 'data:'],
   // Listing photos, avatars and map tiles come from several HTTPS hosts and uploads.
   imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-  connectSrc: ["'self'", 'https://*.googleapis.com', 'https://*.firebaseio.com', 'wss://*.firebaseio.com', 'https://*.firebaseapp.com', 'https://geo.api.gouv.fr', 'https://maps.googleapis.com'],
+  connectSrc: ["'self'", 'https://*.googleapis.com', 'https://*.firebaseio.com', 'wss://*.firebaseio.com', 'https://*.firebaseapp.com', 'https://geo.api.gouv.fr', 'https://data.geopf.fr', 'https://maps.googleapis.com'],
   frameSrc: ["'self'", 'https://*.firebaseapp.com', 'https://apis.google.com', 'https://accounts.google.com'],
   workerSrc: ["'self'", 'blob:'],
   objectSrc: ["'none'"],

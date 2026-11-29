@@ -1,6 +1,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { FrenchCityAutocomplete } from './FrenchCityAutocomplete';
+import { FrenchAddressAutocomplete } from './FrenchAddressAutocomplete';
 import { MapPin } from 'lucide-react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 
@@ -23,8 +24,13 @@ interface CityAutocompleteProps {
   isAddressMode?: boolean;
 }
 
+// Google Places only works with a Maps key; without one, addresses come from the free national address base.
+const GOOGLE_MAPS_KEY = (typeof process !== 'undefined' && process.env?.GOOGLE_MAPS_PLATFORM_KEY) || '';
+const hasMapsKey = Boolean(GOOGLE_MAPS_KEY) && GOOGLE_MAPS_KEY !== 'YOUR_API_KEY';
+
 export const CityAutocomplete: React.FC<CityAutocompleteProps> = (props) =>
-  props.isAddressMode ? <GoogleAddressAutocomplete {...props} /> : <FrenchCityAutocomplete {...props} />;
+  !props.isAddressMode ? <FrenchCityAutocomplete {...props} />
+    : hasMapsKey ? <GoogleAddressAutocomplete {...props} /> : <FrenchAddressAutocomplete {...props} />;
 
 const GoogleAddressAutocomplete: React.FC<CityAutocompleteProps> = ({ 
   value, 
