@@ -1,8 +1,8 @@
-import { PRICE_COMPARISON, comparisonNotice, comparisonStayLabel, havenIsCheapest } from '../services/priceComparison';
+import { PRICE_COMPARISON, comparisonNotice, havenIsCheapest } from '../services/priceComparison';
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, KeyRound, Search, CalendarRange } from 'lucide-react';
+import { ArrowRight, Check, Info, KeyRound, Search, CalendarRange, ShieldCheck, Sofa } from 'lucide-react';
 import { Reveal } from '../components/Reveal';
 import { HomeSearchPreview } from '../components/HomeSearchPreview';
 import { Logo } from '../components/Logo';
@@ -16,11 +16,17 @@ import { UserRole } from '../types';
 const container = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
 const sectionTitle = 'font-heading text-[2.25rem] font-normal leading-[1.08] text-haven-ink sm:text-5xl md:text-[3.5rem]';
 const lead = 'text-base leading-relaxed text-haven-stone sm:text-[17px]';
-const pillDark = 'inline-flex min-h-11 items-center gap-2 rounded-full bg-haven-navy px-5 text-sm font-semibold text-white hover:bg-haven-navy-deep';
 const pillLight = 'inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-haven-ink hover:bg-haven-sand';
 
+// The three promises: one icon each, all on the same soft gray (Paul's texts come from the translations, unchanged).
+const VALUES = [
+  { key: 'value.flexibility', icon: CalendarRange, card: 'bg-haven-sand', badge: 'bg-white text-haven-red', title: 'text-haven-ink', text: 'text-haven-stone' },
+  { key: 'value.community', icon: ShieldCheck, card: 'bg-haven-sand', badge: 'bg-white text-haven-red', title: 'text-haven-ink', text: 'text-haven-stone' },
+  { key: 'value.ready', icon: Sofa, card: 'bg-haven-sand', badge: 'bg-white text-haven-red', title: 'text-haven-ink', text: 'text-haven-stone' },
+] as const;
+
 /** The end of the sentence changes on its own, softly (blur and scale), like a thought being completed. */
-const SITUATIONS = ['semaines d’alternance', 'stages de six mois', 'missions de quelques semaines', 'allers-retours entre deux villes'];
+const SITUATIONS = ['semaines d’alternance', 'stages', 'missions professionnelles', 'allers-retours entre deux villes'];
 
 function RotatingSituation() {
   const [index, setIndex] = useState(0);
@@ -43,9 +49,8 @@ function RotatingSituation() {
 }
 
 const PROMISES = [
-  'Quelques nuits ou plusieurs mois, selon votre besoin',
+  'Quelques nuits ou plusieurs semaines, selon votre besoin',
   'Plusieurs périodes de l’année réservées en une seule fois',
-  'Un logement meublé et équipé, prêt à vivre',
   'Des logements contrôlés et des membres vérifiés',
   'Remboursement intégral plus de 14 jours avant l’arrivée',
   'Paiement en ligne sécurisé',
@@ -86,8 +91,7 @@ export const Home: React.FC = () => {
         </div>
 
         <div className="relative z-10 w-full max-w-4xl animate-fade-in-up text-center">
-          <p className="text-sm text-white/75">Colocation flexible</p>
-          <h1 className="mx-auto mt-4 max-w-3xl font-heading text-[2.6rem] font-normal leading-[1.04] text-white sm:text-6xl md:text-7xl">
+          <h1 className="mx-auto max-w-3xl font-heading text-[2.6rem] font-normal leading-[1.04] text-white sm:text-6xl md:text-7xl">
             {t('hero.title')}
           </h1>
           <p className="mx-auto mt-5 max-w-xl px-2 text-[15px] leading-relaxed text-white/75 md:text-base">
@@ -100,18 +104,22 @@ export const Home: React.FC = () => {
       </div>
 
       {/* SIGNATURE: who Haven is for, in one sentence that completes itself. */}
-      <section className={`${container} py-20 text-center md:py-28`}>
+      <section className={`${container} pb-8 pt-16 text-center md:pb-16 md:pt-28`}>
         <p className="font-heading text-[2rem] leading-[1.15] text-haven-ink sm:text-5xl">
-          Un chez-vous pour vos <RotatingSituation />
+          Une colocation prête à vivre, pour vos <RotatingSituation />
         </p>
       </section>
 
-      {/* VALUES: three promises, plain columns separated by thin rules. */}
+      {/* VALUES: three promises as tinted cards, each with its own icon, so the eye has somewhere to land. */}
       <section className={`${container} pb-20 md:pb-28`}>
-        <div className="grid gap-x-10 gap-y-12 md:grid-cols-3">
-          {(['value.flexibility', 'value.community', 'value.ready'] as const).map((key, index) => <Reveal key={key} delay={index * 60} className="border-t border-haven-gray pt-6">
-            <h2 className="font-heading text-3xl font-normal leading-tight text-haven-ink sm:text-[2.25rem]">{t(`${key}.title` as 'value.flexibility.title')}</h2>
-            <p className="mt-4 text-[15px] leading-relaxed text-haven-stone sm:text-base">{t(`${key}.desc` as 'value.flexibility.desc')}</p>
+        <div className="grid gap-4 md:grid-cols-3 md:gap-5">
+          {VALUES.map(({ key, icon: Icon, card, badge, title, text }, index) => <Reveal key={key} delay={index * 60} className={`flex flex-col rounded-[1.75rem] p-7 sm:p-8 ${card}`}>
+            <div className="flex items-center justify-between">
+              <span className={`flex h-14 w-14 items-center justify-center rounded-2xl ${badge}`}><Icon size={26} strokeWidth={1.6} aria-hidden="true" /></span>
+              <span className={`font-heading text-2xl ${text} opacity-60`} aria-hidden="true">0{index + 1}</span>
+            </div>
+            <h2 className={`mt-8 font-heading text-[1.75rem] font-normal leading-tight sm:text-[2rem] ${title}`}>{t(`${key}.title` as 'value.flexibility.title')}</h2>
+            <p className={`mt-3 text-[15px] leading-relaxed sm:text-base ${text}`}>{t(`${key}.desc` as 'value.flexibility.desc')}</p>
           </Reveal>)}
         </div>
       </section>
@@ -131,18 +139,18 @@ export const Home: React.FC = () => {
         </Reveal>
       </section>
 
-      {/* HOW IT WORKS: three plain steps in a soft panel. */}
+      {/* HOW IT WORKS: the title sits on the page, like the other section titles; the steps in a soft panel. */}
       <section className={`${container} pb-20 md:pb-28`}>
-        <Reveal className="grid gap-10 rounded-[2rem] bg-haven-sand p-7 sm:p-10 md:grid-cols-[0.8fr_1.2fr] md:gap-16 md:p-14">
-          <div>
-            <h2 className={sectionTitle}>Comment ça marche</h2>
-            <Link to="/how-it-works" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 px-5 text-sm font-semibold text-haven-ink hover:bg-white">
-              En savoir plus <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-          <ol className="space-y-8">
-            {STEPS.map(({ icon: Icon, title, text }) => <li key={title} className="flex gap-5">
-              <Icon size={26} strokeWidth={1.5} className="mt-0.5 shrink-0 text-haven-navy" aria-hidden="true" />
+        <Reveal className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <h2 className={sectionTitle}>Comment ça marche</h2>
+          <Link to="/how-it-works" className="inline-flex min-h-11 shrink-0 items-center gap-2 self-start rounded-full border border-gray-300 px-5 text-sm font-semibold text-haven-ink hover:bg-haven-sand md:self-auto">
+            En savoir plus <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </Reveal>
+        <Reveal delay={60} className="mt-10 rounded-[2rem] bg-haven-sand p-7 sm:p-10 md:p-14">
+          <ol className="grid gap-8 md:grid-cols-3 md:gap-10">
+            {STEPS.map(({ icon: Icon, title, text }) => <li key={title} className="flex gap-5 md:flex-col md:gap-4">
+              <Icon size={26} strokeWidth={1.5} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />
               <div>
                 <h3 className="text-lg font-semibold text-haven-ink sm:text-xl">{title}</h3>
                 <p className="mt-2 text-[15px] leading-relaxed text-haven-stone">{text}</p>
@@ -152,22 +160,22 @@ export const Home: React.FC = () => {
         </Reveal>
       </section>
 
-      {/* THE PROBLEM: figures set large, separated by thin rules. */}
+      {/* THE PROBLEM: figures set large in red, each on a soft gray card like the promises above. */}
       <section className={`${container} pb-20 md:pb-28`}>
         <div className="max-w-3xl">
           <h2 className={sectionTitle}>{t('stats.title')}</h2>
           <p className={`mt-5 ${lead}`}>{t('stats.subtitle')}</p>
         </div>
-        <div className="mt-12 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
-          {([['stats.stat1.val', 'stats.stat1.label'], ['stats.stat2.val', 'stats.stat2.label'], ['stats.stat3.val', 'stats.stat3.label'], ['stats.stat4.val', 'stats.stat4.label']] as const).map(([value, label], index) => <Reveal key={value} delay={index * 60} className="border-t border-haven-gray pt-6">
-            <span className="block font-heading text-5xl leading-none text-haven-ink">{t(value)}</span>
+        <div className="mt-10 grid gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-4">
+          {([['stats.stat1.val', 'stats.stat1.label'], ['stats.stat2.val', 'stats.stat2.label'], ['stats.stat3.val', 'stats.stat3.label'], ['stats.stat4.val', 'stats.stat4.label']] as const).map(([value, label], index) => <Reveal key={value} delay={index * 60} className="rounded-[1.75rem] bg-haven-sand p-7 sm:p-8">
+            <span className="block font-heading text-5xl leading-none text-haven-red">{t(value)}</span>
             <p className="mt-4 text-[15px] leading-relaxed text-haven-stone">{t(label)}</p>
           </Reveal>)}
         </div>
 
         {/* Recurring search: the one dark block of the page. */}
-        <Reveal className="mt-14 flex flex-col gap-8 rounded-[2rem] bg-haven-navy p-8 text-white sm:p-12 md:flex-row md:items-center md:justify-between md:p-14">
-          <p className="max-w-2xl font-heading text-[1.75rem] leading-[1.2] sm:text-4xl">{t('stats.recurring.pitch')}</p>
+        <Reveal className="mt-10 flex flex-col gap-5 rounded-[1.5rem] bg-haven-navy px-6 py-6 text-white sm:px-8 sm:py-7 md:flex-row md:items-center md:justify-between md:gap-8 md:px-10 md:py-8">
+          <p className="max-w-2xl font-heading text-[1.2rem] font-light leading-[1.3] sm:text-2xl">{t('stats.recurring.pitch')}</p>
           <button type="button" onClick={handleRecurringClick} className={`${pillLight} shrink-0 self-start md:self-center`}>
             {t('stats.recurring.cta')} <ArrowRight size={16} aria-hidden="true" />
           </button>
@@ -175,39 +183,41 @@ export const Home: React.FC = () => {
       </section>
 
       {/* TENANT COMPARISON */}
-      <section className={`${container} pb-20 text-center md:pb-28`}>
+      <section className={`${container} pb-8 text-center md:pb-16`}>
         <h2 className={sectionTitle}>Le juste prix de la mobilité pour le locataire</h2>
-        <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>{comparisonStayLabel()}</p>
 
-        <div className="mt-12 grid items-stretch gap-4 md:grid-cols-3">
-          <Reveal className="flex flex-col items-center justify-center rounded-[2rem] border border-haven-gray bg-white p-8">
+        <div className="mt-8 grid items-stretch gap-3 md:mt-12 md:grid-cols-3 md:gap-4">
+          <Reveal className="flex flex-col items-center justify-center rounded-[1.5rem] border border-haven-gray bg-white px-5 py-5 md:rounded-[2rem] md:p-8">
             <p className="text-base font-semibold text-haven-ink">{PRICE_COMPARISON.hotel.label}</p>
-            <p className="mt-3 font-heading text-5xl text-haven-ink">{PRICE_COMPARISON.hotel.priceEuros} €</p>
-            <p className="mt-4 text-sm text-haven-stone">Ex. : {PRICE_COMPARISON.hotel.example}</p>
-            <p className="mt-1 text-[13px] text-haven-stone">{PRICE_COMPARISON.hotel.description}</p>
+            <p className="mt-1 font-heading text-4xl text-haven-ink md:mt-3 md:text-5xl">{PRICE_COMPARISON.hotel.priceEuros} €</p>
+            <p className="mt-2 text-[13px] text-haven-stone md:mt-4">{PRICE_COMPARISON.hotel.description}</p>
           </Reveal>
 
-          <Reveal delay={60} className="flex flex-col items-center justify-center rounded-[2rem] border border-haven-gray bg-white p-8">
+          <Reveal delay={60} className="flex flex-col items-center justify-center rounded-[1.5rem] border border-haven-gray bg-white px-5 py-5 md:rounded-[2rem] md:p-8">
             <p className="text-base font-semibold text-haven-ink">Airbnb</p>
-            <div className="mt-3 grid w-full grid-cols-2 gap-3">
-              {[PRICE_COMPARISON.airbnbStudio, PRICE_COMPARISON.airbnbRoom].map(offer => <div key={offer.label} className="rounded-2xl bg-haven-sand px-3 py-4">
-                <p className="font-heading text-3xl text-haven-ink">{offer.priceEuros} €</p>
-                <p className="mt-1 text-xs font-medium text-haven-ink">{offer.label}</p>
-                <p className="mt-1 text-[12px] leading-snug text-haven-stone">{offer.description}</p>
+            <div className="mt-2 grid w-full grid-cols-2 gap-2 md:mt-3 md:gap-3">
+              {[PRICE_COMPARISON.airbnbStudio, PRICE_COMPARISON.airbnbRoom].map(offer => <div key={offer.label} className="rounded-2xl bg-haven-sand px-3 py-3 md:py-4">
+                <p className="font-heading text-[1.6rem] leading-tight text-haven-ink md:text-3xl">{offer.priceEuros} €</p>
+                <p className="mt-1 text-xs font-medium leading-snug text-haven-ink">{offer.label}</p>
               </div>)}
             </div>
           </Reveal>
 
-          <Reveal delay={120} className="relative flex flex-col items-center justify-center rounded-[2rem] bg-haven-navy p-8 text-white">
+          <Reveal delay={120} className="relative mt-2 flex flex-col items-center justify-center rounded-[1.5rem] bg-haven-navy px-5 pb-5 pt-7 text-white md:mt-0 md:rounded-[2rem] md:p-8">
             {havenIsCheapest() && <p className="absolute -top-3.5 rounded-full bg-haven-red px-4 py-1.5 text-xs font-semibold text-white">Le moins cher dans cet exemple</p>}
-            <Logo white className="h-8" />
-            <p className="mt-4 font-heading text-6xl">{havenPrice === null ? '—' : `${havenPrice} €`}</p>
-            <p className="mt-2 text-sm text-white/70">Pour ce séjour</p>
-            <p className="mt-3 text-[13px] text-white/60">{PRICE_COMPARISON.haven.description}</p>
+            <Logo white className="h-6 md:h-8" />
+            <p className="mt-2 font-heading text-5xl md:mt-4 md:text-6xl">{havenPrice === null ? '—' : `${havenPrice} €`}</p>
+            <p className="mt-1 text-sm text-white/70 md:mt-2">Pour ce séjour</p>
+            <p className="mt-2 text-[13px] text-white/60 md:mt-3">{PRICE_COMPARISON.haven.description}</p>
           </Reveal>
         </div>
-        {/* Comparative advertising: survey date, scope of prices and sources must be stated (Code de la consommation L122-1 s.). */}
-        <p className="mx-auto mt-8 max-w-4xl text-xs leading-relaxed text-haven-stone">{comparisonNotice()}</p>
+        {/* Comparative advertising: survey date, scope of prices and sources must be stated (Code de la consommation L122-1 s.). Shown on a tap, at Paul's request. */}
+        <details className="group mx-auto mt-5 max-w-3xl text-haven-stone md:mt-7">
+          <summary className="mx-auto inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-full px-3 text-xs hover:text-haven-ink [&::-webkit-details-marker]:hidden">
+            <Info size={14} aria-hidden="true" /> Détails de l’exemple
+          </summary>
+          <p className="mt-1 text-[10px] leading-relaxed text-haven-stone/80">{comparisonNotice()}</p>
+        </details>
       </section>
 
       {/* OWNER YIELD COMPARISON */}
@@ -217,7 +227,7 @@ export const Home: React.FC = () => {
           <p className={`mx-auto mt-5 max-w-2xl ${lead}`}>Exemple : T4 en ville moyenne peu tendue</p>
           <p className="mt-1 text-sm text-haven-stone">Base : occupation complète</p>
 
-          <div className="mt-12 grid items-stretch gap-4 md:grid-cols-3">
+          <div className="mt-8 grid items-stretch gap-3 md:mt-12 md:grid-cols-3 md:gap-4">
             {[
               { label: 'Logement entier meublé', price: '900 €', detail: null },
               { label: 'Colocation classique', price: '1 350 €', detail: '450 € HC / chambre' },
@@ -227,27 +237,21 @@ export const Home: React.FC = () => {
               <p className="mt-1 text-sm text-haven-stone">/ mois</p>
               {offer.detail && <p className="mt-4 text-sm font-medium text-haven-ink">{offer.detail}</p>}
             </Reveal>)}
-            <Reveal delay={120} className="flex flex-col items-center justify-center rounded-[2rem] bg-haven-navy p-8 text-white">
+            <Reveal delay={120} className="relative mt-2 flex flex-col items-center justify-center rounded-[2rem] bg-haven-navy p-8 text-white md:mt-0">
+              <p className="absolute -top-3.5 rounded-full bg-haven-red px-4 py-1.5 text-xs font-semibold text-white">Solution la plus rentable</p>
               <Logo white className="h-8" />
-              <p className="mt-4 font-heading text-6xl">1 870 €</p>
+              <p className="mt-4 font-heading text-6xl">1 800 €</p>
               <p className="mt-1 text-sm text-white/70">/ mois</p>
-              <p className="mt-4 text-sm font-medium">145 € / semaine par chambre</p>
-              <p className="mt-5 rounded-full bg-haven-red px-4 py-1.5 text-xs font-semibold">Solution la plus rentable</p>
+              <p className="mt-4 text-sm font-medium">150 € / semaine par chambre</p>
+              <button type="button" onClick={handlePublishClick} className={`${pillLight} mt-5`}>
+                Publier un logement <ArrowRight size={16} aria-hidden="true" />
+              </button>
             </Reveal>
           </div>
 
           <p className={`mx-auto mt-10 max-w-2xl ${lead}`}>
-            Les locataires récurrents réservent sur plusieurs mois : votre calendrier se remplit plus vite et plus longtemps.
+            Les locataires récurrents réservent plusieurs séjours, plusieurs mois à l’avance : votre calendrier se remplit plus vite et plus longtemps.
           </p>
-          <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6">
-            <p className="text-haven-ink">
-              <span className="font-heading text-4xl text-haven-red">+520 €</span>
-              <span className="ml-2 text-sm text-haven-stone">/ mois vs colocation classique</span>
-            </p>
-            <button type="button" onClick={handlePublishClick} className={pillDark}>
-              Publier un logement <ArrowRight size={16} aria-hidden="true" />
-            </button>
-          </div>
         </div>
       </section>
     </div>
