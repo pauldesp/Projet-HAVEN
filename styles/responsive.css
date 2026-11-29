@@ -42,7 +42,9 @@ body { margin: 0; }
   .haven-tabs { flex-wrap: nowrap; gap: 1.25rem; overflow-x: auto; }
   .haven-table { display: block; width: 100%; min-width: 0; }
   .haven-table > thead { display: none; }
-  .haven-table--filters > thead { display: block; margin-bottom: 1rem; }
+  /* Column filters fold away on phones; the "Filtrer et trier" button shows them. */
+  .haven-table--filters > thead { display: none; margin: 1rem 0; }
+  .haven-table--filters.haven-table--filters-open > thead { display: block; }
   .haven-table--filters > thead > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: .5rem; }
   .haven-table--filters > thead th { display: block; min-width: 0; padding: .5rem; }
   .haven-table > tbody { display: grid; gap: 1rem; }
@@ -51,6 +53,15 @@ body { margin: 0; }
   .haven-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .3rem; font-size: 11px; font-weight: 700; color: #626878; }
   .haven-table td > .flex { flex-wrap: wrap; justify-content: flex-start; }
   .haven-table td[colspan] { padding: .75rem; }
+  /* Compact cards (back office): two short fields per line, long ones and actions across. */
+  .haven-table--compact > tbody { gap: .75rem; padding: 0 .75rem .75rem; }
+  .haven-table--compact > tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; padding: .5rem .75rem; }
+  .haven-table--compact > tbody > tr > td { padding: .35rem 0; font-size: 14px; }
+  .haven-table--compact td[data-label]::before { margin-bottom: .1rem; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .haven-table--compact td[data-label='Actions'], .haven-table--compact td[data-label='E-mail'], .haven-table--compact td[colspan] { grid-column: 1 / -1; }
+  .haven-table--compact td[data-label='Actions']::before { display: none; }
+  .haven-table--compact td[data-label='Profil'] { display: none; }
+  .haven-table--compact td img { width: 3.5rem; height: 3.5rem; }
   .haven-chat { height: calc(var(--haven-viewport-height, 100dvh) - 4rem); }
   .haven-photo-actions { opacity: 1 !important; background: linear-gradient(transparent, rgb(30 41 59 / .55)); align-items: flex-end; padding-bottom: .5rem; }
 }

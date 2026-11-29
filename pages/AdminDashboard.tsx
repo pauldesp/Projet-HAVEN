@@ -41,6 +41,8 @@ export const AdminDashboard: React.FC = () => {
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
+  // On phones, column filters of the two big tables stay folded until asked for.
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [contactRequests, setContactRequests] = useState<ContactRequest[]>([]);
@@ -637,38 +639,7 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const detailUser = userDetailModal.user;
-  const canApproveDetailUser = detailUser?.role === UserRole.ADMIN || Boolean(
-    detailUser && isVerificationReadyForAdminReview(detailUser) && identityReviewConfirmed
-  );
-
-  return (
-    <div className="min-h-screen bg-gray-50 pb-20">
-      
-      <div className="bg-gray-900 pt-12 pb-32 px-4 sm:px-6 lg:px-8 border-b-4 border-haven-red">
-        <div className="max-w-7xl mx-auto flex justify-between items-center">
-          <div className="flex items-center gap-8">
-            <Link to="/">
-              <Logo className="h-10 w-auto opacity-80 hover:opacity-100 transition-opacity" white />
-            </Link>
-            <div className="h-10 w-px bg-white/10 hidden md:block"></div>
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <div className="p-1.5 bg-haven-red rounded shadow-lg">
-                  <Shield className="text-white" size={18} />
-                </div>
-                <h1 className="font-heading font-normal text-2xl text-white tracking-tight">Back-Office Admin</h1>
-              </div>
-              <p className="text-gray-500 text-xs font-medium uppercase tracking-widest">Console de Pilotage HAVEN</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20">
-        
-        <ScrollableRow label="onglets" fadeFrom="from-white" outerClassName="mb-8 w-fit max-w-full overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xl shadow-black/5" className="haven-tabs flex space-x-1 p-1">
-           {[
+  const adminTabs = [
              { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, count: pendingListings.length },
              { id: 'USERS', label: 'Utilisateurs', icon: Users, count: pendingUsers.length },
              { id: 'BOOKINGS', label: 'Réservations', icon: Calendar },
@@ -683,7 +654,47 @@ export const AdminDashboard: React.FC = () => {
              { id: 'PLATFORM_FEEDBACK', label: 'Avis Haven', icon: MessageSquare },
              { id: 'LEGAL', label: 'Légal', icon: FileText },
              { id: 'OVERVIEW', label: 'Stats', icon: TrendingUp }
-           ].map((tab) => (
+  ];
+
+  const detailUser = userDetailModal.user;
+  const canApproveDetailUser = detailUser?.role === UserRole.ADMIN || Boolean(
+    detailUser && isVerificationReadyForAdminReview(detailUser) && identityReviewConfirmed
+  );
+
+  return (
+    <div className="min-h-screen bg-gray-50 pb-20">
+      
+      <div className="bg-gray-900 pt-6 pb-24 md:pt-12 md:pb-32 px-4 sm:px-6 lg:px-8 border-b-4 border-haven-red">
+        <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-8">
+            <Link to="/" className="hidden md:block">
+              <Logo className="h-10 w-auto opacity-80 hover:opacity-100 transition-opacity" white />
+            </Link>
+            <div className="h-10 w-px bg-white/10 hidden md:block"></div>
+            <div>
+              <div className="flex items-center gap-3 mb-1">
+                <div className="p-1.5 bg-haven-red rounded shadow-lg">
+                  <Shield className="text-white" size={18} />
+                </div>
+                <h1 className="font-heading font-normal text-xl md:text-2xl text-white tracking-tight">Back-Office Admin</h1>
+              </div>
+              <p className="hidden md:block text-gray-500 text-xs font-medium uppercase tracking-widest">Console de Pilotage HAVEN</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20">
+        
+        <label className="mb-6 block md:hidden">
+          <span className="sr-only">Section du back-office</span>
+          <select value={activeTab} onChange={event => setActiveTab(event.target.value as typeof activeTab)}
+            className="w-full rounded-xl border border-gray-100 bg-white px-4 py-3 font-bold text-haven-ink shadow-xl shadow-black/5 outline-none">
+            {adminTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.label}{tab.count ? ` (${tab.count})` : ''}</option>)}
+          </select>
+        </label>
+        <ScrollableRow label="onglets" fadeFrom="from-white" outerClassName="mb-8 hidden w-fit max-w-full md:block overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xl shadow-black/5" className="haven-tabs flex space-x-1 p-1">
+           {adminTabs.map((tab) => (
              <button
                key={tab.id}
                type="button"
@@ -726,13 +737,13 @@ export const AdminDashboard: React.FC = () => {
                     <h2 className="font-heading font-normal text-2xl text-haven-ink mb-1">Gestion des annonces</h2>
                     <p className="text-gray-500 text-sm">Visualisez et gérez l'ensemble du catalogue.</p>
                   </div>
-                  <div className="flex items-center gap-6">
-                    <div className="flex items-center gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
+                  <div className="flex flex-wrap items-center gap-4 md:gap-6">
+                    <div className="flex flex-wrap items-center gap-1 md:gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
                       {(['ALL', 'DRAFT', 'PENDING', 'APPROVED', 'REJECTED'] as const).map(status => (
                         <button
                           key={status}
                           onClick={() => setListingFilters(prev => ({ ...prev, status }))}
-                          className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                          className={`whitespace-nowrap px-3 md:px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                             listingFilters.status === status 
                             ? 'bg-white text-haven-ink shadow-sm border border-gray-100' 
                             : 'text-gray-400 hover:text-gray-600'
@@ -742,15 +753,19 @@ export const AdminDashboard: React.FC = () => {
                         </button>
                       ))}
                     </div>
-                    <div className="text-right min-w-[100px]">
-                      <span className="text-3xl font-bold text-haven-ink">{listings.length}</span>
+                    <div className="flex items-baseline gap-2 md:block md:min-w-[100px] md:text-right">
+                      <span className="text-xl font-bold text-haven-ink md:text-3xl">{listings.length}</span>
                       <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Annonces totales</p>
                     </div>
                   </div>
                 </div>
 
+                <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
+                  className="mx-4 mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 px-4 text-sm font-semibold text-haven-ink md:hidden">
+                  {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
+                </button>
                 <div className="overflow-x-auto">
-                  <table className="haven-table haven-table--filters w-full text-left border-collapse">
+                  <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                     <thead>
                       <tr className="bg-gray-50 border-b border-gray-100">
                         <th className="p-6 text-[11px] font-bold text-gray-400 uppercase tracking-widest">Aperçu</th>
@@ -892,14 +907,14 @@ export const AdminDashboard: React.FC = () => {
                       <h2 className="font-heading font-normal text-2xl text-haven-ink mb-1">Gestion des utilisateurs</h2>
                       <p className="text-gray-500 text-sm">Gérez les comptes et les accès à la plateforme.</p>
                     </div>
-                    <div className="flex items-center gap-6">
-                      <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
+                    <div className="flex flex-wrap items-center gap-4 md:gap-6">
+                      <div className="flex flex-wrap items-center gap-2 md:gap-4">
+                        <div className="flex flex-wrap items-center gap-1 md:gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
                           {(['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'BANNED'] as const).map(status => (
                             <button
                               key={status}
                               onClick={() => setUserFilters(prev => ({ ...prev, status }))}
-                              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                              className={`whitespace-nowrap px-3 md:px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                                 userFilters.status === status 
                                 ? 'bg-white text-haven-ink shadow-sm border border-gray-100' 
                                 : 'text-gray-400 hover:text-gray-600'
@@ -920,15 +935,19 @@ export const AdminDashboard: React.FC = () => {
                           <option value={UserRole.ADMIN}>Administrateurs</option>
                         </select>
                       </div>
-                      <div className="text-right min-w-[100px]">
-                        <span className="text-3xl font-bold text-haven-ink">{users.length}</span>
+                      <div className="flex items-baseline gap-2 md:block md:min-w-[100px] md:text-right">
+                        <span className="text-xl font-bold text-haven-ink md:text-3xl">{users.length}</span>
                         <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Inscrits totaux</p>
                       </div>
                     </div>
                  </div>
 
+                  <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
+                    className="mx-4 mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 px-4 text-sm font-semibold text-haven-ink md:hidden">
+                    {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
+                  </button>
                   <div className="overflow-x-auto">
-                    <table className="haven-table haven-table--filters w-full text-left border-collapse">
+                    <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                       <thead>
                         <tr className="bg-gray-50 border-b border-gray-100">
                           <th className="p-6 text-[11px] font-bold text-gray-400 uppercase tracking-widest">Profil</th>
