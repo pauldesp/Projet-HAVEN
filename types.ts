@@ -146,6 +146,8 @@ export interface Listing {
   allowGapStays?: boolean;
   /** Taken offline by Haven (status REJECTED until restored). */
   suspendedByHaven?: boolean;
+  /** Approved by Haven, online as soon as the owner's Stripe payouts are ready (set by the server; display only). */
+  awaitingPayouts?: boolean;
   cleaningFee: number; // Fixed contribution per booking, not per week
   cleaningPolicyVersion?: string;
   bookingMode?: 'INSTANT' | 'MANUAL'; // Mode de réservation (Instantannée ou Manuelle)

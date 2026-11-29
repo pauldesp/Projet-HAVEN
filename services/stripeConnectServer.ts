@@ -9,7 +9,7 @@ import { TAX_PROFILE_MISSING_MESSAGE, isTaxProfileComplete } from './ownerTaxPro
 import { taxHoldsPayouts, type OwnerTaxRequest } from './ownerTaxRequest';
 
 export class ConnectError extends Error { constructor(message: string, public status = 409) { super(message); } }
-export function createStripeConnect(db: Firestore, stripe: () => Stripe, configuration: () => { enabled: boolean; isTest: boolean }) {
+export function createStripeConnect(db: Firestore, stripe: () => Stripe, configuration: () => { enabled: boolean; isTest: boolean }, hooks: { onAccountReady?: (uid: string) => Promise<void> } = {}) {
   const mode = () => configuration().isTest ? 'test' : 'live';
   const accountRef = (uid: string) => db.collection('owner_stripe_accounts').doc(`${mode()}_${uid}`);
   const unavailable = (): OwnerConnectView => ({ available: false, isTest: configuration().isTest, status: 'NOT_STARTED', checkedAt: null, bank: null });
@@ -39,12 +39,17 @@ export function createStripeConnect(db: Firestore, stripe: () => Stripe, configu
       bank: bank?.object === 'bank_account' ? { last4: bank.last4, name: bank.bank_name || null, currency: bank.currency } : null,
       cardPayments: card === 'active' ? 'ACTIVE' : card === 'pending' ? 'PENDING' : 'INACTIVE',
       onBehalfReady: canChargeOnBehalf(account) && account.settings?.payouts?.schedule?.interval === 'manual' };
-    return db.runTransaction(async transaction => {
+    const savedView = await db.runTransaction(async transaction => {
       const fresh = await transaction.get(ref);
       if (fresh.data()?.checkedAt > checkedAt) return fresh.data()!.view as OwnerConnectView;
       transaction.set(ref, { ownerId: uid, accountId: account.id, mode: mode(), checkedAt, view }, { merge: true });
       return view;
     });
+    // Listings approved while the account was incomplete go online now (never blocks the account check itself).
+    if (savedView.status === 'READY' && savedView.bank && hooks.onAccountReady) {
+      try { await hooks.onAccountReady(uid); } catch { console.error('Waiting listings could not be published yet; the next account check retries.'); }
+    }
+    return savedView;
   }
 
   async function onboarding(uid: string, email: string | undefined, origin: string) {

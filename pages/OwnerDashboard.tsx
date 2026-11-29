@@ -266,9 +266,10 @@ export const OwnerDashboard: React.FC = () => {
                 {ownerListings.length > 0 && <div className="hidden grid-cols-[minmax(0,1fr)_10rem_8rem_8rem] gap-4 border-b border-gray-100 pb-3 text-sm font-semibold text-gray-500 md:grid">
                   <span>Logement</span><span>Ville</span><span>Chambres</span><span>Statut</span>
                 </div>}
+                {ownerListings.some(listing => listing.status === 'PENDING' && listing.awaitingPayouts) && <p className="mb-4 rounded-xl bg-blue-50 p-4 text-sm text-haven-ink">Haven a validé votre annonce. Elle sera mise en ligne automatiquement dès que vous aurez configuré vos versements dans l’onglet Finances.</p>}
                 <ul className="divide-y divide-gray-100">
                   {ownerListings.map(listing => {
-                    const status = listing.suspendedByHaven ? { label: 'Suspendue par Haven', dot: 'bg-haven-red' } : listingStatus[listing.status] || listingStatus.DRAFT;
+                    const status = listing.suspendedByHaven ? { label: 'Suspendue par Haven', dot: 'bg-haven-red' } : listing.status === 'PENDING' && listing.awaitingPayouts ? { label: 'Validée, versements à configurer', dot: 'bg-blue-500' } : listingStatus[listing.status] || listingStatus.DRAFT;
                     return (
                       <li key={listing.id}>
                         <Link to={`/owner/edit/${listing.id}`} className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-4 rounded-xl py-3 transition-colors hover:bg-gray-50 md:grid-cols-[4rem_minmax(0,1fr)_10rem_8rem_8rem] md:-mx-2 md:px-2">

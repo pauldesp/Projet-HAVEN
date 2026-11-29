@@ -72,6 +72,7 @@ import Stripe from "stripe";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
 import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
@@ -249,7 +250,7 @@ function getStripe(): Stripe {
 
 const connectConfiguration = () => getConnectConfiguration();
 
-const ownerConnect = createStripeConnect(adminDb, getStripe, connectConfiguration);
+const ownerConnect = createStripeConnect(adminDb, getStripe, connectConfiguration, { onAccountReady: ownerId => publishListingsAwaitingPayouts(ownerId) });
 
 /** Health of the background tasks, shown in the back office; 3 failures in a row alert the Haven team. */
 const systemHealth = createSystemHealth(adminDb, async health => {
@@ -276,6 +277,35 @@ async function assertOwnerPayoutsReady(ownerId: string) {
   catch (error) {
     if (error instanceof ConnectError) throw new ListingReviewError('Publication impossible : le propriétaire doit d’abord configurer ses versements Stripe (identité et compte bancaire vérifiés).', 409);
     throw error;
+  }
+}
+
+/** The owner's Stripe account just became ready: listings Haven approved meanwhile go online, unless their content changed. */
+async function publishListingsAwaitingPayouts(ownerId: string) {
+  const waits = await adminDb.collection('listing_payout_waits').where('ownerId', '==', ownerId).get();
+  for (const waitDoc of waits.docs) {
+    await adminDb.runTransaction(async transaction => {
+      const fresh = await transaction.get(waitDoc.ref);
+      if (!fresh.exists) return;
+      const wait = fresh.data() as ListingPayoutWait;
+      const listingRef = adminDb.collection('listings').doc(wait.listingId);
+      const listingSnap = await transaction.get(listingRef);
+      const listing = listingSnap.exists ? { ...(listingSnap.data() as Listing), id: listingSnap.id } : undefined;
+      const outcome = payoutWaitOutcome(listing, wait);
+      transaction.delete(waitDoc.ref);
+      if (!listing) return;
+      const now = new Date().toISOString();
+      if (outcome === 'PUBLISH') transaction.update(listingRef, { status: 'APPROVED', awaitingPayouts: FieldValue.delete(), rejectionReason: null, reviewedBy: wait.reviewedBy, reviewedAt: wait.reviewedAt });
+      else transaction.update(listingRef, { awaitingPayouts: FieldValue.delete() });
+      const auditRef = adminDb.collection('admin_audit').doc();
+      transaction.create(auditRef, {
+        id: auditRef.id, actorId: 'system', actorName: 'Haven (automatique)',
+        action: outcome === 'PUBLISH' ? 'LISTING_APPROVED' : 'LISTING_PAYOUT_WAIT_STALE', category: 'LISTING', targetType: 'LISTING', targetId: wait.listingId,
+        ...buildAuditTargetSnapshot('LISTING', listing as unknown as Record<string, unknown>), beforeStatus: listing.status, afterStatus: outcome === 'PUBLISH' ? 'APPROVED' : listing.status,
+        summary: outcome === 'PUBLISH' ? 'Annonce mise en ligne : les versements Stripe du propriétaire sont configurés.' : 'Validation en attente abandonnée : l’annonce a changé depuis son contrôle, un nouvel examen est nécessaire.',
+        createdAt: now
+      });
+    });
   }
 }
 
@@ -1853,9 +1883,15 @@ async function startServer() {
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(listingId)) return sendApiError(res, 422, 'Annonce invalide.');
       const listingRef = adminDb.collection('listings').doc(listingId);
       const auditRef = adminDb.collection('admin_audit').doc();
+      const waitRef = adminDb.collection('listing_payout_waits').doc(listingId);
+      // Haven may approve before the owner sets up Stripe: the listing then waits, unbookable, and goes online by itself.
+      let waitForPayouts = false;
       if (req.body?.status === 'APPROVED') {
         const ownerId = (await listingRef.get()).data()?.ownerId;
-        if (typeof ownerId === 'string' && ownerId) await assertOwnerPayoutsReady(ownerId);
+        if (typeof ownerId === 'string' && ownerId) {
+          try { await assertOwnerPayoutsReady(ownerId); }
+          catch (error) { if (error instanceof ListingReviewError && error.status === 409) waitForPayouts = true; else throw error; }
+        }
       }
       const result = await adminDb.runTransaction(async transaction => {
         const snapshot = await transaction.get(listingRef);
@@ -1866,15 +1902,22 @@ async function startServer() {
         const ownerData = owner?.data() as import('./types').User | undefined;
         const ownerException = ownerData && hasVerificationException(ownerData) ? await transaction.get(adminDb.collection('verification_exceptions').doc(`USER_${listing.ownerId}`)) : undefined;
         const update = prepareListingReview(listing, ownerData, req.body?.status, req.body?.reviewed, req.body?.reason, actor.uid, undefined, Boolean(ownerData && hasTrustedVerificationException(ownerData, ownerException?.data(), listing.ownerId)));
-        transaction.update(listingRef, update);
+        const waits = waitForPayouts && update.status === 'APPROVED';
+        if (waits) {
+          transaction.update(listingRef, { ...update, status: 'PENDING', awaitingPayouts: true });
+          transaction.set(waitRef, newPayoutWait({ ...listing, id: listingId }, actor.uid, update.reviewedAt));
+        } else {
+          transaction.update(listingRef, { ...update, awaitingPayouts: FieldValue.delete() });
+          transaction.delete(waitRef);
+        }
         transaction.create(auditRef, {
           id: auditRef.id, actorId: actor.uid, actorName: actor.name,
-          action: `LISTING_${update.status}`, category: 'LISTING', targetType: 'LISTING', targetId: listingId,
-          ...buildAuditTargetSnapshot('LISTING', listing as unknown as Record<string, unknown>), beforeStatus: listing.status, afterStatus: update.status,
-          summary: update.status === 'APPROVED' ? 'Annonce validée après contrôle de la fiche et des photos.' : `Annonce refusée : ${update.rejectionReason}`,
+          action: waits ? 'LISTING_APPROVED_AWAITING_PAYOUTS' : `LISTING_${update.status}`, category: 'LISTING', targetType: 'LISTING', targetId: listingId,
+          ...buildAuditTargetSnapshot('LISTING', listing as unknown as Record<string, unknown>), beforeStatus: listing.status, afterStatus: waits ? 'PENDING' : update.status,
+          summary: waits ? 'Annonce validée, mise en ligne dès que les versements Stripe du propriétaire seront configurés.' : update.status === 'APPROVED' ? 'Annonce validée après contrôle de la fiche et des photos.' : `Annonce refusée : ${update.rejectionReason}`,
           createdAt: update.reviewedAt
         });
-        return update;
+        return waits ? { ...update, status: 'PENDING', awaitingPayouts: true, message: AWAITING_PAYOUTS_MESSAGE } : update;
       });
       return res.json(result);
     } catch (error) {

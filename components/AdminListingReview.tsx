@@ -33,6 +33,7 @@ export function AdminListingReview({ listing, ownerName, processing, error, onCl
           </article>)}</div></div>
           <div><h3 className="mb-2 font-bold text-haven-ink">Équipements</h3><p className="text-sm text-gray-600">{listing.amenities?.join(' · ') || 'Aucun équipement renseigné'}</p></div>
           {listing.rejectionReason && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Motif du refus : {listing.rejectionReason}</p>}
+          {listing.status === 'PENDING' && listing.awaitingPayouts && <p className="rounded-xl bg-green-50 p-4 text-sm text-green-800">Annonce déjà validée. Elle sera mise en ligne automatiquement dès que le propriétaire aura configuré ses versements Stripe. Si elle a été modifiée depuis, contrôlez-la puis validez-la à nouveau.</p>}
           {listing.status === 'DRAFT' ? <p className="rounded-xl bg-orange-50 p-4 text-orange-700">Cette annonce est encore à compléter. Le propriétaire doit la transmettre avant son examen.</p> : listing.status !== 'APPROVED' && <label className="flex items-start gap-3 rounded-xl bg-blue-50 p-4 text-sm text-haven-ink"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} className="mt-1"/>J’ai contrôlé les informations du logement, les chambres et les photos de cette annonce.</label>}
         </div>
         <footer className="flex flex-wrap justify-end gap-3 border-t border-gray-100 bg-gray-50 p-5">

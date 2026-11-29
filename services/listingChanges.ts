@@ -9,6 +9,10 @@ const roomContent = (listing: Pick<Listing, 'rooms'>) => (listing.rooms || []).m
  */
 export function needsNewReview(before: Listing, after: Listing): boolean {
   if (before.status !== 'APPROVED') return false;
-  const fieldsChanged = CONTENT_FIELDS.some(field => JSON.stringify(before[field] ?? null) !== JSON.stringify(after[field] ?? null));
-  return fieldsChanged || JSON.stringify(roomContent(before)) !== JSON.stringify(roomContent(after));
+  return reviewedContentKey(before) !== reviewedContentKey(after);
+}
+
+/** Everything Haven checks in a review (texts, photos, address, rooms), as one comparable string. */
+export function reviewedContentKey(listing: Listing): string {
+  return JSON.stringify({ fields: CONTENT_FIELDS.map(field => listing[field] ?? null), rooms: roomContent(listing) });
 }

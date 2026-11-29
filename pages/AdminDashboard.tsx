@@ -372,7 +372,8 @@ export const AdminDashboard: React.FC = () => {
     setProcessingId(id);
     setError(null);
     try {
-      await apiService.listings.review(id, newStatus, newStatus === 'APPROVED', reason);
+      const result = await apiService.listings.review(id, newStatus, newStatus === 'APPROVED', reason);
+      if (result?.awaitingPayouts && typeof result.message === 'string') toast.success(result.message);
       await refreshListings();
       setListingReview(null);
       setRejectionModal({ ...rejectionModal, isOpen: false, error: '' });
@@ -846,11 +847,12 @@ export const AdminDashboard: React.FC = () => {
                           <td data-label="Statut" className="p-6">
                             <span className={`inline-flex whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-widest border ${
                               listing.status === 'DRAFT' ? 'bg-orange-50 text-orange-700 border-orange-100' :
+                              listing.status === 'PENDING' && listing.awaitingPayouts ? 'bg-green-50 text-green-700 border-green-100' :
                               listing.status === 'PENDING' ? 'bg-blue-50 text-blue-700 border-blue-100' :
                               listing.status === 'APPROVED' ? 'bg-green-50 text-green-600 border-green-100' :
                               'bg-red-50 text-red-600 border-red-100'
                             }`}>
-                              {listing.status === 'DRAFT' ? 'À compléter' : listing.status === 'PENDING' ? 'À examiner' : listing.status === 'APPROVED' ? 'Validée' : 'Refusée'}
+                              {listing.status === 'DRAFT' ? 'À compléter' : listing.status === 'PENDING' && listing.awaitingPayouts ? 'Validée · attente Stripe' : listing.status === 'PENDING' ? 'À examiner' : listing.status === 'APPROVED' ? 'Validée' : 'Refusée'}
                             </span>
                             {listing.suspendedByHaven && <span className="mt-1 block text-[11px] font-semibold text-haven-red">Suspendue par Haven</span>}
                           </td>
