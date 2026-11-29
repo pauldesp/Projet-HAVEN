@@ -40,6 +40,9 @@ export const AdminLoginPage: React.FC = () => {
           errorMessage.includes('invalid-credential') ||
           errorMessage.includes('user-not-found')) {
         setError('Email ou mot de passe incorrect.');
+      } else if (errorCode === 'auth/network-request-failed' || errorCode === 'unavailable' || /client is offline|network-request-failed/i.test(errorMessage)) {
+        // Sign-in or database blocked by the browser itself (content blocker, private relay): say so plainly.
+        setError('Votre navigateur n’arrive pas à joindre le service de connexion. Désactivez le bloqueur de contenu pour ce site (bouclier à gauche de l’adresse dans Safari), ou essayez un autre navigateur.');
       } else if (errorCode === 'auth/too-many-requests' || errorMessage.includes('too-many-requests')) {
         setError('Trop de tentatives de connexion. Veuillez réessayer plus tard.');
       } else {

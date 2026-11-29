@@ -158,7 +158,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       console.log("Firebase auth success", userCredential.user.uid);
       seedFirestore().catch(console.error);
-      const userDoc = await getDoc(doc(db, 'users', userCredential.user.uid));
+      // Safari (content blockers, private relay) sometimes cannot open Firestore's channel although sign-in worked:
+      // read the profile through Haven's server instead of failing the whole sign-in.
+      let userDoc: Awaited<ReturnType<typeof getDoc>> | null = null;
+      try { userDoc = await getDoc(doc(db, 'users', userCredential.user.uid)); }
+      catch (firestoreError) {
+        const response = await authenticatedFetch('/api/me/profile').catch(() => null);
+        if (!response?.ok) throw firestoreError;
+        setCurrentUser(await response.json() as User);
+        setIsLoading(false);
+        return true;
+      }
       console.log("User doc fetch result", userDoc.exists());
       
       let userData: User;

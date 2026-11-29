@@ -76,7 +76,7 @@ function layout(options: { title: string; description: string; canonical: string
 <meta property="og:image" content="${e(options.image)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#FBFAF6">
-<link rel="icon" type="image/png" href="/logo.png">
+<link rel="icon" type="image/png" href="/favicon-64.png">
 <link rel="alternate" type="application/rss+xml" title="Articles Haven" href="/articles/feed.xml">
 <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
 ${options.head || ''}
