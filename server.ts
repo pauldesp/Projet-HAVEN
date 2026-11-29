@@ -72,6 +72,7 @@ import Stripe from "stripe";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { backgroundTasksEnabled } from "./services/backgroundTasks";
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -2959,33 +2960,38 @@ async function startServer() {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 
-  // Run a catch-up sweep at startup and hourly. The authenticated history read
-  // also triggers the same idempotent sweep so downtime never loses a rating.
-  void reconcileStripe();
-  // Webhooks carry payments as they happen; this rebuild is a safety net for lost events.
-  const connectSweep = setInterval(() => void reconcileStripe(), 30 * 60_000);
-  connectSweep.unref();
-  const arrivalSweep = setInterval(() => void systemHealth.track('OWNER_TRANSFERS', () => ownerConnect.releaseArrivedBookings()), 2 * 60_000);
-  arrivalSweep.unref();
-  void queueTeamReportMails().then(() => deliverReservationMail());
-  const reservationMailSweep = setInterval(() => void deliverReservationMail(), 30_000);
-  reservationMailSweep.unref();
-  // New reports are announced to the team within two minutes.
-  const teamAlertSweep = setInterval(() => void queueTeamReportMails().then(() => deliverReservationMail()), 2 * 60_000);
-  teamAlertSweep.unref();
-  void systemHealth.track('INSTALLMENTS', () => recurringSeries.sweep());
-  // Installments are due by the day: every five minutes is plenty.
-  const installmentSweep = setInterval(() => void systemHealth.track('INSTALLMENTS', () => recurringSeries.sweep()), 5 * 60_000);
-  installmentSweep.unref();
-  void expireBookings();
-  const bookingSweep = setInterval(() => void expireBookings(), 60_000);
-  bookingSweep.unref();
-  void finalizeExpiredStayReviews().catch(() => undefined);
-  void remindOwnerTaxRequests().catch(() => undefined);
-  const taxReminderSweep = setInterval(() => void remindOwnerTaxRequests().catch(() => undefined), 60 * 60 * 1000);
-  taxReminderSweep.unref();
-  const reviewSweep = setInterval(() => void finalizeExpiredStayReviews().catch(() => undefined), 60 * 60 * 1000);
-  reviewSweep.unref();
+  // Database sweeps: always on in production, paused while developing to save reads (services/backgroundTasks.ts).
+  if (backgroundTasksEnabled()) {
+    // Run a catch-up sweep at startup and hourly. The authenticated history read
+    // also triggers the same idempotent sweep so downtime never loses a rating.
+    void reconcileStripe();
+    // Webhooks carry payments as they happen; this rebuild is a safety net for lost events.
+    const connectSweep = setInterval(() => void reconcileStripe(), 30 * 60_000);
+    connectSweep.unref();
+    const arrivalSweep = setInterval(() => void systemHealth.track('OWNER_TRANSFERS', () => ownerConnect.releaseArrivedBookings()), 2 * 60_000);
+    arrivalSweep.unref();
+    void queueTeamReportMails().then(() => deliverReservationMail());
+    const reservationMailSweep = setInterval(() => void deliverReservationMail(), 30_000);
+    reservationMailSweep.unref();
+    // New reports are announced to the team within two minutes.
+    const teamAlertSweep = setInterval(() => void queueTeamReportMails().then(() => deliverReservationMail()), 2 * 60_000);
+    teamAlertSweep.unref();
+    void systemHealth.track('INSTALLMENTS', () => recurringSeries.sweep());
+    // Installments are due by the day: every five minutes is plenty.
+    const installmentSweep = setInterval(() => void systemHealth.track('INSTALLMENTS', () => recurringSeries.sweep()), 5 * 60_000);
+    installmentSweep.unref();
+    void expireBookings();
+    const bookingSweep = setInterval(() => void expireBookings(), 60_000);
+    bookingSweep.unref();
+    void finalizeExpiredStayReviews().catch(() => undefined);
+    void remindOwnerTaxRequests().catch(() => undefined);
+    const taxReminderSweep = setInterval(() => void remindOwnerTaxRequests().catch(() => undefined), 60 * 60 * 1000);
+    taxReminderSweep.unref();
+    const reviewSweep = setInterval(() => void finalizeExpiredStayReviews().catch(() => undefined), 60 * 60 * 1000);
+    reviewSweep.unref();
+  } else {
+    console.log('Tâches automatiques en pause (développement). Lancez « npm run dev:jobs » pour les activer.');
+  }
   const analyticsSweep = setInterval(() => void analytics.flush().catch(() => console.error('Audience totals will be written on the next run.')), 60_000);
   analyticsSweep.unref();
   const analyticsPurge = setInterval(() => void analytics.purgeOld().catch(() => undefined), 24 * 3600_000);

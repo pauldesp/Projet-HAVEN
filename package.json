@@ -14,7 +14,8 @@
     "mobile:sync": "npm run build && cap sync",
     "mobile:ios": "npm run mobile:sync && cap open ios",
     "mobile:android": "npm run mobile:sync && cap open android",
-    "dev:stripe": "node --env-file-if-exists=.env scripts/dev-stripe.mjs"
+    "dev:stripe": "node --env-file-if-exists=.env scripts/dev-stripe.mjs",
+    "dev:jobs": "HAVEN_BACKGROUND_TASKS=on node --env-file-if-exists=.env --import tsx scripts/dev.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
