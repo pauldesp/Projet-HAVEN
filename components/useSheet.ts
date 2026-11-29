@@ -34,20 +34,24 @@ export function useSheet(onClose: () => void, { sheetBelow = 768 }: { sheetBelow
     }
   };
 
+  // The hook outlives the dialog (a closed dialog renders nothing but stays mounted): once closed, it must accept
+  // a new close request the next time the dialog opens, otherwise its close button stops working.
+  const finishClose = () => { closing.current = false; onClose(); };
+
   const requestClose = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     const panel = panelRef.current, backdrop = backdropRef.current;
-    if (!panel || reducedMotion()) { onClose(); return; }
+    if (!panel || reducedMotion()) { finishClose(); return; }
     if (isSheet()) {
       place(panel.offsetHeight + 24, true, 280);
-      window.setTimeout(onClose, 280);
+      window.setTimeout(finishClose, 280);
     } else {
       panel.style.transition = `opacity 160ms ease-in, transform 160ms ease-in`;
       panel.style.opacity = '0';
       panel.style.transform = 'translateY(8px) scale(0.98)';
       if (backdrop) { backdrop.style.transition = 'opacity 160ms ease-in'; backdrop.style.opacity = '0'; }
-      window.setTimeout(onClose, 160);
+      window.setTimeout(finishClose, 160);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose]);
@@ -78,7 +82,7 @@ export function useSheet(onClose: () => void, { sheetBelow = 768 }: { sheetBelow
       if (state.y + project(state.velocity) > height * 0.35) {
         closing.current = true;
         place(height + 24, true, 260);
-        window.setTimeout(onClose, 260);
+        window.setTimeout(finishClose, 260);
       } else place(0, true);
     },
     onPointerCancel: () => { if (drag.current) { drag.current = null; place(0, true); } },

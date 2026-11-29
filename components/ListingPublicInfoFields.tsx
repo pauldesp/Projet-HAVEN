@@ -18,7 +18,7 @@ export function ListingPublicInfoFields({ value, onChange }: { value: PublicInfo
       <p className="mt-2 text-sm text-haven-stone">{tr("Visible dans l’annonce. Indiquez uniquement le quartier, sans numéro, rue ni code d’accès.")}</p>
     </div>
     <div>
-      <label className="block text-sm font-bold text-haven-ink">{tr("Modalité d’arrivée")} <select value={value.arrivalMethod || 'TO_COORDINATE'} onChange={event => onChange({ arrivalMethod: event.target.value as Listing['arrivalMethod'] })} className="mt-2 w-full rounded-xl border border-gray-200 bg-white p-3 font-normal">
+      <label className="block text-sm font-bold text-haven-ink">{tr("Modalité d’arrivée")} <select value={value.arrivalMethod || 'SELF_CHECK_IN'} onChange={event => onChange({ arrivalMethod: event.target.value as Listing['arrivalMethod'] })} className="mt-2 w-full rounded-xl border border-gray-200 bg-white p-3 font-normal">
           {Object.entries(ARRIVAL_METHODS).map(([key, label]) => <option key={key} value={key}>{tr(label)}</option>)}
         </select>
       </label>

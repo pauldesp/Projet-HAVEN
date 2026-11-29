@@ -187,7 +187,7 @@ export const PublishListing: React.FC = () => {
     title: '',
     description: '',
     neighborhood: '',
-    arrivalMethod: 'TO_COORDINATE' as NonNullable<Listing['arrivalMethod']>,
+    arrivalMethod: 'SELF_CHECK_IN' as NonNullable<Listing['arrivalMethod']>,
     country: 'France',
     city: '',
     address: '',
@@ -282,7 +282,7 @@ export const PublishListing: React.FC = () => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const { formData: savedData, currentStep: savedStep } = JSON.parse(saved);
-      setFormData({ ...savedData, neighborhood: savedData.neighborhood || '', arrivalMethod: savedData.arrivalMethod || 'TO_COORDINATE', minStay: savedData.minStay ?? DEFAULT_MINIMUM_NIGHTS });
+      setFormData({ ...savedData, neighborhood: savedData.neighborhood || '', arrivalMethod: savedData.arrivalMethod || 'SELF_CHECK_IN', minStay: savedData.minStay ?? DEFAULT_MINIMUM_NIGHTS });
       setCurrentStep(savedStep);
     }
     setShowResumePrompt(false);
@@ -504,7 +504,7 @@ export const PublishListing: React.FC = () => {
       description: limitListingDescription(formData.description),
       city: formData.city,
       neighborhood: formData.neighborhood || '',
-      arrivalMethod: formData.arrivalMethod || 'TO_COORDINATE',
+      arrivalMethod: formData.arrivalMethod || 'SELF_CHECK_IN',
       postalCode: formData.zipCode,
       country: formData.country,
       address: `${formData.address}${formData.addressComplement ? ', ' + formData.addressComplement : ''}`,
@@ -620,7 +620,7 @@ export const PublishListing: React.FC = () => {
         <button onClick={handleRestart} className="text-[11px] font-bold text-haven-stone hover:text-haven-red flex items-center gap-1.5 transition-colors"><RotateCcw size={12} /> Recommencer</button>
       </div>
 
-      <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 pb-32">
+      <div className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 pt-8 sm:pt-12 pb-36 md:pb-44">
         {currentStep === 'TYPE' && (
           <div className="space-y-8 animate-fade-in-up">
             <div className="space-y-2 text-center md:text-left">
@@ -712,7 +712,7 @@ export const PublishListing: React.FC = () => {
                 className="w-full text-2xl font-bold text-haven-ink placeholder-gray-300 outline-none bg-white" 
               />
             </div>
-            <div className="grid md:grid-cols-4 gap-4">
+            <div className="grid md:grid-cols-3 gap-4">
               <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-soft">
                 <label className="block text-[11px] font-bold text-haven-stone mb-4">Surface (m²)</label>
                 <input type="number" value={formData.surface || 0} onChange={(e) => setFormData({...formData, surface: parseInt(e.target.value) || 0})} className="text-2xl font-bold text-haven-ink outline-none w-full bg-white" />
@@ -757,15 +757,18 @@ export const PublishListing: React.FC = () => {
                 </div>
               </div>
               
-              <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-soft">
-                <label htmlFor="minimum-nights" className="block text-sm font-bold text-haven-ink mb-2">Durée minimale (nuits)</label>
+              {/* Stay rules: one wide card under the three figures, in two rows on a computer. */}
+              <div className="bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-soft md:col-span-3 grid gap-6 md:grid-cols-2 md:gap-8">
+                <div>
+                  <label htmlFor="minimum-nights" className="block text-sm font-bold text-haven-ink mb-2">Durée minimale (nuits)</label>
                 <input id="minimum-nights" type="number" min="1" step="1" value={formData.minStay || ''} onChange={event => setFormData(prev => ({ ...prev, minStay: Number(event.target.value) }))} className="w-full rounded-xl border border-gray-200 p-3 mb-2" />
                 <p className="text-sm text-gray-500 mb-4">4 nuits par défaut. Vous pouvez choisir une durée plus courte ou plus longue, et la modifier après publication.</p>
-                <label className="mb-6 flex items-start gap-3 rounded-xl border border-gray-200 p-4 text-sm text-gray-700">
+                </div>
+                <label className="flex items-start gap-3 rounded-xl border border-gray-200 p-4 text-sm text-gray-700">
                   <input type="checkbox" checked={formData.allowGapStays !== false} onChange={event => setFormData(prev => ({ ...prev, allowGapStays: event.target.checked }))} className="mt-1" />
                   <span><strong className="text-haven-ink">Accepter les séjours courts pour combler les trous</strong><br />Quand il reste moins de nuits libres que la durée minimale entre deux locations d’une chambre, ce créneau peut être réservé en entier (2 nuits au moins), y compris au dernier moment.</span>
                 </label>
-                <div className="grid grid-cols-2 gap-4 mb-6">
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-haven-stone mb-2">Heure d’arrivée</label>
                     <input type="time" value={formData.checkInTime} onChange={event => setFormData(prev => ({ ...prev, checkInTime: event.target.value }))} className="w-full rounded-xl border border-gray-200 p-3" />
@@ -775,7 +778,8 @@ export const PublishListing: React.FC = () => {
                     <input type="time" value={formData.checkOutTime} onChange={event => setFormData(prev => ({ ...prev, checkOutTime: event.target.value }))} className="w-full rounded-xl border border-gray-200 p-3" />
                   </div>
                 </div>
-                <label className="block text-[11px] font-bold text-haven-stone mb-4">Forfait ménage (€ par location)</label>
+                <div>
+                  <label className="block text-[11px] font-bold text-haven-stone mb-2">Forfait ménage (€ par location)</label>
                 <div className="flex items-center gap-4 mt-2">
                   <button 
                     onClick={() => setFormData(prev => ({ ...prev, cleaningFee: Math.max(0, prev.cleaningFee - 5) }))}
@@ -791,8 +795,9 @@ export const PublishListing: React.FC = () => {
                     <Plus size={16} />
                   </button>
                 </div>
+                </div>
               </div>
-              
+
               <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-soft flex flex-col justify-center gap-4 col-span-full">
                 <p className="font-bold text-haven-ink">Réservation avec paiement direct</p>
                 <p className="text-sm text-haven-stone">Le locataire paie lors de sa réservation. Le séjour est confirmé après paiement, sans validation supplémentaire de votre part.</p>
