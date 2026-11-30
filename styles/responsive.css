@@ -107,3 +107,8 @@ select:not([multiple]):not([size]) {
   .haven-header { background-color: #F9FAF5; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .haven-mobile-nav { background-color: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+/* Back office tables beside the side menu: tighter cells so e-mails and phone numbers stay on one line. */
+@media (min-width: 768px) {
+  .haven-table--compact th, .haven-table--compact td { padding: .875rem .75rem; }
+  .haven-table--compact td[data-label='E-mail'], .haven-table--compact td[data-label='Téléphone'], .haven-table--compact th { white-space: nowrap; }
+}

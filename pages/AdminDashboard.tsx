@@ -1,6 +1,6 @@
 import { askConfirm } from '../components/HavenDialogs';
+import { AdminHome } from '../components/AdminHome';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
-import { ScrollableRow } from '../components/ScrollableRow';
 import { authenticatedFetch } from '../services/serverApi';
 import { VerificationExceptionDialog } from '../components/VerificationExceptionDialog';
 
@@ -37,7 +37,7 @@ export const AdminDashboard: React.FC = () => {
   const { currentUser, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'STAFF' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'AUDIT' | 'PLATFORM_FEEDBACK'>('LISTINGS');
+  const [activeTab, setActiveTab] = useState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'STAFF' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'AUDIT' | 'PLATFORM_FEEDBACK'>('HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -639,22 +639,27 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const adminTabs = [
-             { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, count: pendingListings.length },
-             { id: 'USERS', label: 'Utilisateurs', icon: Users, count: pendingUsers.length },
-             { id: 'BOOKINGS', label: 'Réservations', icon: Calendar },
-             { id: 'FINANCES', label: 'Finances', icon: TrendingUp },
-             { id: 'AUDIENCE', label: 'Audience', icon: BarChart3 },
-             { id: 'ARTICLES', label: 'Articles', icon: Newspaper },
-             { id: 'MONITORING', label: 'Surveillance', icon: AlertCircle },
-             { id: 'MODERATION', label: 'Avis publiés', icon: Shield },
-             { id: 'INCIDENTS', label: 'Incidents', icon: AlertTriangle },
-             { id: 'REPORTS', label: 'Signalements', icon: Flag, count: reports.filter(r => r.status === 'NEW').length },
-             { id: 'CONTACTS', label: 'Contacts', icon: Mail, count: pendingContacts.length },
-             { id: 'PLATFORM_FEEDBACK', label: 'Avis Haven', icon: MessageSquare },
-             { id: 'LEGAL', label: 'Légal', icon: FileText },
-             { id: 'OVERVIEW', label: 'Stats', icon: TrendingUp }
+  const openIncidents = incidents.filter(incident => incident.status === 'NEW' || incident.status === 'INVESTIGATING').length;
+  const newReports = reports.filter(r => r.status === 'NEW').length;
+  // Sections grouped like a dashboard menu (side menu on a computer, grouped list on a phone).
+  const adminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
+    { id: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage' },
+    { id: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage' },
+    { id: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage' },
+    { id: 'OVERVIEW', label: 'Stats', icon: BarChart3, group: 'Pilotage' },
+    { id: 'AUDIENCE', label: 'Audience', icon: Eye, group: 'Pilotage' },
+    { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue et membres', count: pendingListings.length },
+    { id: 'USERS', label: 'Utilisateurs', icon: Users, group: 'Catalogue et membres', count: pendingUsers.length },
+    { id: 'REPORTS', label: 'Signalements', icon: Flag, group: 'À traiter', count: newReports },
+    { id: 'INCIDENTS', label: 'Incidents', icon: AlertTriangle, group: 'À traiter', count: openIncidents },
+    { id: 'CONTACTS', label: 'Contacts', icon: Mail, group: 'À traiter', count: pendingContacts.length },
+    { id: 'MONITORING', label: 'Surveillance', icon: AlertCircle, group: 'À traiter' },
+    { id: 'ARTICLES', label: 'Articles', icon: Newspaper, group: 'Contenu' },
+    { id: 'MODERATION', label: 'Avis publiés', icon: Shield, group: 'Contenu' },
+    { id: 'PLATFORM_FEEDBACK', label: 'Avis Haven', icon: MessageSquare, group: 'Contenu' },
+    { id: 'LEGAL', label: 'Légal', icon: FileText, group: 'Contenu' },
   ];
+  const tabGroups = [...new Set(adminTabs.map(tab => tab.group))];
 
   const detailUser = userDetailModal.user;
   const canApproveDetailUser = detailUser?.role === UserRole.ADMIN || Boolean(
@@ -662,9 +667,32 @@ export const AdminDashboard: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-20">
-      
-      <div className="bg-gray-900 pt-6 pb-24 md:pt-12 md:pb-32 px-4 sm:px-6 lg:px-8 border-b-4 border-haven-red">
+    <div className="min-h-screen bg-gray-50 pb-20 lg:flex lg:pb-0">
+      {/* Computer: a dashboard side menu, grouped by kind of work, with what is waiting. */}
+      <aside className="hidden lg:sticky lg:top-20 lg:flex lg:h-[calc(100dvh-5rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-gray-100 lg:bg-white lg:px-4 lg:py-6">
+        <div className="mb-6 flex items-center gap-3 px-2">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-haven-red text-white"><Shield size={17} aria-hidden="true" /></span>
+          <span><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Haven</span></span>
+        </div>
+        <nav aria-label="Sections du back-office" className="space-y-5">
+          {tabGroups.map(group => <div key={group}>
+            <p className="px-3 text-[11px] font-semibold uppercase tracking-widest text-haven-stone/80">{group}</p>
+            <ul className="mt-1.5 space-y-0.5">
+              {adminTabs.filter(tab => tab.group === group).map(tab => <li key={tab.id}>
+                <button type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? 'page' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors ${activeTab === tab.id ? 'bg-haven-navy font-semibold text-white' : 'text-haven-ink hover:bg-gray-100'}`}>
+                  <tab.icon size={16} aria-hidden="true" className={activeTab === tab.id ? 'text-white' : 'text-haven-stone'} />
+                  <span className="flex-1 text-left">{tab.label}</span>
+                  {tab.count ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${activeTab === tab.id ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{tab.count}</span> : null}
+                </button>
+              </li>)}
+            </ul>
+          </div>)}
+        </nav>
+      </aside>
+
+      <div className="min-w-0 flex-1">
+      <div className="bg-gray-900 pt-6 pb-24 md:pt-12 md:pb-32 px-4 sm:px-6 lg:hidden border-b-4 border-haven-red">
         <div className="max-w-7xl mx-auto flex justify-between items-center">
           <div className="flex items-center gap-8">
             <Link to="/" className="hidden md:block">
@@ -684,36 +712,17 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20 lg:mt-0 lg:py-8">
         
-        <label className="mb-6 block md:hidden">
+        <label className="mb-6 block lg:hidden">
           <span className="sr-only">Section du back-office</span>
           <select value={activeTab} onChange={event => setActiveTab(event.target.value as typeof activeTab)}
             className="w-full rounded-xl border border-gray-100 bg-white px-4 py-3 font-bold text-haven-ink shadow-xl shadow-black/5 outline-none">
-            {adminTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.label}{tab.count ? ` (${tab.count})` : ''}</option>)}
+            {tabGroups.map(group => <optgroup key={group} label={group}>
+              {adminTabs.filter(tab => tab.group === group).map(tab => <option key={tab.id} value={tab.id}>{tab.label}{tab.count ? ` (${tab.count})` : ''}</option>)}
+            </optgroup>)}
           </select>
         </label>
-        <ScrollableRow label="onglets" fadeFrom="from-white" outerClassName="mb-8 hidden w-fit max-w-full md:block overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xl shadow-black/5" className="haven-tabs flex space-x-1 p-1">
-           {adminTabs.map((tab) => (
-             <button
-               key={tab.id}
-               type="button"
-               aria-current={activeTab === tab.id ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id as any)}
-               className={`px-6 py-3 rounded-lg text-sm font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
-                 activeTab === tab.id 
-                 ? 'bg-gray-900 text-white shadow-md' 
-                 : 'text-gray-500 hover:bg-gray-100'
-               }`}
-             >
-               <tab.icon size={16} />
-               {tab.label}
-               {tab.count !== undefined && tab.count > 0 && (
-                 <span className="bg-haven-red text-white text-[11px] px-2 py-0.5 rounded-full ml-1">{tab.count}</span>
-               )}
-             </button>
-           ))}
-        </ScrollableRow>
 
         <div className="space-y-8 animate-fade-in-up">
           
@@ -727,6 +736,9 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
+          {activeTab === 'HOME' && <AdminHome firstName={currentUser?.firstName} bookings={bookings} listings={listings} users={users}
+            counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length, incidents: openIncidents }}
+            onOpen={section => { if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' })); if (section === 'USERS') setUserFilters(prev => ({ ...prev, status: 'PENDING' })); setActiveTab(section); window.scrollTo({ top: 0 }); }} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
 
           {activeTab === 'LISTINGS' && (
@@ -2336,6 +2348,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
