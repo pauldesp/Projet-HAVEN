@@ -1,5 +1,8 @@
 import { askConfirm } from '../components/HavenDialogs';
 import React, { useEffect, useState } from 'react';
+import { ADMIN_ROLE_LABELS, adminRoleOf, type AdminRole } from '../services/adminRoles';
+
+const ASSIGNABLE_ROLES: AdminRole[] = ['OPERATIONS', 'FINANCES', 'CONTENU', 'LECTURE'];
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, History, Loader2, Shield, UserRoundCog } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,7 +27,7 @@ export const AdminGovernancePage: React.FC = () => {
   const [entries, setEntries] = useState<AdminAuditEntry[]>([]);
   const [isLoadingPage, setIsLoadingPage] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [newAdmin, setNewAdmin] = useState({ firstName: '', lastName: '', email: '' });
+  const [newAdmin, setNewAdmin] = useState({ firstName: '', lastName: '', email: '', adminRole: 'OPERATIONS' });
 
   const isPrimaryAdmin = currentUser?.role === UserRole.ADMIN && currentUser.adminLevel === 'PRIMARY';
 
@@ -71,7 +74,7 @@ export const AdminGovernancePage: React.FC = () => {
     setIsSaving(true);
     try {
       await apiService.admin.createAdministrator(newAdmin);
-      setNewAdmin({ firstName: '', lastName: '', email: '' });
+      setNewAdmin({ firstName: '', lastName: '', email: '', adminRole: 'OPERATIONS' });
       toast.success('Accès administrateur accordé.');
       await loadGovernance();
     } catch (error) {
@@ -81,8 +84,23 @@ export const AdminGovernancePage: React.FC = () => {
     }
   };
 
+  const changeRole = async (admin: User, adminRole: string) => {
+    const label = ADMIN_ROLE_LABELS[adminRole as AdminRole]?.label || adminRole;
+    if (!await askConfirm({ title: `Passer ${admin.firstName} ${admin.lastName} en rôle ${label} ?`, message: `${ADMIN_ROLE_LABELS[adminRole as AdminRole]?.description || ''} La personne sera déconnectée et devra se reconnecter. Le changement est inscrit au journal.`, confirmLabel: 'Changer le rôle' })) return;
+    setIsSaving(true);
+    try {
+      await apiService.admin.changeAdministratorRole(admin.id, adminRole);
+      toast.success(`Rôle de ${admin.firstName} ${admin.lastName} : ${label}.`);
+      await loadGovernance();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible de changer le rôle.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const revokeAdministrator = async (admin: User) => {
-    if (!await askConfirm({ title: 'Retirer l’accès administrateur ?', message: `${admin.firstName} ${admin.lastName} n’aura plus accès au back office.`, confirmLabel: 'Retirer', danger: true })) return;
+    if (!await askConfirm({ title: 'Retirer l’accès administrateur ?', message: `${admin.firstName} ${admin.lastName} n’aura plus accès au back office. Ses sessions ouvertes sont fermées immédiatement.`, confirmLabel: 'Retirer', danger: true })) return;
     setIsSaving(true);
     try {
       await apiService.admin.revokeAdministrator(admin.id);
@@ -125,17 +143,21 @@ export const AdminGovernancePage: React.FC = () => {
             <div className="rounded-3xl border border-gray-100 bg-white p-4 sm:p-8 shadow-card">
               <h2 className="font-heading text-2xl font-normal text-haven-ink">Accorder un accès administrateur</h2>
               <p className="mt-2 text-sm text-gray-500">La personne doit déjà avoir créé son compte HAVEN avec l’adresse indiquée.</p>
-              <form onSubmit={addAdministrator} className="mt-7 grid gap-4 md:grid-cols-4">
+              <form onSubmit={addAdministrator} className="mt-7 grid gap-4 md:grid-cols-5">
                 <input required value={newAdmin.firstName} onChange={event => setNewAdmin({ ...newAdmin, firstName: event.target.value })} placeholder="Prénom" className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-haven-red" />
                 <input required value={newAdmin.lastName} onChange={event => setNewAdmin({ ...newAdmin, lastName: event.target.value })} placeholder="Nom" className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-haven-red" />
                 <input required type="email" value={newAdmin.email} onChange={event => setNewAdmin({ ...newAdmin, email: event.target.value })} placeholder="Adresse e-mail HAVEN" className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-haven-red" />
+                <select value={newAdmin.adminRole} onChange={event => setNewAdmin({ ...newAdmin, adminRole: event.target.value })} aria-label="Rôle" className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-haven-red">
+                  {ASSIGNABLE_ROLES.map(role => <option key={role} value={role}>{ADMIN_ROLE_LABELS[role].label}</option>)}
+                </select>
                 <Button type="submit" disabled={isSaving} className="bg-haven-navy text-white">{isSaving ? <Loader2 className="animate-spin" size={17} /> : 'Accorder l’accès'}</Button>
+                <p className="text-xs text-gray-500 md:col-span-5">{ADMIN_ROLE_LABELS[newAdmin.adminRole as AdminRole]?.description}</p>
               </form>
             </div>
             <div className="rounded-3xl border border-gray-100 bg-white p-4 sm:p-8 shadow-card">
               <h2 className="font-heading text-2xl font-normal text-haven-ink">Équipe d’administration</h2>
               <div className="mt-6 grid gap-4 md:grid-cols-2">
-                {team.map(admin => <div key={admin.id} className="flex items-center gap-4 rounded-2xl border border-gray-100 bg-gray-50 p-5"><img src={admin.avatarUrl} alt="" className="h-12 w-12 rounded-full border-2 border-white object-cover" /><div className="min-w-0 flex-1"><p className="truncate font-bold text-haven-ink">{admin.firstName} {admin.lastName}</p><p className="truncate text-xs text-gray-400">{admin.email}</p><p className={`mt-2 text-[11px] font-bold uppercase tracking-widest ${admin.adminLevel === 'PRIMARY' ? 'text-amber-600' : 'text-haven-red'}`}>{admin.adminLevel === 'PRIMARY' ? 'Administrateur principal' : 'Administrateur'}</p></div>{admin.adminLevel !== 'PRIMARY' && <button onClick={() => void revokeAdministrator(admin)} disabled={isSaving} className="rounded-lg border border-red-100 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-haven-red hover:bg-red-50">Retirer</button>}</div>)}
+                {team.map(admin => <div key={admin.id} className="flex items-center gap-4 rounded-2xl border border-gray-100 bg-gray-50 p-5"><img src={admin.avatarUrl} alt="" className="h-12 w-12 rounded-full border-2 border-white object-cover" /><div className="min-w-0 flex-1"><p className="truncate font-bold text-haven-ink">{admin.firstName} {admin.lastName}</p><p className="truncate text-xs text-gray-400">{admin.email}</p><p className={`mt-2 text-[11px] font-bold uppercase tracking-widest ${admin.adminLevel === 'PRIMARY' ? 'text-amber-600' : 'text-haven-red'}`}>{admin.adminLevel === 'PRIMARY' ? 'Administrateur principal' : `Rôle : ${ADMIN_ROLE_LABELS[adminRoleOf(admin) || 'OPERATIONS'].label}`}</p></div>{admin.adminLevel !== 'PRIMARY' && <select value={adminRoleOf(admin) || 'OPERATIONS'} disabled={isSaving} onChange={event => void changeRole(admin, event.target.value)} aria-label={`Rôle de ${admin.firstName} ${admin.lastName}`} className="rounded-lg border border-gray-200 bg-white px-2 py-2 text-xs">{ASSIGNABLE_ROLES.map(role => <option key={role} value={role}>{ADMIN_ROLE_LABELS[role].label}</option>)}</select>}{admin.adminLevel !== 'PRIMARY' && <button onClick={() => void revokeAdministrator(admin)} disabled={isSaving} className="rounded-lg border border-red-100 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-haven-red hover:bg-red-50">Retirer</button>}</div>)}
               </div>
             </div>
           </div>

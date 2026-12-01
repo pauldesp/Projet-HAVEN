@@ -73,6 +73,7 @@ import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
+import { adminRoleOf, isAdminRole, roleCan, type AdminPermission, type AdminRole } from "./services/adminRoles";
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -106,9 +107,9 @@ function getEmailProvider() {
   return { resend: new Resend(apiKey) } as const;
 }
 
-interface AuthenticatedRequest extends Request { user?: { uid: string; email?: string; authTime?: number } }
+interface AuthenticatedRequest extends Request { user?: { uid: string; email?: string; authTime?: number; token?: string; secondFactor?: string } }
 
-type AdminActor = { uid: string; name: string; level: 'PRIMARY' | 'STANDARD' };
+type AdminActor = { uid: string; name: string; level: 'PRIMARY' | 'STANDARD'; role: AdminRole };
 
 const sendApiError = (res: Response, status: number, message: string) => {
   res.status(status).json({ error: message, code: String(status) });
@@ -121,7 +122,7 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
     const decoded = await adminAuth.verifyIdToken(token);
     const profile = await adminDb.collection('users').doc(decoded.uid).get();
     if (profile.data()?.status === 'BANNED') return sendApiError(res, 403, 'Ce compte est banni. Contactez Haven pour toute question.');
-    req.user = { uid: decoded.uid, email: decoded.email, authTime: decoded.auth_time };
+    req.user = { uid: decoded.uid, email: decoded.email, authTime: decoded.auth_time, token, secondFactor: decoded.firebase?.sign_in_second_factor };
     next();
   } catch {
     return sendApiError(res, 401, "Session invalide ou expirée");
@@ -134,23 +135,44 @@ async function getAdminActor(req: AuthenticatedRequest): Promise<AdminActor | nu
   const data = profile.data();
   if (!profile.exists || data?.role !== 'ADMIN') return null;
   const name = [data.firstName, data.lastName].filter(Boolean).join(' ').trim() || data.email || 'Administrateur HAVEN';
-  return { uid: req.user.uid, name, level: data.adminLevel === 'PRIMARY' ? 'PRIMARY' : 'STANDARD' };
+  return { uid: req.user.uid, name, level: data.adminLevel === 'PRIMARY' ? 'PRIMARY' : 'STANDARD', role: adminRoleOf(data) || 'LECTURE' };
 }
 
-async function requireAdmin(req: AuthenticatedRequest, res: Response): Promise<AdminActor | null> {
+/** Sessions of an administrator whose access was withdrawn are refused at once (tokens revoked by the server). */
+async function adminSessionIsLive(req: AuthenticatedRequest) {
+  if (!req.user?.token) return false;
+  try { await adminAuth.verifyIdToken(req.user.token, true); return true; } catch { return false; }
+}
+
+/** Every admin route names what it needs; the role of the administrator decides (services/adminRoles.ts). */
+async function requireAdmin(req: AuthenticatedRequest, res: Response, permission: AdminPermission = 'admin.read'): Promise<AdminActor | null> {
   const actor = await getAdminActor(req);
-  if (!actor) sendApiError(res, 403, 'Accès administrateur requis');
+  if (!actor) { sendApiError(res, 403, 'Accès administrateur requis'); return null; }
+  if (!await adminSessionIsLive(req)) { sendApiError(res, 401, 'Session expirée ou révoquée. Reconnectez-vous.'); return null; }
+  // Back office sessions must be opened with the authenticator code (second factor).
+  if (!req.user?.secondFactor) { sendApiError(res, 403, 'Double authentification requise : reconnectez-vous avec le code de votre application.'); return null; }
+  if (!roleCan(actor.role, permission)) { sendApiError(res, 403, 'Votre rôle d’administrateur ne permet pas cette action.'); return null; }
   return actor;
 }
 
 async function requirePrimaryAdmin(req: AuthenticatedRequest, res: Response): Promise<AdminActor | null> {
-  const actor = await requireAdmin(req, res);
+  return requireAdmin(req, res, 'governance');
+}
+
+const IDENTITY_FRONTS = 'identity_document_fronts';
+
+/** An administrator opening a member's identity or supporting document: role checked, opening logged without the document itself. */
+async function identityViewer(req: AuthenticatedRequest, res: Response, memberId: string, what: string): Promise<AdminActor | null> {
+  const actor = await requireAdmin(req, res, 'identity.view');
   if (!actor) return null;
-  if (actor.level !== 'PRIMARY') {
-    sendApiError(res, 403, 'Accès réservé à l’administrateur principal');
-    return null;
-  }
+  await writeAdminAudit(actor, { action: 'IDENTITY_DOCUMENT_VIEWED', category: 'USER', targetType: 'USER', targetId: memberId, summary: `Consultation : ${what}.` });
   return actor;
+}
+
+/** For routes shared with members: the administrator if their role allows it, otherwise null (no answer sent). */
+async function adminWith(req: AuthenticatedRequest, permission: AdminPermission): Promise<AdminActor | null> {
+  const actor = await getAdminActor(req);
+  return actor && req.user?.secondFactor && roleCan(actor.role, permission) && await adminSessionIsLive(req) ? actor : null;
 }
 
 async function writeAdminAudit(actor: AdminActor, input: {
@@ -864,7 +886,7 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     let paymentMode: string = 'UNAVAILABLE';
     try { paymentMode = getPaymentMode(); } catch { /* Invalid configuration disables payment. */ }
-    res.json({ status: 'ok', env: process.env.NODE_ENV, paymentMode, emailConfigured: !('error' in getEmailProvider()), reservationEmailsEnabled: reservationEmailConfiguration(process.env).enabled, resendTemplatesEnabled: resendTemplatesEnabled(process.env) });
+    res.json({ status: 'ok', env: process.env.NODE_ENV, paymentMode, stripeTest: process.env.STRIPE_SECRET_KEY?.startsWith('sk_test_') === true, emailConfigured: !('error' in getEmailProvider()), reservationEmailsEnabled: reservationEmailConfiguration(process.env).enabled, resendTemplatesEnabled: resendTemplatesEnabled(process.env) });
   });
 
   // Public calendar only: never expose booking participants, contact data or payment details.
@@ -1324,7 +1346,7 @@ async function startServer() {
   });
 
   app.get('/api/admin/platform-feedback', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
-    if (!await requireAdmin(req, res)) return;
+    if (!await requireAdmin(req, res, 'content.read')) return;
     try {
       let query = adminDb.collection('platform_feedback').orderBy('createdAt', 'desc').limit(50);
       const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : '';
@@ -1544,7 +1566,7 @@ async function startServer() {
   }
   const caseRoute = (load: (id: string) => Promise<ReportCase | null>) => async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const actor = await requireAdmin(req, res); if (!actor) return;
+      const actor = await requireAdmin(req, res, 'support.read'); if (!actor) return;
       const id = String(req.params.id);
       if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return sendApiError(res, 422, 'Référence invalide.');
       const file = await load(id);
@@ -1567,7 +1589,7 @@ async function startServer() {
 
   app.post('/api/admin/reports/:reportId/status', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const actor = await requireAdmin(req, res); if (!actor) return;
+      const actor = await requireAdmin(req, res, 'support.write'); if (!actor) return;
       const id = String(req.params.reportId);
       if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return sendApiError(res, 422, 'Signalement invalide.');
       const ref = adminDb.collection('reports').doc(id);
@@ -1602,9 +1624,9 @@ async function startServer() {
   });
 
   // Money tools of the back office: overview, refunds, payout holds, transfers to review, installments.
-  const financeRoute = (handler: (admin: AdminActor, req: AuthenticatedRequest) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
+  const financeRoute = (permission: AdminPermission, handler: (admin: AdminActor, req: AuthenticatedRequest) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const admin = await requireAdmin(req, res);
+      const admin = await requireAdmin(req, res, permission);
       if (!admin) return;
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
@@ -1629,21 +1651,21 @@ async function startServer() {
   app.get('/api/me/damage-claims', sensitiveApiLimiter, requireAuth, damageRoute(async req => ({ claims: await damageDeposit.listForMember(req.user!.uid) })));
   app.post('/api/bookings/:bookingId/damage-claim', sensitiveApiLimiter, requireAuth, damageRoute(async req => ({ claim: await damageDeposit.declare(req.user!.uid, String(req.params.bookingId), req.body || {}) }), 201));
   app.post('/api/bookings/:bookingId/damage-claim/response', sensitiveApiLimiter, requireAuth, damageRoute(async req => ({ claim: await damageDeposit.respond(req.user!.uid, String(req.params.bookingId), req.body?.text) })));
-  app.get('/api/admin/damage-claims', sensitiveApiLimiter, requireAuth, financeRoute(async () => ({ claims: await damageDeposit.listAll() })));
-  app.post('/api/admin/damage-claims/:bookingId/decision', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.get('/api/admin/damage-claims', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ claims: await damageDeposit.listAll() })));
+  app.post('/api/admin/damage-claims/:bookingId/decision', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => {
     const id = String(req.params.bookingId);
     const claim = await damageDeposit.decide(admin, id, req.body || {});
     await writeAdminAudit(admin, { action: claim.status === 'REJECTED' ? 'DAMAGE_CLAIM_REJECTED' : 'DAMAGE_CLAIM_APPROVED', category: 'FINANCE', targetType: 'BOOKING', targetId: id,
       summary: claim.status === 'REJECTED' ? `Dégradation refusée : ${claim.decision?.note}` : `Dégradation retenue (${(claim.decision!.amountCents / 100).toFixed(2)} €) : ${claim.decision?.note}` });
     return { claim };
   }));
-  app.post('/api/admin/damage-claims/:bookingId/retry', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.post('/api/admin/damage-claims/:bookingId/retry', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => {
     const claim = await damageDeposit.retry(String(req.params.bookingId));
     await writeAdminAudit(admin, { action: 'DAMAGE_CLAIM_RETRIED', category: 'FINANCE', targetType: 'BOOKING', targetId: String(req.params.bookingId), summary: 'Prélèvement ou versement de caution relancé.' });
     return { claim };
   }));
   // Haven opens a claim on a stay's deposit for its owner (e.g. the next tenant found the room dirty).
-  app.post('/api/admin/bookings/:bookingId/damage-claim', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.post('/api/admin/bookings/:bookingId/damage-claim', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => {
     const bookingId = String(req.params.bookingId);
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId)) throw new DamageClaimError('Réservation invalide.');
     const booking = (await adminDb.collection('bookings').doc(bookingId).get()).data() as Booking | undefined;
@@ -1654,14 +1676,14 @@ async function startServer() {
     return { claim };
   }));
 
-  app.get('/api/admin/finances', sensitiveApiLimiter, requireAuth, financeRoute(() => adminFinances.overview()));
-  app.post('/api/admin/bookings/:bookingId/refund', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminFinances.refund(admin, String(req.params.bookingId), req.body?.amountCents, req.body?.reason)));
-  app.post('/api/admin/settlements/:bookingId/hold', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminFinances.hold(admin, String(req.params.bookingId), req.body?.hold, req.body?.reason)));
-  app.post('/api/admin/settlements/:bookingId/retry', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminFinances.retryTransfer(admin, String(req.params.bookingId))));
-  app.post('/api/admin/installments/:bookingId', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminFinances.installment(admin, String(req.params.bookingId), req.body?.action, req.body?.dueDate)));
+  app.get('/api/admin/finances', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', () => adminFinances.overview()));
+  app.post('/api/admin/bookings/:bookingId/refund', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.refund(admin, String(req.params.bookingId), req.body?.amountCents, req.body?.reason)));
+  app.post('/api/admin/settlements/:bookingId/hold', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.hold(admin, String(req.params.bookingId), req.body?.hold, req.body?.reason)));
+  app.post('/api/admin/settlements/:bookingId/retry', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.retryTransfer(admin, String(req.params.bookingId))));
+  app.post('/api/admin/installments/:bookingId', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.installment(admin, String(req.params.bookingId), req.body?.action, req.body?.dueDate)));
 
   // Monitoring: background tasks, mail queue (with recipients) and manual re-sending.
-  app.get('/api/admin/system', sensitiveApiLimiter, requireAuth, financeRoute(async () => {
+  app.get('/api/admin/system', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.read', async () => {
     const [health, outbox] = await Promise.all([adminDb.collection('system_health').get(), adminDb.collection('reservation_mail_outbox').get()]);
     const jobs = outbox.docs.map(doc => ({ id: doc.id, ...doc.data() } as Record<string, any>))
       .sort((a, b) => String(b.sentAt || b.nextAttemptAt || b.occurredAt || '').localeCompare(String(a.sentAt || a.nextAttemptAt || a.occurredAt || ''))).slice(0, 200);
@@ -1677,7 +1699,7 @@ async function startServer() {
     };
   }));
   // Audience: daily totals of the period and of the one before, with the paid stays of both.
-  app.get('/api/admin/analytics', sensitiveApiLimiter, requireAuth, financeRoute(async (_admin, req) => {
+  app.get('/api/admin/analytics', sensitiveApiLimiter, requireAuth, financeRoute('stats.read', async (_admin, req) => {
     const days = Math.min(365, Math.max(7, Number(req.query.days) || 30));
     await analytics.flush().catch(() => undefined); // include the last minute
     const shift = (date: string, offset: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() + offset); return value.toISOString().slice(0, 10); };
@@ -1693,30 +1715,30 @@ async function startServer() {
   }));
 
   // Articles management (admins): list, create, update, delete, upload an image.
-  const articleRoute = (handler: (admin: AdminActor, req: AuthenticatedRequest) => Promise<unknown>) => financeRoute(async (admin, req) => {
+  const articleRoute = (permission: AdminPermission, handler: (admin: AdminActor, req: AuthenticatedRequest) => Promise<unknown>) => financeRoute(permission, async (admin, req) => {
     try { return await handler(admin, req); }
     catch (error) { if (error instanceof ArticleError) throw new AdminFinanceError(error.message, error.status); throw error; }
   });
-  app.get('/api/admin/articles', sensitiveApiLimiter, requireAuth, articleRoute(async () => ({ articles: await articles.all() })));
-  app.post('/api/admin/articles', sensitiveApiLimiter, requireAuth, articleRoute((admin, req) => articles.save(null, req.body, admin.name)));
-  app.put('/api/admin/articles/:articleId', sensitiveApiLimiter, requireAuth, articleRoute((admin, req) => {
+  app.get('/api/admin/articles', sensitiveApiLimiter, requireAuth, articleRoute('content.read', async () => ({ articles: await articles.all() })));
+  app.post('/api/admin/articles', sensitiveApiLimiter, requireAuth, articleRoute('content.write', (admin, req) => articles.save(null, req.body, admin.name)));
+  app.put('/api/admin/articles/:articleId', sensitiveApiLimiter, requireAuth, articleRoute('content.write', (admin, req) => {
     const id = String(req.params.articleId);
     if (!/^[a-zA-Z0-9_-]{6,64}$/.test(id)) throw new AdminFinanceError('Article invalide.', 422);
     return articles.save(id, req.body, admin.name);
   }));
-  app.delete('/api/admin/articles/:articleId', sensitiveApiLimiter, requireAuth, articleRoute(async (_admin, req) => {
+  app.delete('/api/admin/articles/:articleId', sensitiveApiLimiter, requireAuth, articleRoute('content.write', async (_admin, req) => {
     const id = String(req.params.articleId);
     if (!/^[a-zA-Z0-9_-]{6,64}$/.test(id)) throw new AdminFinanceError('Article invalide.', 422);
     await articles.remove(id);
   }));
-  app.post('/api/admin/article-images', sensitiveApiLimiter, requireAuth, articleRoute((_admin, req) => articles.saveImage(req.body?.dataUrl)));
+  app.post('/api/admin/article-images', sensitiveApiLimiter, requireAuth, articleRoute('content.write', (_admin, req) => articles.saveImage(req.body?.dataUrl)));
 
   // Application errors grouped by fingerprint (browsers and server).
-  app.get('/api/admin/errors', sensitiveApiLimiter, requireAuth, financeRoute(async () => ({ errors: await errorTracking.list() })));
-  app.post('/api/admin/errors/:errorId/resolve', sensitiveApiLimiter, requireAuth, financeRoute(async (_admin, req) => {
+  app.get('/api/admin/errors', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.read', async () => ({ errors: await errorTracking.list() })));
+  app.post('/api/admin/errors/:errorId/resolve', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.write', async (_admin, req) => {
     if (!await errorTracking.setResolved(String(req.params.errorId), req.body?.resolved !== false)) throw new AdminFinanceError('Erreur introuvable.', 404);
   }));
-  app.post('/api/admin/mail-outbox/:jobId/retry', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.post('/api/admin/mail-outbox/:jobId/retry', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.write', async (admin, req) => {
     const id = String(req.params.jobId);
     if (!/^[a-zA-Z0-9_.:-]{1,200}$/.test(id)) throw new AdminFinanceError('Message invalide.', 422);
     const ref = adminDb.collection('reservation_mail_outbox').doc(id);
@@ -1732,7 +1754,7 @@ async function startServer() {
   }));
 
   // Member file: everything about one member in a single timeline, and internal notes of the team.
-  app.get('/api/admin/users/:userId/file', sensitiveApiLimiter, requireAuth, financeRoute(async (_admin, req) => {
+  app.get('/api/admin/users/:userId/file', sensitiveApiLimiter, requireAuth, financeRoute('members.read', async (_admin, req) => {
     const id = String(req.params.userId);
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new AdminFinanceError('Membre invalide.', 422);
     const by = (collection: string, field: string) => adminDb.collection(collection).where(field, '==', id).get().then(snap => snap.docs.map(doc => ({ ...doc.data(), id: doc.id }) as any));
@@ -1744,7 +1766,7 @@ async function startServer() {
     ]);
     return buildMemberFile({ userId: id, bookings: unique(tb, ob), payments: unique(tp, op), payouts, reports: unique(rr, rt, ro), incidents: unique(ir, io), reviews: unique(ra, rtg), mails, audit, notes });
   }));
-  app.post('/api/admin/users/:userId/notes', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.post('/api/admin/users/:userId/notes', sensitiveApiLimiter, requireAuth, financeRoute('members.write', async (admin, req) => {
     const id = String(req.params.userId);
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new AdminFinanceError('Membre invalide.', 422);
@@ -1756,9 +1778,9 @@ async function startServer() {
   }));
 
   // Moderation: suspend a listing, hide a review, move a stay.
-  app.post('/api/admin/listings/:listingId/suspend', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminModeration.suspendListing(admin, String(req.params.listingId), req.body?.suspend, req.body?.reason)));
-  app.post('/api/admin/reviews/:reviewId/hide', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminModeration.hideReview(admin, String(req.params.reviewId), req.body?.hide, req.body?.reason)));
-  app.post('/api/admin/bookings/:bookingId/move', sensitiveApiLimiter, requireAuth, financeRoute((admin, req) => adminModeration.moveBooking(admin, String(req.params.bookingId), req.body || {})));
+  app.post('/api/admin/listings/:listingId/suspend', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', (admin, req) => adminModeration.suspendListing(admin, String(req.params.listingId), req.body?.suspend, req.body?.reason)));
+  app.post('/api/admin/reviews/:reviewId/hide', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => adminModeration.hideReview(admin, String(req.params.reviewId), req.body?.hide, req.body?.reason)));
+  app.post('/api/admin/bookings/:bookingId/move', sensitiveApiLimiter, requireAuth, financeRoute('bookings.write', (admin, req) => adminModeration.moveBooking(admin, String(req.params.bookingId), req.body || {})));
 
   // GDPR: export everything about a member, or erase and anonymise the account (accounting records are kept).
   // Shared by the back office and by the member's own account page.
@@ -1807,14 +1829,14 @@ async function startServer() {
     await adminAuth.deleteUser(id).catch(error => { if ((error as { code?: string }).code !== 'auth/user-not-found') throw error; });
   };
 
-  app.get('/api/admin/users/:userId/export', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.get('/api/admin/users/:userId/export', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async (admin, req) => {
     const id = String(req.params.userId);
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new AdminFinanceError('Membre invalide.', 422);
     const data = await exportMemberData(id);
     await recordGdprAudit(admin, 'MEMBER_DATA_EXPORTED', id, 'Export des données personnelles (RGPD).');
     return data;
   }));
-  app.post('/api/admin/users/:userId/erase', sensitiveApiLimiter, requireAuth, financeRoute(async (admin, req) => {
+  app.post('/api/admin/users/:userId/erase', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async (admin, req) => {
     const id = String(req.params.userId);
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new AdminFinanceError('Membre invalide.', 422);
     if (req.body?.confirm !== 'EFFACER') throw new AdminFinanceError('Tapez EFFACER pour confirmer.', 422);
@@ -1857,7 +1879,7 @@ async function startServer() {
       if (!Array.isArray(dates) || dates.length > 800 || dates.some(date => typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) return sendApiError(res, 422, 'Dates invalides.');
       const clean = [...new Set(dates as string[])].sort();
       const ref = adminDb.collection('listings').doc(listingId);
-      const admin = await getAdminActor(req);
+      const admin = await adminWith(req, 'listings.write');
       await adminDb.runTransaction(async transaction => {
         const listing = (await transaction.get(ref)).data() as Listing | undefined;
         if (!listing) throw new AdminFinanceError('Logement introuvable.', 404);
@@ -1878,7 +1900,7 @@ async function startServer() {
 
   app.post('/api/admin/listings/:listingId/review', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const actor = await requireAdmin(req, res);
+      const actor = await requireAdmin(req, res, 'listings.write');
       if (!actor) return;
       const listingId = String(req.params.listingId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(listingId)) return sendApiError(res, 422, 'Annonce invalide.');
@@ -1930,7 +1952,7 @@ async function startServer() {
 
   app.post('/api/admin/users/:userId/moderate', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const actor = await requireAdmin(req, res);
+      const actor = await requireAdmin(req, res, 'members.write');
       if (!actor) return;
       const userId = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(userId)) return sendApiError(res, 422, 'Utilisateur invalide.');
@@ -1957,6 +1979,8 @@ async function startServer() {
         return update;
       });
       void deliverReservationMail();
+      // A banned member is signed out everywhere at once.
+      if ((result as { status?: string })?.status === 'BANNED') await adminAuth.revokeRefreshTokens(userId);
       return res.json(result);
     } catch (error) {
       if (error instanceof MemberApprovalError) return sendApiError(res, error.status, error.message);
@@ -1967,7 +1991,7 @@ async function startServer() {
 
   app.post('/api/admin/users/:userId/approve', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const actor = await requireAdmin(req, res);
+      const actor = await requireAdmin(req, res, 'members.write');
       if (!actor) return;
       const userId = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(userId)) return sendApiError(res, 422, 'Utilisateur invalide.');
@@ -2031,6 +2055,8 @@ async function startServer() {
       const firstName = typeof req.body?.firstName === 'string' ? req.body.firstName.trim() : '';
       const lastName = typeof req.body?.lastName === 'string' ? req.body.lastName.trim() : '';
       if (!email || !firstName || !lastName) return sendApiError(res, 422, 'Prénom, nom et adresse e-mail sont requis');
+      const adminRole = req.body?.adminRole === undefined ? 'OPERATIONS' : req.body.adminRole;
+      if (!isAdminRole(adminRole) || adminRole === 'PRINCIPAL') return sendApiError(res, 422, 'Choisissez le rôle : Opérations, Finances, Contenu ou Lecture seule');
 
       const candidates = await adminDb.collection('users').where('email', '==', email).limit(2).get();
       if (candidates.empty) return sendApiError(res, 404, 'Ce compte HAVEN doit d’abord être créé par son titulaire');
@@ -2046,17 +2072,45 @@ async function startServer() {
         status: 'APPROVED',
         isVerified: true,
         adminLevel: 'STANDARD',
+        adminRole,
         adminCreatedBy: actor.uid,
         adminCreatedAt: now
       });
+      // Sessions opened before the grant carry no admin rights in their token: the next sign-in starts clean.
+      await adminAuth.revokeRefreshTokens(target.id);
       await writeAdminAudit(actor, {
         action: 'ADMIN_GRANTED', category: 'ADMINISTRATION', targetType: 'USER', targetId: target.id,
-        summary: `Accès administrateur accordé à ${firstName} ${lastName} (${email}).`
+        summary: `Accès administrateur (${adminRole}) accordé à ${firstName} ${lastName} (${email}).`
       });
-      return res.status(201).json({ user: { id: target.id, ...target.data(), firstName, lastName, role: 'ADMIN', adminLevel: 'STANDARD' } });
+      return res.status(201).json({ user: { id: target.id, ...target.data(), firstName, lastName, role: 'ADMIN', adminLevel: 'STANDARD', adminRole } });
     } catch (error) {
       console.error('Admin creation failed', error);
       return sendApiError(res, 500, 'Impossible de créer l’accès administrateur');
+    }
+  });
+
+  // Changing an administrator's role: logged with the role before and after; open sessions are revoked so it applies at once.
+  app.patch('/api/admin/staff/:userId', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = await requirePrimaryAdmin(req, res);
+      if (!actor) return;
+      const target = await adminDb.collection('users').doc(String(req.params.userId)).get();
+      if (!target.exists || target.data()?.role !== 'ADMIN') return sendApiError(res, 404, 'Compte administrateur introuvable');
+      if (target.data()?.adminLevel === 'PRIMARY' || target.id === actor.uid) return sendApiError(res, 409, 'Le rôle de l’administrateur principal ne change pas ici');
+      const adminRole = req.body?.adminRole;
+      if (!isAdminRole(adminRole) || adminRole === 'PRINCIPAL') return sendApiError(res, 422, 'Choisissez le rôle : Opérations, Finances, Contenu ou Lecture seule');
+      const before = adminRoleOf(target.data());
+      if (before === adminRole) return res.json({ adminRole });
+      await target.ref.update({ adminRole });
+      await adminAuth.revokeRefreshTokens(target.id);
+      await writeAdminAudit(actor, {
+        action: 'ADMIN_ROLE_CHANGED', category: 'ADMINISTRATION', targetType: 'USER', targetId: target.id,
+        summary: `Rôle changé de ${before} à ${adminRole} pour ${[target.data()?.firstName, target.data()?.lastName].filter(Boolean).join(' ')}.`
+      });
+      return res.json({ adminRole });
+    } catch (error) {
+      console.error('Admin role change failed', error);
+      return sendApiError(res, 500, 'Impossible de changer le rôle');
     }
   });
 
@@ -2069,7 +2123,9 @@ async function startServer() {
       const data = target.data()!;
       if (data.adminLevel === 'PRIMARY' || target.id === actor.uid) return sendApiError(res, 409, 'L’administrateur principal ne peut pas retirer son propre accès');
       if (data.role !== 'ADMIN') return sendApiError(res, 409, 'Ce compte n’est pas administrateur');
-      await target.ref.update({ role: 'TENANT', adminLevel: null, adminCreatedBy: null, adminCreatedAt: null });
+      await target.ref.update({ role: 'TENANT', adminLevel: null, adminRole: null, adminCreatedBy: null, adminCreatedAt: null });
+      // Withdrawal takes effect at once: every open session of that account is revoked.
+      await adminAuth.revokeRefreshTokens(target.id);
       await writeAdminAudit(actor, {
         action: 'ADMIN_REVOKED', category: 'ADMINISTRATION', targetType: 'USER', targetId: target.id,
         summary: `Accès administrateur retiré à ${data.firstName || ''} ${data.lastName || ''}`.trim()
@@ -2234,17 +2290,32 @@ async function startServer() {
     try {
       const id = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 404, 'Domicile introuvable.');
-      if (id !== req.user!.uid && !await requireAdmin(req, res)) return;
+      if (id !== req.user!.uid && !await requireAdmin(req, res, 'members.read')) return;
       const snapshot = await adminDb.collection('user_residences').doc(id).get();
       res.setHeader('Cache-Control', 'no-store');
       return res.json(snapshot.data() || {});
     } catch { return sendApiError(res, 500, 'Impossible de charger le domicile.'); }
   });
+  // Front of an identity document: its owner, or an administrator allowed to see identity documents (logged).
+  app.get('/api/users/:userId/identity-document', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = String(req.params.userId);
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 404, 'Document introuvable.');
+      if (id !== req.user!.uid && !await identityViewer(req, res, id, 'recto de la pièce d’identité')) return;
+      const stored = await adminDb.collection(IDENTITY_FRONTS).doc(id).get();
+      // Accounts not yet moved by scripts/move-identity-fronts.mjs still hold the image in their profile.
+      const legacy = stored.exists ? null : (await adminDb.collection('users').doc(id).get()).data()?.documents?.idCard;
+      const dataUrl = stored.data()?.front || (typeof legacy === 'string' && legacy.startsWith('data:') ? legacy : null);
+      if (!dataUrl) return sendApiError(res, 404, 'Document introuvable.');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ dataUrl });
+    } catch { return sendApiError(res, 500, 'Impossible de charger la pièce d’identité.'); }
+  });
   app.get('/api/users/:userId/identity-document-back', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const id = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 404, 'Document introuvable.');
-      if (id !== req.user!.uid && !await requireAdmin(req, res)) return;
+      if (id !== req.user!.uid && !await identityViewer(req, res, id, 'verso de la pièce d’identité')) return;
       const snapshot = await adminDb.collection('identity_documents').doc(id).get();
       if (!snapshot.exists) return sendApiError(res, 404, 'Document introuvable.');
       res.setHeader('Cache-Control', 'no-store');
@@ -2289,7 +2360,7 @@ async function startServer() {
   });
   app.get('/api/admin/owners/:userId/tax-profile', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      if (!await requireAdmin(req, res)) return;
+      if (!await requireAdmin(req, res, 'finances.read')) return;
       const id = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 404, 'Membre introuvable.');
       const saved = (await adminDb.collection('owner_tax_profiles').doc(id).get()).data() as OwnerTaxProfile | undefined;
@@ -2318,7 +2389,7 @@ async function startServer() {
       const booking = await adminDb.collection('bookings').doc(id).get();
       const documentId = booking.data()?.occupant?.parentalAuthorizationId;
       if (!booking.exists || typeof documentId !== 'string') return sendApiError(res, 404, 'Document introuvable.');
-      if (booking.data()!.tenantId !== req.user!.uid && !await requireAdmin(req, res)) return;
+      if (booking.data()!.tenantId !== req.user!.uid && !await identityViewer(req, res, String(booking.data()!.tenantId), 'autorisation parentale')) return;
       const snapshot = await adminDb.collection('occupant_documents').doc(documentId).get();
       if (!snapshot.exists) return sendApiError(res, 404, 'Document introuvable.');
       res.setHeader('Cache-Control', 'no-store');
@@ -2329,7 +2400,7 @@ async function startServer() {
     try {
       const id = String(req.params.userId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 404, 'Document introuvable.');
-      if (id !== req.user!.uid && !await requireAdmin(req, res)) return;
+      if (id !== req.user!.uid && !await identityViewer(req, res, id, 'justificatif de domicile')) return;
       const snapshot = await adminDb.collection('residence_documents').doc(id).get();
       if (!snapshot.exists) return sendApiError(res, 404, 'Document introuvable.');
       res.setHeader('Cache-Control', 'no-store');
@@ -2534,15 +2605,20 @@ async function startServer() {
       if (!userSnap.exists) return sendApiError(res, 404, "Profil introuvable");
       if (userSnap.data()?.role === "ADMIN") return sendApiError(res, 403, "Un compte administrateur ne peut pas transmettre de dossier de membre");
 
-      // The back is kept apart: two photos would not fit in the profile (1 MiB per Firestore document).
+      // Both sides are kept apart from the profile, in server-only collections: administrators read the profile,
+      // but only the roles allowed to see identity documents can open them, and each opening is logged.
       const backRef = adminDb.collection('identity_documents').doc(req.user!.uid);
+      const frontRef = adminDb.collection(IDENTITY_FRONTS).doc(req.user!.uid);
       const documentFields = side === 'BACK'
         ? { "documents.idCardBack": 'STORED', "documents.idDocumentType": documentType }
         : documentType === 'PASSPORT'
-          ? { "documents.idCard": dataUrl, "documents.idDocumentType": documentType, "documents.idCardBack": FieldValue.delete() }
-          : { "documents.idCard": dataUrl, "documents.idDocumentType": documentType };
+          ? { "documents.idCard": 'STORED', "documents.idDocumentType": documentType, "documents.idCardBack": FieldValue.delete() }
+          : { "documents.idCard": 'STORED', "documents.idDocumentType": documentType };
       if (side === 'BACK') await backRef.set({ back: dataUrl, documentType, updatedAt: new Date().toISOString() });
-      else if (documentType === 'PASSPORT') await backRef.delete();
+      else {
+        await frontRef.set({ front: dataUrl, documentType, updatedAt: new Date().toISOString() });
+        if (documentType === 'PASSPORT') await backRef.delete();
+      }
       await userRef.update({
         ...documentFields,
         status: "PENDING",
@@ -2619,7 +2695,7 @@ async function startServer() {
       const booking = bookingSnap.data()!;
       const participant = booking.tenantId === req.user?.uid ? "TENANT" : booking.ownerId === req.user?.uid ? "OWNER" : null;
       // An administrator who is not part of the stay cancels on behalf of Haven (exceptional cases, full refund).
-      const admin = participant ? null : await getAdminActor(req);
+      const admin = participant ? null : await adminWith(req, 'bookings.write');
       const actor = participant || (admin ? "HAVEN" : null);
       if (!actor || (actor === "OWNER" && !isOwnerBookingVisible(booking as Booking))) return sendApiError(res, 403, "Accès refusé");
 
@@ -2768,7 +2844,7 @@ async function startServer() {
       const id = String(req.params.listingId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 422, 'Logement invalide.');
       const listing = await adminDb.collection('listings').doc(id).get();
-      if (!listing.exists || (listing.data()?.ownerId !== req.user!.uid && !await getAdminActor(req))) return sendApiError(res, 403, 'Accès refusé.');
+      if (!listing.exists || (listing.data()?.ownerId !== req.user!.uid && !await adminWith(req, 'bookings.write'))) return sendApiError(res, 403, 'Accès refusé.');
       const ref = adminDb.collection('listing_access').doc(id);
       res.setHeader('Cache-Control', 'no-store');
       const rooms = (listing.data()?.rooms || []) as { id: string; name: string }[];

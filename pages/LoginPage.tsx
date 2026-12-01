@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { SecondFactorCode } from '../components/SecondFactorCode';
+import { isSecondFactorRequired } from '../services/secondFactor';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { BirthDateInput } from '../components/BirthDateInput';
@@ -29,6 +31,8 @@ export const LoginPage: React.FC = () => {
 
   // Multi-step state
   const [step, setStep] = useState<AuthStep>('IDENTIFIER');
+  // Administrators sign in with a second factor: the code step replaces the password form.
+  const [pendingMfa, setPendingMfa] = useState<unknown>(null);
   const [identifier, setIdentifier] = useState(''); // Email or Phone
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
@@ -102,6 +106,7 @@ export const LoginPage: React.FC = () => {
         setError('Mot de passe incorrect.');
       }
     } catch (err: any) {
+      if (isSecondFactorRequired(err)) { setPendingMfa(err); return; }
       console.error("Login catch", err);
       const errorCode = err.code || (err.error && err.error.code);
       const errorMessage = err.message || "";
@@ -240,6 +245,7 @@ export const LoginPage: React.FC = () => {
     try {
       await loginWithGoogle();
     } catch (err: unknown) {
+      if (isSecondFactorRequired(err)) { setStep('LOGIN'); setPendingMfa(err); return; }
       setError(googleSignInErrorMessage(err));
     } finally {
       setIsLoading(false);
@@ -300,6 +306,7 @@ export const LoginPage: React.FC = () => {
         );
 
       case 'LOGIN':
+        if (pendingMfa) return <SecondFactorCode pendingError={pendingMfa} onDone={() => setPendingMfa(null)} onCancel={() => setPendingMfa(null)} />;
         return (
           <form onSubmit={handleLoginSubmit} className="space-y-6">
             <div className="space-y-2">

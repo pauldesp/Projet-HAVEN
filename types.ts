@@ -46,6 +46,8 @@ export interface User {
   role: UserRole;
   /** Le titulaire principal supervise les administrateurs standard. */
   adminLevel?: AdminLevel;
+  /** Administrator role (services/adminRoles.ts); absent on older accounts. */
+  adminRole?: 'PRINCIPAL' | 'OPERATIONS' | 'FINANCES' | 'CONTENU' | 'LECTURE' | null;
   /** Compte administrateur ayant accordé l'accès, pour la chaîne de responsabilité. */
   adminCreatedBy?: string;
   adminCreatedAt?: string;

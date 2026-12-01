@@ -15,7 +15,7 @@ test('self-created profiles cannot request privileged roles or approval', () => 
 });
 
 test('private profiles are readable only by their owner and administrators', () => {
-  assert.match(rules, /allow get: if isAdmin\(\) \|\| isOwner\(userId\);/);
+  assert.match(rules, /allow get: if adminReads\(\) \|\| isOwner\(userId\);/);
   assert.match(server, /public-profile', sensitiveApiLimiter, requireAuth/);
   assert.match(rules, /function isPrimaryAdmin\(\)/);
   assert.match(rules, /match \/admin_audit\/\{entryId\}[\s\S]*allow read, write: if false/);
@@ -23,17 +23,17 @@ test('private profiles are readable only by their owner and administrators', () 
 
 test('bookings, availability, inventories and receipts are written by the server only', () => {
   // A client-written booking could set its own price or take dates already booked.
-  assert.match(rules, /match \/bookings\/\{bookingId\}[\s\S]*?allow create, update: if isAdmin\(\) && isValidBooking\(incoming\(\)\);/);
-  assert.match(rules, /match \/booking_availability\/\{bookingId\}[\s\S]*?allow create, update: if isAdmin\(\) && isValidAvailability\(incoming\(\)\);/);
-  assert.match(rules, /match \/inventory\/\{reportId\}[\s\S]*?allow create: if isAdmin\(\) && isValidInventoryReport/);
-  assert.match(rules, /match \/documents\/\{documentId\}[\s\S]*?allow create: if isAdmin\(\) && isValidAppDocument/);
+  assert.match(rules, /match \/bookings\/\{bookingId\}[\s\S]*?allow create, update: if adminOperates\(\) && isValidBooking\(incoming\(\)\);/);
+  assert.match(rules, /match \/booking_availability\/\{bookingId\}[\s\S]*?allow create, update: if adminOperates\(\) && isValidAvailability\(incoming\(\)\);/);
+  assert.match(rules, /match \/inventory\/\{reportId\}[\s\S]*?allow create: if adminOperates\(\) && isValidInventoryReport/);
+  assert.match(rules, /match \/documents\/\{documentId\}[\s\S]*?allow create: if adminOperates\(\) && isValidAppDocument/);
 });
 
 test('messages stay between the tenant and owner of a booking, listings keep their ratings and review', () => {
   assert.match(rules, /\.hasAll\(\[incoming\(\)\.senderId, incoming\(\)\.receiverId\]\)/);
   assert.match(rules, /incoming\(\)\.get\('rating', 0\) == existing\(\)\.get\('rating', 0\)/);
   assert.match(rules, /incoming\(\)\.status == existing\(\)\.status \|\| incoming\(\)\.status == 'PENDING'/);
-  assert.match(rules, /match \/listings\/\{listingId\}[\s\S]*?allow delete: if isAdmin\(\);/);
+  assert.match(rules, /match \/listings\/\{listingId\}[\s\S]*?allow delete: if adminOperates\(\);/);
 });
 
 test('stay reviews require a completed booking and cannot be edited or deleted', () => {
@@ -100,4 +100,12 @@ test('rich HTML is sanitized and sensitive endpoints are rate limited', () => {
   assert.match(sanitizer, /DOMPurify\.sanitize/);
   assert.match(server, /confirm-email", sensitiveApiLimiter, requireAuth/);
   assert.match(server, /create-checkout-session", sensitiveApiLimiter, requireAuth/);
+});
+
+test('back office access needs the second factor and the right administrator role', () => {
+  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /function isAdmin\(\) \{[\s\S]*?sign_in_second_factor/);
+  assert.match(rules, /function adminReads\(\) \{ return adminCan\(\['PRINCIPAL', 'OPERATIONS', 'FINANCES', 'LECTURE'\]\); \}/);
+  assert.match(rules, /function adminOperates\(\) \{ return adminCan\(\['PRINCIPAL', 'OPERATIONS'\]\); \}/);
+  assert.match(rules, /match \/settings\/\{documentId\}[\s\S]*?allow write: if adminCan\(\['PRINCIPAL', 'CONTENU'\]\);/);
 });

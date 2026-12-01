@@ -15,8 +15,10 @@ service cloud.firestore {
     
     // Administrative access is granted only by the role stored in Firestore.
     // Never infer privileges from an email address or from client-side code.
+    // Administrators act only in sessions opened with their authenticator code (second factor).
     function isAdmin() {
       return isSignedIn() &&
+        request.auth.token.firebase.get('sign_in_second_factor', null) != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN';
     }
@@ -27,6 +29,18 @@ service cloud.firestore {
       return isAdmin() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('adminLevel', '') == 'PRIMARY';
     }
+
+    // Administrator roles (services/adminRoles.ts). Older accounts without adminRole:
+    // the principal administrator is PRINCIPAL, the others OPERATIONS.
+    function adminRole() {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return profile.get('adminRole', profile.get('adminLevel', '') == 'PRIMARY' ? 'PRINCIPAL' : 'OPERATIONS');
+    }
+    function adminCan(roles) { return isAdmin() && adminRole() in roles; }
+    // Who reads members, bookings, payments and support files: every role but Contenu.
+    function adminReads() { return adminCan(['PRINCIPAL', 'OPERATIONS', 'FINANCES', 'LECTURE']); }
+    // Who acts on members, listings, bookings and support files.
+    function adminOperates() { return adminCan(['PRINCIPAL', 'OPERATIONS']); }
 
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
 
@@ -271,10 +285,10 @@ service cloud.firestore {
       // A profile holds private data (e-mail, phone, birth date, identity document).
       // Only its owner and administrators read it; other members go through
       // /api/users/:id/public-profile, which returns a limited view.
-      allow get: if isAdmin() || isOwner(userId);
-      allow list: if isAdmin();
+      allow get: if adminReads() || isOwner(userId);
+      allow list: if adminReads();
       allow create: if isOwner(userId) && isValidUser(incoming()) && isSafeSelfProfile(incoming(), userId);
-      allow update: if ((isAdmin() && (
+      allow update: if ((adminOperates() && (
         (existing().role != 'ADMIN' && incoming().role != 'ADMIN') || isPrimaryAdmin()
       )) || (isOwner(userId) && existing().role != 'ADMIN' && incoming().role != 'ADMIN')) && isValidUser(incoming()) && (
         isAdmin() || (
@@ -305,9 +319,9 @@ service cloud.firestore {
 
     match /listings/{listingId} {
       allow read: if true;
-      allow create: if (isAdmin() && isValidListing(incoming())) ||
+      allow create: if (adminOperates() && isValidListing(incoming())) ||
                     (isOwnerVerified() && isValidListing(incoming()) && incoming().ownerId == request.auth.uid && incoming().status == 'PENDING');
-      allow update: if isAdmin() && isValidListing(incoming());
+      allow update: if adminOperates() && isValidListing(incoming());
       // An owner keeps the status, or sends a modified listing back to review (never approves it).
       allow update: if isSignedIn() && existing().ownerId == request.auth.uid && isValidListing(incoming()) &&
                     incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
@@ -315,54 +329,54 @@ service cloud.firestore {
                     incoming().get('rating', 0) == existing().get('rating', 0) &&
                     incoming().get('reviewsCount', 0) == existing().get('reviewsCount', 0);
       // Deleting a listing would orphan its bookings, payments and reviews.
-      allow delete: if isAdmin();
+      allow delete: if adminOperates();
     }
 
     match /bookings/{bookingId} {
-      allow get, list: if isAdmin() || (isSignedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid));
+      allow get, list: if adminReads() || (isSignedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid));
       // Bookings are created and changed by the server only: it sets the price,
       // checks availability and confirms payment. A client write could do none of that.
-      allow create, update: if isAdmin() && isValidBooking(incoming());
+      allow create, update: if adminOperates() && isValidBooking(incoming());
       allow delete: if false;
     }
 
     match /booking_availability/{bookingId} {
       allow read: if true;
       // Written by the server with each booking change; administrators may repair it.
-      allow create, update: if isAdmin() && isValidAvailability(incoming());
-      allow delete: if isAdmin();
+      allow create, update: if adminOperates() && isValidAvailability(incoming());
+      allow delete: if adminOperates();
     }
 
     match /messages/{messageId} {
-      allow get: if isAdmin() || (isSignedIn() && isMessageParticipant(resource.data));
-      allow list: if isAdmin() || (isSignedIn() && resource.data.get('participants', []).hasAny([request.auth.uid]));
-      allow create: if isAdmin() || (isSignedIn() && isValidMessage(incoming()) && incoming().senderId == request.auth.uid &&
+      allow get: if adminReads() || (isSignedIn() && isMessageParticipant(resource.data));
+      allow list: if adminReads() || (isSignedIn() && resource.data.get('participants', []).hasAny([request.auth.uid]));
+      allow create: if adminOperates() || (isSignedIn() && isValidMessage(incoming()) && incoming().senderId == request.auth.uid &&
                     incoming().senderId != incoming().receiverId &&
                     exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)) &&
                     [get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.tenantId,
                      get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.ownerId].hasAll([incoming().senderId, incoming().receiverId]));
-      allow update: if (isAdmin() || (isSignedIn() && resource.data.get('receiverId', '') == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])));
+      allow update: if (adminOperates() || (isSignedIn() && resource.data.get('receiverId', '') == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])));
     }
 
     match /documents/{documentId} {
-      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
-      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if adminReads() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow list: if adminReads() || (isSignedIn() && resource.data.userId == request.auth.uid);
       // Receipts and inventory documents are issued by the server; a member cannot forge one.
-      allow create: if isAdmin() && isValidAppDocument(incoming());
-      allow update, delete: if isAdmin();
+      allow create: if adminOperates() && isValidAppDocument(incoming());
+      allow update, delete: if adminOperates();
     }
 
     match /inventory/{reportId} {
-      allow get: if isAdmin() || (isSignedIn() && (existing().tenantId == request.auth.uid || existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid));
+      allow get: if adminReads() || (isSignedIn() && (existing().tenantId == request.auth.uid || existing().ownerId == request.auth.uid));
+      allow list: if adminReads() || (isSignedIn() && (resource.data.tenantId == request.auth.uid || resource.data.ownerId == request.auth.uid));
       // Recorded through /api/bookings/:id/inventory, which checks timing, identity and photos.
-      allow create: if isAdmin() && isValidInventoryReport(incoming()) && isInventoryForActiveBooking(incoming());
-      allow update, delete: if isAdmin();
+      allow create: if adminOperates() && isValidInventoryReport(incoming()) && isInventoryForActiveBooking(incoming());
+      allow update, delete: if adminOperates();
     }
 
     match /incidents/{incidentId} {
-      allow get: if isAdmin() || (isSignedIn() && (existing().reporterId == request.auth.uid || existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && (resource.data.reporterId == request.auth.uid || resource.data.ownerId == request.auth.uid));
+      allow get: if adminReads() || (isSignedIn() && (existing().reporterId == request.auth.uid || existing().ownerId == request.auth.uid));
+      allow list: if adminReads() || (isSignedIn() && (resource.data.reporterId == request.auth.uid || resource.data.ownerId == request.auth.uid));
       // The server derives the owner from the booking and restricts management
       // to that owner. Administrators have a read-only view of incidents.
       allow create, update, delete: if false;
@@ -381,26 +395,28 @@ service cloud.firestore {
     }
 
     match /payments/{paymentId} {
-      allow get: if isAdmin() || (isSignedIn() && (existing().ownerId == request.auth.uid || existing().tenantId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.tenantId == request.auth.uid));
+      allow get: if adminReads() || (isSignedIn() && (existing().ownerId == request.auth.uid || existing().tenantId == request.auth.uid));
+      allow list: if adminReads() || (isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.tenantId == request.auth.uid));
       // Payment records are authoritative server output and must never be client-created.
-      allow create: if isAdmin();
-      allow update, delete: if isAdmin();
+      allow create: if adminCan(['PRINCIPAL', 'FINANCES']);
+      allow update, delete: if adminCan(['PRINCIPAL', 'FINANCES']);
     }
 
     match /reports/{reportId} {
-      allow read, update, delete: if isAdmin();
-      allow create: if (isSignedIn() || isAdmin()) && isValidReport(incoming()) && (incoming().reporterId == request.auth.uid || isAdmin());
+      allow read: if adminReads();
+      allow update, delete: if adminOperates();
+      allow create: if isSignedIn() && isValidReport(incoming()) && (incoming().reporterId == request.auth.uid || adminOperates());
     }
 
     match /contact_requests/{requestId} {
-      allow read, update, delete: if isAdmin();
+      allow read: if adminReads();
+      allow update, delete: if adminOperates();
       allow create: if isValidContactRequest(incoming());
     }
 
     match /settings/{documentId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if adminCan(['PRINCIPAL', 'CONTENU']);
     }
 
     match /owner_stripe_accounts/{id} { allow read, write: if false; }

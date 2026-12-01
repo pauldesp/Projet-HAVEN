@@ -1,5 +1,6 @@
-import { askConfirm } from '../components/HavenDialogs';
 import { AdminHome } from '../components/AdminHome';
+import { useEnvironment } from '../services/useEnvironment';
+import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
 import { VerificationExceptionDialog } from '../components/VerificationExceptionDialog';
@@ -8,7 +9,6 @@ import React, { useState, useEffect } from 'react';
 import { Listing, ListingStatus, UserRole, ContactRequest, Report, ReportStatus, User, UserStatus, LegalDocument, Booking, Incident, AdminAuditEntry } from '../types';
 import { Button } from '../components/Button';
 import { isVerificationPending, isVerificationReadyForAdminReview } from '../services/profileVerification';
-import { AdminAuditJournal } from '../components/AdminAuditJournal';
 import { ReportOwnerWaitDialog } from '../components/ReportOwnerWaitDialog';
 import { IncidentMonitor } from '../components/IncidentMonitor';
 import { AdminBookings } from '../components/AdminBookings';
@@ -26,7 +26,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Ban, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, History, BarChart3, Newspaper } from 'lucide-react';
+import { Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Ban, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -37,7 +37,7 @@ export const AdminDashboard: React.FC = () => {
   const { currentUser, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'STAFF' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'AUDIT' | 'PLATFORM_FEEDBACK'>('HOME');
+  const [activeTab, setActiveTab] = useState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -51,15 +51,12 @@ export const AdminDashboard: React.FC = () => {
   const [caseBookingId, setCaseBookingId] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [auditEntries, setAuditEntries] = useState<AdminAuditEntry[]>([]);
-  const [isAuditLoading, setIsAuditLoading] = useState(false);
   const [, setIsUsersLoading] = useState(false);
   const [, setIsContactsLoading] = useState(false);
   const [, setIsReportsLoading] = useState(false);
   const [, setIsIncidentsLoading] = useState(false);
   const [, setIsBookingsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [auditError, setAuditError] = useState<string | null>(null);
   
   // Filters
   const [listingFilters, setListingFilters] = useState({
@@ -86,8 +83,6 @@ export const AdminDashboard: React.FC = () => {
   const [userSort, setUserSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'firstName', direction: 'asc' });
   
   // Staff Management State
-  const [newAdmin, setNewAdmin] = useState({ email: '', firstName: '', lastName: '' });
-  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
   const isPrimaryAdmin = currentUser?.role === UserRole.ADMIN && currentUser.adminLevel === 'PRIMARY';
   
   // Legal Management State
@@ -236,24 +231,9 @@ export const AdminDashboard: React.FC = () => {
     return unsubscribe;
   };
 
-  const fetchAuditEntries = async () => {
-    setIsAuditLoading(true);
-    setAuditError(null);
-    try {
-      setAuditEntries(await apiService.admin.listAudit());
-    } catch (e) {
-      console.error('Error fetching admin audit', e);
-      setAuditEntries([]);
-      setAuditError('Le journal administratif est momentanément indisponible. Les outils de gestion restent accessibles.');
-    } finally {
-      setIsAuditLoading(false);
-    }
-  };
-
   const recordAdminAction = async (entry: Omit<AdminAuditEntry, 'id' | 'actorId' | 'actorName' | 'createdAt'>) => {
     try {
       await apiService.admin.recordAudit(entry);
-      if (isPrimaryAdmin) void fetchAuditEntries();
     } catch (e) {
       console.error('Error recording admin audit', e);
       setError('L’action a été effectuée, mais sa traçabilité n’a pas pu être enregistrée.');
@@ -277,13 +257,12 @@ export const AdminDashboard: React.FC = () => {
     }
     
     if (currentUser?.role === UserRole.ADMIN) {
-      unsubscribeUsers = fetchUsers();
-      unsubscribeContacts = fetchContactRequests();
-      unsubscribeReports = fetchReports();
-      unsubscribeIncidents = fetchIncidents();
+      // Each role loads only what it may read (the Firestore rules refuse the rest anyway).
+      const role = adminRoleOf(currentUser);
+      if (roleCan(role, 'members.read')) unsubscribeUsers = fetchUsers();
+      if (roleCan(role, 'support.read')) { unsubscribeContacts = fetchContactRequests(); unsubscribeReports = fetchReports(); unsubscribeIncidents = fetchIncidents(); }
       unsubscribeLegal = fetchLegalDocs();
-      unsubscribeBookings = fetchBookings();
-      if (currentUser.adminLevel === 'PRIMARY') void fetchAuditEntries();
+      if (roleCan(role, 'bookings.read')) unsubscribeBookings = fetchBookings();
     }
 
     return () => {
@@ -491,37 +470,6 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleAddAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAdmin.email || !newAdmin.firstName || !newAdmin.lastName) return;
-    
-    setIsAddingAdmin(true);
-    try {
-      await apiService.admin.createAdministrator(newAdmin);
-      setNewAdmin({ email: '', firstName: '', lastName: '' });
-      toast.success(`Accès administrateur accordé à ${newAdmin.email}.`);
-    } catch (e) {
-      console.error("Error adding admin", e);
-      toast.error("Erreur lors de l'ajout de l'administrateur.");
-    } finally {
-      setIsAddingAdmin(false);
-    }
-  };
-
-  const handleRevokeAdmin = async (admin: User) => {
-    if (!await askConfirm({ title: 'Retirer l’accès administrateur ?', message: `${admin.firstName} ${admin.lastName} n’aura plus accès au back office.`, confirmLabel: 'Retirer', danger: true })) return;
-    setProcessingId(admin.id);
-    try {
-      await apiService.admin.revokeAdministrator(admin.id);
-      toast.success(`Accès administrateur retiré pour ${admin.firstName} ${admin.lastName}.`);
-    } catch (e) {
-      console.error('Error revoking administrator', e);
-      setError("Impossible de retirer l'accès administrateur.");
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
   const handleSaveLegalDoc = async () => {
     if (!selectedLegalDoc || !currentUser) return;
     setIsSavingLegal(true);
@@ -642,7 +590,10 @@ export const AdminDashboard: React.FC = () => {
   const openIncidents = incidents.filter(incident => incident.status === 'NEW' || incident.status === 'INVESTIGATING').length;
   const newReports = reports.filter(r => r.status === 'NEW').length;
   // Sections grouped like a dashboard menu (side menu on a computer, grouped list on a phone).
-  const adminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
+  const myRole = adminRoleOf(currentUser);
+  const environment = useEnvironment();
+  const canIdentity = roleCan(myRole, 'identity.view');
+  const allAdminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
     { id: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage' },
     { id: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage' },
     { id: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage' },
@@ -659,6 +610,12 @@ export const AdminDashboard: React.FC = () => {
     { id: 'PLATFORM_FEEDBACK', label: 'Avis Haven', icon: MessageSquare, group: 'Contenu' },
     { id: 'LEGAL', label: 'Légal', icon: FileText, group: 'Contenu' },
   ];
+  const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
+    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read',
+    LISTINGS: 'listings.read', USERS: 'members.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
+    MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read',
+  };
+  const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
   const tabGroups = [...new Set(adminTabs.map(tab => tab.group))];
 
   const detailUser = userDetailModal.user;
@@ -672,8 +629,9 @@ export const AdminDashboard: React.FC = () => {
       <aside className="hidden lg:sticky lg:top-20 lg:flex lg:h-[calc(100dvh-5rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-gray-100 lg:bg-white lg:px-4 lg:py-6">
         <div className="mb-6 flex items-center gap-3 px-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-haven-red text-white"><Shield size={17} aria-hidden="true" /></span>
-          <span><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Haven</span></span>
+          <span><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Rôle : {myRole ? ADMIN_ROLE_LABELS[myRole].label : '—'}</span></span>
         </div>
+        {environment && <p className={`mb-5 rounded-xl px-3 py-2 text-xs font-semibold ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}</p>}
         <nav aria-label="Sections du back-office" className="space-y-5">
           {tabGroups.map(group => <div key={group}>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-widest text-haven-stone/80">{group}</p>
@@ -714,6 +672,7 @@ export const AdminDashboard: React.FC = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20 lg:mt-0 lg:py-8">
         
+        {environment && <p className={`mb-3 rounded-xl px-3 py-2 text-xs font-semibold lg:hidden ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}</p>}
         <label className="mb-6 block lg:hidden">
           <span className="sr-only">Section du back-office</span>
           <select value={activeTab} onChange={event => setActiveTab(event.target.value as typeof activeTab)}
@@ -1365,98 +1324,6 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'STAFF' && (
-            isPrimaryAdmin ? <div className="space-y-8">
-              <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-4 sm:p-8">
-                <div className="mb-7">
-                  <div className="flex items-center gap-3 text-haven-ink"><Shield className="text-haven-red" /><h2 className="font-heading font-normal text-2xl">Administrateurs HAVEN</h2></div>
-                  <p className="text-sm text-gray-500 mt-2">Vous êtes l’administrateur principal. Vous seul pouvez accorder ou retirer les accès administrateurs.</p>
-                </div>
-                <form onSubmit={handleAddAdmin} className="grid md:grid-cols-4 gap-5 items-end">
-                  <div className="space-y-2">
-                    <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest ml-1">Prénom</label>
-                    <input 
-                      type="text"
-                      required
-                      value={newAdmin.firstName || ''}
-                      onChange={(e) => setNewAdmin({ ...newAdmin, firstName: e.target.value })}
-                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-haven-red transition-all"
-                      placeholder="Jean"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest ml-1">Nom</label>
-                    <input
-                      type="text"
-                      required
-                      value={newAdmin.lastName || ''}
-                      onChange={(e) => setNewAdmin({ ...newAdmin, lastName: e.target.value })}
-                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-haven-red transition-all"
-                      placeholder="Martin"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest ml-1">Email Professionnel</label>
-                    <input 
-                      type="email"
-                      required
-                      value={newAdmin.email || ''}
-                      onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })}
-                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-haven-red transition-all"
-                      placeholder="jean@haven.fr"
-                    />
-                  </div>
-                  <Button 
-                    type="submit" 
-                    className="bg-haven-navy text-white h-[46px]"
-                    disabled={isAddingAdmin}
-                  >
-                    {isAddingAdmin ? <Loader2 className="animate-spin" size={18}/> : "Créer l'accès Admin"}
-                  </Button>
-                </form>
-                <p className="mt-4 text-xs text-gray-400">Le collaborateur doit déjà disposer d’un compte HAVEN avec cette adresse e-mail.</p>
-              </div>
-
-              <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-4 sm:p-8">
-                <h3 className="font-heading font-normal text-xl text-haven-ink mb-6">Équipe HAVEN ({users.filter(u => u.role === UserRole.ADMIN).length})</h3>
-                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {users.filter(u => u.role === UserRole.ADMIN).map(admin => (
-                    <div key={admin.id} className="flex items-center gap-4 p-6 bg-gray-50 rounded-2xl border border-gray-100">
-                      <img src={admin.avatarUrl} className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-sm" alt=""/>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-haven-ink truncate">{admin.firstName} {admin.lastName}</p>
-                        <p className="text-xs text-gray-400 truncate">{admin.email}</p>
-                        <div className={`mt-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-widest ${admin.adminLevel === 'PRIMARY' ? 'text-amber-600' : 'text-haven-red'}`}>
-                          <Shield size={10} /> {admin.adminLevel === 'PRIMARY' ? 'Administrateur principal' : 'Administrateur'}
-                        </div>
-                        {admin.adminCreatedBy && <p className="mt-1 text-[11px] text-gray-400">Accès attribué le {admin.adminCreatedAt ? new Date(admin.adminCreatedAt).toLocaleDateString('fr-FR') : '—'}</p>}
-                      </div>
-                      {admin.adminLevel !== 'PRIMARY' && (
-                        <button onClick={() => handleRevokeAdmin(admin)} disabled={processingId === admin.id} className="rounded-lg border border-red-100 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-haven-red hover:bg-red-50 disabled:opacity-50">Retirer</button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div> : <div className="rounded-3xl border border-amber-100 bg-amber-50 p-4 sm:p-8 shadow-card">
-              <div className="flex items-start gap-4"><Shield className="mt-1 text-amber-600" /><div><h2 className="font-heading text-2xl font-normal text-haven-ink">Gouvernance administrateur</h2><p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-600">Cet espace regroupe la création des administrateurs, la gestion de leurs accès et la chaîne de responsabilité. Il sera accessible dès que votre compte aura été activé comme administrateur principal.</p><p className="mt-4 text-xs font-bold text-amber-700">Compte concerné : {currentUser?.email}</p></div></div>
-            </div>
-          )}
-
-          {activeTab === 'AUDIT' && (
-            isPrimaryAdmin ? <AdminAuditJournal entries={auditEntries} loading={isAuditLoading} error={auditError}
-              context={{ users, listings, reports, incidents, contacts: contactRequests, bookings, legalDocs }}
-              onRefresh={() => void fetchAuditEntries()}
-              onOpenTarget={entry => {
-                if (entry.targetType === 'USER') void openUserDetailModal(entry.targetId);
-                else if (entry.targetType === 'LISTING') {
-                  const listing = listings.find(item => item.id === entry.targetId);
-                  if (listing) { setError(null); setListingReview(listing); }
-                }
-              }} /> : <div className="rounded-3xl border border-gray-100 bg-white p-4 sm:p-8 shadow-card">
-              <div className="flex items-start gap-4"><History className="mt-1 text-haven-red" /><div><h2 className="font-heading text-2xl font-normal text-haven-ink">Journal des actions administratives</h2><p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-500">Vous retrouverez ici chaque décision prise dans le back-office, son auteur, sa date et l’élément concerné. La consultation est réservée à l’administrateur principal.</p></div></div>
-            </div>
-          )}
 
           {activeTab === 'LEGAL' && (
             <div className="space-y-8">
@@ -1894,7 +1761,7 @@ export const AdminDashboard: React.FC = () => {
             setListingReview(previous => previous?.id === exceptionTarget.id ? { ...previous, ...update, rejectionReason: undefined } : previous);
             void refreshListings();
           }
-          setExceptionTarget(null); if (isPrimaryAdmin) void fetchAuditEntries();
+          setExceptionTarget(null);
         }} />}
       {waitingReport && <ReportOwnerWaitDialog key={waitingReport.id} report={waitingReport} onClose={() => setWaitingReport(null)} />}
       {listingReview && <AdminListingReview key={listingReview.id} listing={listingReview}
@@ -2130,7 +1997,7 @@ export const AdminDashboard: React.FC = () => {
                         ...(userDetailModal.user?.documents?.idDocumentType && userDetailModal.user.documents.idDocumentType !== 'PASSPORT' ? [{ key: 'idCardBack', label: 'Verso' }] : []),
                         { key: 'proofOfAddress', label: 'Justificatif de domicile' },
                       ].map(doc => {
-                        const url = userDetailModal.user?.documents?.[doc.key as keyof typeof userDetailModal.user.documents];
+                        const url = canIdentity ? userDetailModal.user?.documents?.[doc.key as keyof typeof userDetailModal.user.documents] : undefined;
                         return (
                           <div key={doc.key} className="p-4 bg-gray-50 rounded-2xl border border-gray-100 flex flex-col items-center justify-center text-center">
                             <FileText size={24} className={url ? "text-haven-ink mb-2" : "text-gray-300 mb-2"} />
@@ -2141,12 +2008,15 @@ export const AdminDashboard: React.FC = () => {
                                   void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/identity-document-back`).then(async response => { if (!response.ok) throw new Error('Verso indisponible.'); const data = await response.json(); setDocPreviewModal({ isOpen: true, title: 'Pièce d’identité · verso', url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger le verso.'));
                                 } else if (doc.key === 'proofOfAddress') {
                                   void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/proof-of-address`).then(async response => { if (!response.ok) throw new Error('Justificatif indisponible.'); const data = await response.json(); setResidenceDocumentOpened(true); setDocPreviewModal({ isOpen: true, title: doc.label, url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger le justificatif de domicile.'));
-                                } else { setIdentityDocumentOpened(true); setDocPreviewModal({ isOpen: true, title: doc.label, url }); }
+                                } else {
+                                  // The front is served by the server, which checks the role and logs the opening.
+                                  void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/identity-document`).then(async response => { if (!response.ok) throw new Error('Pièce indisponible.'); const data = await response.json(); setIdentityDocumentOpened(true); setDocPreviewModal({ isOpen: true, title: doc.label, url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger la pièce d’identité.'));
+                                }
                               }}>
                                 Voir
                               </Button>
                             ) : (
-                              <span className="text-[11px] text-gray-400 uppercase font-bold tracking-widest italic">Non fourni</span>
+                              <span className="text-[11px] text-gray-400 uppercase font-bold tracking-widest italic">{!canIdentity && userDetailModal.user?.documents?.[doc.key as keyof typeof userDetailModal.user.documents] ? 'Réservé aux rôles Principal et Opérations' : 'Non fourni'}</span>
                             )}
                           </div>
                         );

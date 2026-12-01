@@ -68,7 +68,7 @@ export const apiService = {
       if (!response.ok) throw httpError(payload.error, response.status);
       return payload as ReturnType<typeof import('./verificationException').prepareVerificationException>;
     },
-    async createAdministrator(input: { email: string; firstName: string; lastName: string }) {
+    async createAdministrator(input: { email: string; firstName: string; lastName: string; adminRole: string }) {
       const response = await authenticatedFetch('/api/admin/staff', {
         method: 'POST',
         body: JSON.stringify(input)
@@ -76,6 +76,11 @@ export const apiService = {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw httpError(payload.error, response.status);
       return payload.user as User;
+    },
+    async changeAdministratorRole(userId: string, adminRole: string) {
+      const response = await authenticatedFetch(`/api/admin/staff/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ adminRole }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw httpError(payload.error, response.status);
     },
     async revokeAdministrator(userId: string) {
       const response = await authenticatedFetch(`/api/admin/staff/${encodeURIComponent(userId)}`, { method: 'DELETE' });

@@ -46,6 +46,7 @@ const EditListing = lazy(() => import('./pages/EditListing').then(module => ({ d
 const LoginPage = lazy(() => import('./pages/LoginPage').then(module => ({ default: module.LoginPage })));
 const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage').then(module => ({ default: module.AdminLoginPage })));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+const AdminSecurityGate = lazy(() => import('./components/AdminSecurityGate').then(module => ({ default: module.AdminSecurityGate })));
 const AdminGovernancePage = lazy(() => import('./pages/AdminGovernancePage').then(module => ({ default: module.AdminGovernancePage })));
 const TestDashboard = lazy(() => import('./pages/TestDashboard').then(module => ({ default: module.TestDashboard })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(module => ({ default: module.ProfilePage })));
@@ -143,8 +144,8 @@ const AppContent: React.FC = () => {
           <Route path="/owner/dashboard" element={<ProtectedRoute roles={[UserRole.OWNER, UserRole.ADMIN]}><OwnerDashboard /></ProtectedRoute>} />
           <Route path="/owner/publish" element={<ProtectedRoute roles={[UserRole.OWNER, UserRole.ADMIN]}><PublishListing /></ProtectedRoute>} />
           <Route path="/owner/edit/:id" element={<ProtectedRoute roles={[UserRole.OWNER, UserRole.ADMIN]}><EditListing /></ProtectedRoute>} />
-          <Route path="/admin/dashboard" element={<ProtectedRoute roles={[UserRole.ADMIN]}><AdminDashboard /></ProtectedRoute>} />
-          <Route path="/admin/governance" element={<ProtectedRoute roles={[UserRole.ADMIN]}><AdminGovernancePage /></ProtectedRoute>} />
+          <Route path="/admin/dashboard" element={<ProtectedRoute roles={[UserRole.ADMIN]}><AdminSecurityGate><AdminDashboard /></AdminSecurityGate></ProtectedRoute>} />
+          <Route path="/admin/governance" element={<ProtectedRoute roles={[UserRole.ADMIN]}><AdminSecurityGate><AdminGovernancePage /></AdminSecurityGate></ProtectedRoute>} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/contact" element={<ContactPage />} />

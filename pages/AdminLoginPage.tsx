@@ -1,5 +1,7 @@
 
 import React, { useState } from 'react';
+import { SecondFactorCode } from '../components/SecondFactorCode';
+import { isSecondFactorRequired } from '../services/secondFactor';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button';
@@ -13,6 +15,8 @@ export const AdminLoginPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReset, setShowReset] = useState(false);
+  // Sign-in waiting for the authenticator code (second factor of administrators).
+  const [pendingMfa, setPendingMfa] = useState<unknown>(null);
   const [resetSent, setResetSent] = useState(false);
   const { login, resetPassword } = useAuth();
   const navigate = useNavigate();
@@ -30,6 +34,7 @@ export const AdminLoginPage: React.FC = () => {
         setError("Identifiants incorrects ou accès non autorisé.");
       }
     } catch (err: any) {
+      if (isSecondFactorRequired(err)) { setPendingMfa(err); return; }
       console.error("Admin Login Error:", err);
       const errorCode = err.code || (err.error && err.error.code);
       const errorMessage = err.message || "";
@@ -114,6 +119,8 @@ export const AdminLoginPage: React.FC = () => {
                 Retour à la connexion
               </Button>
             </div>
+          ) : pendingMfa ? (
+            <SecondFactorCode dark pendingError={pendingMfa} onDone={() => navigate('/admin/dashboard')} onCancel={() => setPendingMfa(null)} />
           ) : showReset ? (
             <form onSubmit={handleResetPassword} className="space-y-6">
               {error && (
