@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowRight, CheckCircle, Users, Flag, Mail, AlertTriangle, Download, Newspaper, AlertCircle } from 'lucide-react';
 import type { Booking, Listing, User } from '../types';
 import { collectedTrend, dailyCollected, recentBookings, waitingSummary } from '../services/adminHome';
@@ -18,8 +19,10 @@ const STATUS: Record<Booking['status'], { label: string; tone: string }> = {
  * Back office home: what is waiting today, shortcuts to the usual tasks, money collected over 30 days and the
  * latest bookings. Everything comes from data the back office already loads; each tile opens its section.
  */
-export function AdminHome({ firstName, counts, bookings, listings, users, onOpen }: {
+export function AdminHome({ firstName, counts, bookings, listings, users, onOpen, tasks }: {
   firstName?: string;
+  /** "À traiter maintenant" (lot 2), shown right under the greeting. */
+  tasks?: ReactNode;
   counts: { listings: number; users: number; reports: number; contacts: number; incidents: number };
   bookings: Booking[]; listings: Listing[]; users: User[];
   onOpen: (section: Section) => void;
@@ -66,6 +69,8 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
         </button>)}
       </div>
     </section>
+
+    {tasks}
 
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">

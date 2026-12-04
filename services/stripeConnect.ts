@@ -12,15 +12,17 @@ export interface OwnerConnectView {
 export const CONNECT_POLICY_VERSION = 'haven-connect-arrival-v1';
 export const DEPOSIT_POLICY = { enabled: false, amountCents: null, timing: 'TO_DEFINE', version: null } as const;
 
-export function ownerShareCents(booking: Pick<Booking, 'basePrice' | 'cleaningFee' | 'platformFee' | 'totalPrice'>) {
-  const amounts = [booking.basePrice, booking.cleaningFee, booking.platformFee, booking.totalPrice].map(value => Math.round(value * 100));
-  if (amounts.some(value => !Number.isSafeInteger(value) || value < 0) || amounts[0] + amounts[1] + amounts[2] !== amounts[3] || amounts[0] + amounts[1] <= 0) throw new Error('Montants de réservation incohérents.');
+export function ownerShareCents(booking: Pick<Booking, 'basePrice' | 'cleaningFee' | 'platformFee' | 'totalPrice'> & { havenTopUp?: number }) {
+  const amounts = [booking.basePrice, booking.cleaningFee, booking.platformFee, booking.totalPrice, booking.havenTopUp || 0].map(value => Math.round(value * 100));
+  // A relocation may cost more than the tenant pays: Haven's top-up completes the owner's share.
+  if (amounts.some(value => !Number.isSafeInteger(value) || value < 0) || amounts[0] + amounts[1] + amounts[2] !== amounts[3] + amounts[4] || amounts[0] + amounts[1] <= 0) throw new Error('Montants de réservation incohérents.');
   return amounts[0] + amounts[1]; // Stripe fees are borne by Haven, never deducted here.
 }
 
 export function hasRecordedArrival(booking: Booking, report: InventoryReport | null, proof: { reportId: string; tenantId: string } | null) {
   return booking.paymentProvider === 'STRIPE' && booking.paymentStatus === 'PAID' && ['CONFIRMED', 'COMPLETED'].includes(booking.status) &&
-    Boolean(proof && proof.reportId === booking.checkInReportId && proof.tenantId === booking.tenantId && booking.checkInReportId && report && report.id === booking.checkInReportId && report.bookingId === booking.id && report.tenantId === booking.tenantId && report.type === 'IN');
+    // A no-show declared by Haven counts as the arrival: the owner's share is paid as for a late cancellation.
+    (Boolean(booking.noShow?.at) || Boolean(proof && proof.reportId === booking.checkInReportId && proof.tenantId === booking.tenantId && booking.checkInReportId && report && report.id === booking.checkInReportId && report.bookingId === booking.id && report.tenantId === booking.tenantId && report.type === 'IN'));
 }
 
 export function connectStatus(account: { payouts_enabled?: boolean; capabilities?: { transfers?: string }; requirements?: { disabled_reason?: string | null; currently_due?: string[]; pending_verification?: string[] }; details_submitted?: boolean }): ConnectStatus {

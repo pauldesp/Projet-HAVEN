@@ -1,4 +1,5 @@
-import { askText } from './HavenDialogs';
+import { askConfirm, askText } from './HavenDialogs';
+import { useKeptState } from './AdminListKit';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,13 +8,15 @@ import { authenticatedFetch } from '../services/serverApi';
 import { formatEuros, ownerShare } from '../services/money';
 import { settlementLabel } from '../services/stripeConnect';
 import { installmentDateLabel, installmentState } from '../services/recurringInstallments';
-import { goodwillLimits, havenRefundedCents } from '../services/adminFinances';
+import { goodwillLimits, havenRefundedCents, paidAmount } from '../services/adminFinances';
 import { localDateKey } from '../services/stay';
 import { AdminDamageClaims } from './AdminDamageClaims';
+import { AdminInvoices, AdminLedger, AdminMargins, AdminReconciliation } from './AdminFinanceControl';
+import { recognisedRevenue, stayMoney, stripeUrl } from '../services/financeLedger';
 
 type Settlement = { bookingId: string; state: string; amountCents: number; stripeFeeCents?: number | null; havenRefundedCents?: number; adminHold?: boolean; holdReason?: string; error?: string; isTest?: boolean };
 type Data = { payments: Payment[]; settlements: Settlement[]; payouts: OwnerPayout[]; series: BookingSeries[]; taxRequests?: { ownerId: string; deadlineAt: string; remindersSent: number }[] };
-type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES';
+type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES' | 'LEDGER' | 'MARGINS' | 'CONTROL' | 'INVOICES';
 
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
@@ -25,10 +28,10 @@ const shortDate = (value?: string) => value ? new Date(value.length === 10 ? `${
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 /** Money cockpit of the back office: month summary, payments and refunds, installments, payouts. */
-export function AdminFinances({ bookings, listings, users }: { bookings: Booking[]; listings: Listing[]; users: User[] }) {
+export function AdminFinances({ bookings, listings, users, canGovern = false }: { bookings: Booking[]; listings: Listing[]; users: User[]; canGovern?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
-  const [section, setSection] = useState<Section>('MONTH');
+  const [section, setSection] = useKeptState<Section>('finances-section', 'MONTH');
   const [month, setMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
   const [includeTests, setIncludeTests] = useState(true);
   const [busy, setBusy] = useState('');
@@ -54,17 +57,21 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
   const refundsInMonth = (data?.payments || []).filter(payment => payment.type === 'REFUND' && payment.createdAt.slice(0, 7) === month && (includeTests || !payment.isTest));
   const totals = {
     count: inMonth.length,
-    collected: inMonth.reduce((sum, booking) => sum + booking.totalPrice, 0),
+    collected: inMonth.reduce((sum, booking) => sum + paidAmount(booking), 0),
     owners: inMonth.reduce((sum, booking) => sum + (ownerShare(booking) ?? 0), 0),
     commission: inMonth.reduce((sum, booking) => sum + booking.platformFee, 0),
     stripeFees: inMonth.reduce((sum, booking) => sum + (settlementOf(booking.id)?.stripeFeeCents || 0) / 100, 0),
     refunds: refundsInMonth.reduce((sum, payment) => sum + payment.amount, 0),
   };
+  // Haven's revenue is recognised on the arrival day (lot 4 definitions): the fees of the stays arriving this month.
+  const recognised = recognisedRevenue(paid, month, (data?.settlements || []) as never);
   const installments = bookings.filter(booking => ['SCHEDULED', 'DUE', 'FAILED'].includes(installmentState(booking)) && (includeTests || !isTest(booking)))
     .sort((a, b) => (a.installmentDueDate || '').localeCompare(b.installmentDueDate || ''));
   const payouts = (data?.payouts || []).filter(payout => includeTests || !payout.isTest).sort((a, b) => (b.paidAt || b.createdAt).localeCompare(a.paidAt || a.createdAt));
 
-  const act = async (key: string, path: string, body: unknown, success: string) => {
+  /** Sensitive money actions show what will happen and wait for a confirmation before reaching the server. */
+  const act = async (key: string, path: string, body: unknown, success: string, confirm?: { title: string; consequences: string[]; confirmLabel: string; danger?: boolean }) => {
+    if (confirm && !await askConfirm(confirm)) return;
     setBusy(key);
     try { await call(path, body); toast.success(success); await load(); }
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
@@ -72,12 +79,13 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
   };
 
   const exportCsv = () => {
-    const header = ['Date de paiement', 'Référence', 'Logement', 'Chambre', 'Locataire', 'Propriétaire', 'Arrivée', 'Départ', 'Encaissé', 'Part propriétaire', 'Commission Haven', 'Frais Stripe', 'Remboursé par Haven', 'Versement', 'Test'];
+    const header = ['Date de paiement', 'Référence', 'Logement', 'Chambre', 'Locataire', 'Propriétaire', 'Arrivée', 'Départ', 'Encaissé', 'Part propriétaire', 'Commission Haven', 'Frais Stripe', 'Remboursé par Haven', 'Versement', 'Test', 'Marge Haven', 'Lien Stripe'];
     const rows = inMonth.map(booking => {
       const settlement = settlementOf(booking.id);
       return [shortDate(booking.paidAt), booking.id, title(booking), booking.roomName, name(booking.tenantId), name(booking.ownerId), booking.startDate, booking.endDate,
         booking.totalPrice.toFixed(2), (ownerShare(booking) ?? 0).toFixed(2), booking.platformFee.toFixed(2), ((settlement?.stripeFeeCents || 0) / 100).toFixed(2),
-        (havenRefundedCents(booking) / 100).toFixed(2), settlement ? settlementLabel(settlement.state) : booking.paymentProvider === 'SIMULATION' ? 'Simulation' : '—', isTest(booking) ? 'oui' : 'non'];
+        (havenRefundedCents(booking) / 100).toFixed(2), settlement ? settlementLabel(settlement.state) : booking.paymentProvider === 'SIMULATION' ? 'Simulation' : '—', isTest(booking) ? 'oui' : 'non',
+        (stayMoney(booking, settlement as never).marginCents / 100).toFixed(2), stripeUrl((settlement as { paymentIntentId?: string } | undefined)?.paymentIntentId, isTest(booking)) || ''];
     });
     const blob = new Blob(['﻿' + [header, ...rows].map(row => row.map(csvCell).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
@@ -122,7 +130,7 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
     </div>
 
     <nav className="flex flex-wrap gap-2" aria-label="Rubriques financières">
-      {([['MONTH', 'Le mois'], ['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions']] as [Section, string][]).map(([id, label]) => (
+      {([['MONTH', 'Le mois'], ['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions'], ['LEDGER', 'Registre'], ['MARGINS', 'Prévisions et marges'], ['CONTROL', 'Rapprochement Stripe'], ['INVOICES', 'Factures']] as [Section, string][]).map(([id, label]) => (
         <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${section === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label}</button>
       ))}
     </nav>
@@ -134,7 +142,8 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
       </div>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {[['Séjours payés', String(totals.count)], ['Encaissé', formatEuros(totals.collected)], ['Part des propriétaires', formatEuros(totals.owners)],
-          ['Commission Haven', formatEuros(totals.commission)], ['Frais Stripe', formatEuros(totals.stripeFees)], ['Remboursements', formatEuros(totals.refunds)]].map(([label, value]) => (
+          ['Commission Haven', formatEuros(totals.commission)], ['Frais Stripe', formatEuros(totals.stripeFees)], ['Remboursements', formatEuros(totals.refunds)],
+          ['Chiffre d’affaires reconnu (arrivées du mois)', formatEuros(recognised.feeCents / 100)], ['Marge des arrivées du mois', formatEuros(recognised.marginCents / 100)]].map(([label, value]) => (
           <div key={label} className="rounded-2xl border border-gray-200 p-4"><dt className="text-sm text-gray-500">{label}</dt><dd className="mt-1 text-xl font-bold text-haven-ink">{value}</dd></div>
         ))}
       </dl>
@@ -155,9 +164,9 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
           <div className="flex shrink-0 flex-wrap gap-2">
             {booking.status !== 'CANCELLED' && <button type="button" onClick={() => { setRefunding(booking); setAmount(''); setReason(''); }} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Rembourser</button>}
             {settlement && !['TRANSFERRED', 'REVERSED', 'PARTIALLY_REVERSED', 'CANCELLED'].includes(settlement.state) && (settlement.adminHold
-              ? <button type="button" disabled={busy === `hold-${booking.id}`} onClick={() => void act(`hold-${booking.id}`, `/api/admin/settlements/${booking.id}/hold`, { hold: false }, 'Versement débloqué.')} className="min-h-11 rounded-xl border border-green-200 px-3 font-semibold text-green-700">Débloquer le versement</button>
-              : <button type="button" disabled={busy === `hold-${booking.id}`} onClick={async () => { const motive = await askText({ title: 'Bloquer le versement', message: 'Le propriétaire ne sera pas payé tant que le blocage reste en place.', label: 'Motif (litige, suspicion de fraude…)', minLength: 3, multiline: true, confirmLabel: 'Bloquer', danger: true }); if (motive) void act(`hold-${booking.id}`, `/api/admin/settlements/${booking.id}/hold`, { hold: true, reason: motive }, 'Versement bloqué.'); }} className="min-h-11 rounded-xl border border-red-100 px-3 font-semibold text-haven-red">Bloquer le versement</button>)}
-            {settlement?.state === 'REVIEW_REQUIRED' && <button type="button" disabled={busy === `retry-${booking.id}`} onClick={() => void act(`retry-${booking.id}`, `/api/admin/settlements/${booking.id}/retry`, {}, 'Transfert relancé.')} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Relancer le transfert</button>}
+              ? <button type="button" disabled={busy === `hold-${booking.id}`} onClick={() => void act(`hold-${booking.id}`, `/api/admin/settlements/${booking.id}/hold`, { hold: false }, 'Versement débloqué.', { title: 'Débloquer le versement ?', confirmLabel: 'Débloquer', consequences: [`La part du propriétaire (${formatEuros(ownerShare(booking) ?? 0)}) pourra de nouveau lui être versée, au calendrier habituel.`, 'Le déblocage est inscrit au journal des actions.'] })} className="min-h-11 rounded-xl border border-green-200 px-3 font-semibold text-green-700">Débloquer le versement</button>
+              : <button type="button" disabled={busy === `hold-${booking.id}`} onClick={async () => { const motive = await askText({ title: 'Bloquer le versement', consequences: ['Le versement de ce séjour au propriétaire est suspendu jusqu’au déblocage.', 'Le locataire n’est ni débité ni remboursé par ce blocage.', 'Le motif est inscrit au journal des actions.'], label: 'Motif (litige, suspicion de fraude…)', minLength: 3, multiline: true, confirmLabel: 'Bloquer', danger: true }); if (motive) void act(`hold-${booking.id}`, `/api/admin/settlements/${booking.id}/hold`, { hold: true, reason: motive }, 'Versement bloqué.'); }} className="min-h-11 rounded-xl border border-red-100 px-3 font-semibold text-haven-red">Bloquer le versement</button>)}
+            {settlement?.state === 'REVIEW_REQUIRED' && <button type="button" disabled={busy === `retry-${booking.id}`} onClick={() => void act(`retry-${booking.id}`, `/api/admin/settlements/${booking.id}/retry`, {}, 'Transfert relancé.', { title: 'Relancer le transfert ?', confirmLabel: 'Relancer', consequences: [`Haven retente le transfert de ${formatEuros(ownerShare(booking) ?? 0)} vers le compte Stripe du propriétaire.`, 'Un transfert déjà réussi n’est jamais refait : la relance est sans risque de double paiement.'] })} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Relancer le transfert</button>}
           </div>
         </li>;
       })}
@@ -174,7 +183,7 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
             <p className={`text-xs ${state === 'FAILED' ? 'text-haven-red' : 'text-gray-500'}`}>{state === 'FAILED' ? `Échec (${booking.installmentAttempts} tentative${(booking.installmentAttempts || 0) > 1 ? 's' : ''}) : ${booking.installmentLastError || 'motif inconnu'}` : state === 'DUE' ? 'Prélèvement en cours' : 'Prélèvement programmé'} · Locataire : {name(booking.tenantId)}</p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            <button type="button" disabled={busy === `now-${booking.id}`} onClick={() => void act(`now-${booking.id}`, `/api/admin/installments/${booking.id}`, { action: 'RETRY_NOW' }, 'Prélèvement lancé.')} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Prélever maintenant</button>
+            <button type="button" disabled={busy === `now-${booking.id}`} onClick={() => void act(`now-${booking.id}`, `/api/admin/installments/${booking.id}`, { action: 'RETRY_NOW' }, 'Prélèvement lancé.', { title: 'Prélever maintenant ?', confirmLabel: 'Prélever', consequences: [`La carte enregistrée de ${name(booking.tenantId)} est débitée de ${formatEuros(booking.totalPrice)} tout de suite, sans attendre l’échéance.`, 'En cas d’échec, la relance habituelle s’applique (nouvel essai à 48 h, libération du séjour au bout de 5 jours).', 'Un séjour déjà payé n’est jamais prélevé deux fois.'] })} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Prélever maintenant</button>
             <button type="button" onClick={() => setPostponing({ booking, date: booking.installmentDueDate || '' })} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Changer l’échéance</button>
           </div>
         </li>;
@@ -183,6 +192,10 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
     </ul>}
 
     {section === 'DAMAGES' && <AdminDamageClaims name={name} />}
+    {['LEDGER', 'MARGINS', 'CONTROL', 'INVOICES'].includes(section) && (() => {
+      const props = { bookings, payments: data.payments, settlements: data.settlements as never, payouts: data.payouts, includeTests, name, title };
+      return section === 'LEDGER' ? <AdminLedger {...props} /> : section === 'MARGINS' ? <AdminMargins {...props} /> : section === 'CONTROL' ? <AdminReconciliation {...props} /> : <AdminInvoices {...props} canGovern={canGovern} />;
+    })()}
 
     {section === 'PAYOUTS' && <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100">
       {payouts.map(payout => <li key={payout.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
@@ -198,11 +211,18 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
         <p className="text-sm text-gray-600">{title(refunding)} · payé {formatEuros(refunding.totalPrice)} · locataire {name(refunding.tenantId)}</p>
         <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">Jusqu’à <strong>{formatEuros(limits.fromCommissionCents / 100)}</strong>, le remboursement est pris sur la commission Haven et la part du propriétaire reste versée. Au-delà (maximum {formatEuros(limits.maxCents / 100)}), le versement au propriétaire passe en vérification.</p>
         <label className="block text-sm font-semibold text-haven-ink">Montant (€)<input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" placeholder="Ex. 20" /></label>
+        {amountCents > 0 && <p className={`rounded-xl p-3 text-sm ${amountCents > limits.maxCents ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-900'}`}>{amountCents > limits.maxCents ? `Au-dessus du plafond de ${formatEuros(limits.maxCents / 100)}.`
+          : `Simulation : ${formatEuros(Math.min(amountCents, limits.fromCommissionCents) / 100)} pris sur la commission Haven${amountCents > limits.fromCommissionCents ? `, ${formatEuros((amountCents - limits.fromCommissionCents) / 100)} au-delà (versement au propriétaire en vérification)` : ''} ; déjà remboursé par Haven sur ce séjour : ${formatEuros(havenRefundedCents(refunding) / 100)}.`}</p>}
         <label className="block text-sm font-semibold text-haven-ink">Motif (journal d’administration)<textarea value={reason} onChange={event => setReason(event.target.value)} rows={3} maxLength={300} className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-normal" placeholder="Ex. : geste commercial suite à une panne de chauffage" /></label>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={() => setRefunding(null)} className="min-h-11 rounded-xl px-4 font-semibold text-gray-600 hover:bg-gray-100">Retour</button>
           <button type="button" disabled={!(amountCents > 0 && amountCents <= limits.maxCents) || reason.trim().length < 3 || busy === 'refund'}
-            onClick={() => void act('refund', `/api/admin/bookings/${refunding.id}/refund`, { amountCents, reason }, 'Remboursement enregistré.').then(() => setRefunding(null))}
+            onClick={() => void act('refund', `/api/admin/bookings/${refunding.id}/refund`, { amountCents, reason }, 'Remboursement enregistré.', { title: `Rembourser ${formatEuros(amountCents / 100)} ?`, confirmLabel: 'Rembourser', danger: true, consequences: [
+              `${name(refunding.tenantId)} reçoit ${formatEuros(amountCents / 100)} sur sa carte, en général sous 5 à 10 jours.`,
+              'Le séjour reste confirmé : il n’est pas annulé.',
+              amountCents <= limits.fromCommissionCents ? 'Le montant est pris sur la commission Haven ; la part du propriétaire reste versée.' : `Au-delà de ${formatEuros(limits.fromCommissionCents / 100)}, le versement au propriétaire passe en vérification.`,
+              'Le remboursement et son motif sont inscrits au journal des actions.',
+            ] }).then(() => setRefunding(null))}
             className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-haven-red px-4 font-bold text-white disabled:opacity-40">{busy === 'refund' && <Loader2 size={16} className="animate-spin" />}Rembourser {amountCents > 0 ? formatEuros(amountCents / 100) : ''}</button>
         </div>
       </section>
@@ -215,7 +235,7 @@ export function AdminFinances({ bookings, listings, users }: { bookings: Booking
         <input type="date" min={localDateKey(new Date())} max={postponing.booking.startDate} value={postponing.date} onChange={event => setPostponing({ ...postponing, date: event.target.value })} className="h-11 w-full rounded-xl border border-gray-200 px-3" />
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={() => setPostponing(null)} className="min-h-11 rounded-xl px-4 font-semibold text-gray-600 hover:bg-gray-100">Retour</button>
-          <button type="button" disabled={!postponing.date || busy === 'postpone'} onClick={() => void act('postpone', `/api/admin/installments/${postponing.booking.id}`, { action: 'POSTPONE', dueDate: postponing.date }, 'Échéance modifiée.').then(() => setPostponing(null))} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white disabled:opacity-40">Enregistrer</button>
+          <button type="button" disabled={!postponing.date || busy === 'postpone'} onClick={() => void act('postpone', `/api/admin/installments/${postponing.booking.id}`, { action: 'POSTPONE', dueDate: postponing.date }, 'Échéance modifiée.', { title: 'Changer la date de prélèvement ?', confirmLabel: 'Enregistrer', consequences: [`Le séjour sera prélevé le ${shortDate(postponing.date)} au lieu du ${postponing.booking.installmentDueDate ? installmentDateLabel(postponing.booking.installmentDueDate) : 'jour prévu'}.`, 'Le délai de 5 jours en cas d’échec repart de cette nouvelle date.', 'Le locataire n’est pas prévenu automatiquement de ce changement.'] }).then(() => setPostponing(null))} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white disabled:opacity-40">Enregistrer</button>
         </div>
       </section>
     </div>}

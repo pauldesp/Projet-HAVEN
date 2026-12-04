@@ -1,5 +1,7 @@
 import { AdminHome } from '../components/AdminHome';
+import { ExportButton, Pager, ResultCount, useKeptState, usePages } from '../components/AdminListKit';
 import { useEnvironment } from '../services/useEnvironment';
+import { AdminNotificationsButton, AdminTaskList, useAdminInbox } from '../components/AdminInbox';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -37,7 +39,8 @@ export const AdminDashboard: React.FC = () => {
   const { currentUser, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('HOME');
+  // The open section survives a reload and a return from another page (lot 2: no lost context).
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -59,14 +62,14 @@ export const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   
   // Filters
-  const [listingFilters, setListingFilters] = useState({
+  const [listingFilters, setListingFilters] = useKeptState('listings-filters', {
     title: '',
     city: '',
     totalRooms: '',
     ownerName: '',
     status: 'ALL' as ListingStatus | 'ALL'
   });
-  const [userFilters, setUserFilters] = useState({
+  const [userFilters, setUserFilters] = useKeptState('users-filters', {
     firstName: '',
     lastName: '',
     email: '',
@@ -76,11 +79,11 @@ export const AdminDashboard: React.FC = () => {
     status: 'ALL' as UserStatus | 'ALL'
   });
   const [waitingReport, setWaitingReport] = useState<Report | null>(null);
-  const [reportFilter, setReportFilter] = useState<ReportStatus | 'ALL'>('NEW');
+  const [reportFilter, setReportFilter] = useKeptState<ReportStatus | 'ALL'>('reports-filter', 'NEW');
 
   // Sorting
-  const [listingSort, setListingSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'createdAt', direction: 'desc' });
-  const [userSort, setUserSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'firstName', direction: 'asc' });
+  const [listingSort, setListingSort] = useKeptState<{ key: string; direction: 'asc' | 'desc' }>('listings-sort', { key: 'createdAt', direction: 'desc' });
+  const [userSort, setUserSort] = useKeptState<{ key: string; direction: 'asc' | 'desc' }>('users-sort', { key: 'firstName', direction: 'asc' });
   
   // Staff Management State
   const isPrimaryAdmin = currentUser?.role === UserRole.ADMIN && currentUser.adminLevel === 'PRIMARY';
@@ -328,6 +331,12 @@ export const AdminDashboard: React.FC = () => {
       if (aValue > bValue) return userSort.direction === 'asc' ? 1 : -1;
       return 0;
     });
+
+  const listingPages = usePages(sortedListings);
+  const userPages = usePages(sortedUsers);
+  const shownReports = reports.filter(r => reportFilter === 'ALL' || r.status === reportFilter);
+  const reportPages = usePages(shownReports);
+  const contactPages = usePages(contactRequests);
 
   const handleListingSort = (key: string) => {
     setListingSort(prev => ({
@@ -592,6 +601,14 @@ export const AdminDashboard: React.FC = () => {
   // Sections grouped like a dashboard menu (side menu on a computer, grouped list on a phone).
   const myRole = adminRoleOf(currentUser);
   const environment = useEnvironment();
+  const inbox = useAdminInbox();
+  /** Opens a section from a tile, a task or a notification, with the filter that shows what is waiting. */
+  const openSection = (section: string, fromInbox = false) => {
+    if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' }));
+    if (section === 'USERS') setUserFilters(prev => ({ ...prev, status: 'PENDING' }));
+    if (section === 'REPORTS' && fromInbox) setReportFilter('ALL');
+    setActiveTab(section as typeof activeTab); window.scrollTo({ top: 0 });
+  };
   const canIdentity = roleCan(myRole, 'identity.view');
   const allAdminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
     { id: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage' },
@@ -629,7 +646,8 @@ export const AdminDashboard: React.FC = () => {
       <aside className="hidden lg:sticky lg:top-20 lg:flex lg:h-[calc(100dvh-5rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-gray-100 lg:bg-white lg:px-4 lg:py-6">
         <div className="mb-6 flex items-center gap-3 px-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-haven-red text-white"><Shield size={17} aria-hidden="true" /></span>
-          <span><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Rôle : {myRole ? ADMIN_ROLE_LABELS[myRole].label : '—'}</span></span>
+          <span className="flex-1"><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Rôle : {myRole ? ADMIN_ROLE_LABELS[myRole].label : '—'}</span></span>
+          <AdminNotificationsButton inbox={inbox} onOpen={section => openSection(section, true)} />
         </div>
         {environment && <p className={`mb-5 rounded-xl px-3 py-2 text-xs font-semibold ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}</p>}
         <nav aria-label="Sections du back-office" className="space-y-5">
@@ -667,6 +685,7 @@ export const AdminDashboard: React.FC = () => {
               <p className="hidden md:block text-gray-500 text-xs font-medium uppercase tracking-widest">Console de Pilotage HAVEN</p>
             </div>
           </div>
+          <AdminNotificationsButton inbox={inbox} tone="dark" onOpen={section => openSection(section, true)} />
         </div>
       </div>
 
@@ -697,7 +716,8 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'HOME' && <AdminHome firstName={currentUser?.firstName} bookings={bookings} listings={listings} users={users}
             counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length, incidents: openIncidents }}
-            onOpen={section => { if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' })); if (section === 'USERS') setUserFilters(prev => ({ ...prev, status: 'PENDING' })); setActiveTab(section); window.scrollTo({ top: 0 }); }} />}
+            tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
+            onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
 
           {activeTab === 'LISTINGS' && (
@@ -731,10 +751,16 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
-                  className="mx-4 mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 px-4 text-sm font-semibold text-haven-ink md:hidden">
-                  {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-8">
+                  <ResultCount shown={sortedListings.length} total={listings.length} noun={['annonce', 'annonces']} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink md:hidden">
+                      {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
+                    </button>
+                    <ExportButton filename="annonces" what="annonces" header={['Nom', 'Ville', 'Chambres', 'Propriétaire', 'Statut']} rows={sortedListings.map(item => [item.title, item.city, item.totalRooms, getUserName(item.ownerId), item.status === 'PENDING' && item.awaitingPayouts ? 'Validée, attente Stripe' : ({ DRAFT: 'Brouillon', PENDING: 'À examiner', APPROVED: 'Validée', REJECTED: 'Refusée' } as Record<string, string>)[item.status] || item.status])} />
+                  </div>
+                </div>
                 <div className="overflow-x-auto">
                   <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                     <thead>
@@ -810,7 +836,7 @@ export const AdminDashboard: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {sortedListings.length > 0 ? sortedListings.map(listing => (
+                      {sortedListings.length > 0 ? listingPages.visible.map(listing => (
                         <tr key={listing.id} className="hover:bg-gray-50/50 transition-colors group">
                           <td data-label="Aperçu" className="p-6">
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden shadow-sm">
@@ -866,6 +892,7 @@ export const AdminDashboard: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                <Pager {...listingPages} />
               </div>
             </div>
           )}
@@ -913,10 +940,16 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                  </div>
 
-                  <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
-                    className="mx-4 mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-200 px-4 text-sm font-semibold text-haven-ink md:hidden">
-                    {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
-                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-8">
+                    <ResultCount shown={sortedUsers.length} total={users.length} noun={['membre', 'membres']} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => setMobileFiltersOpen(open => !open)} aria-expanded={mobileFiltersOpen}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink md:hidden">
+                        {mobileFiltersOpen ? 'Masquer les filtres' : 'Filtrer et trier'}
+                      </button>
+                      <ExportButton filename="membres" what="membres" header={['Prénom', 'Nom', 'E-mail', 'Téléphone', 'Ville', 'Rôle', 'Statut', 'Inscrit le']} rows={sortedUsers.map(item => [item.firstName, item.lastName, item.email, item.phone, item.city, item.role, item.status || 'PENDING', (item.createdAt || '').slice(0, 10)])} />
+                    </div>
+                  </div>
                   <div className="overflow-x-auto">
                     <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                       <thead>
@@ -1013,7 +1046,7 @@ export const AdminDashboard: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100">
-                        {sortedUsers.length > 0 ? sortedUsers.map(user => (
+                        {sortedUsers.length > 0 ? userPages.visible.map(user => (
                           <tr key={user.id} className="hover:bg-gray-50/50 transition-colors group">
                             <td data-label="Profil" className="p-6">
                               <img src={user.avatarUrl} className="w-10 h-10 rounded-full object-cover border border-gray-100" alt=""/>
@@ -1073,6 +1106,7 @@ export const AdminDashboard: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+                  <Pager {...userPages} />
                </div>
              </div>
           )}
@@ -1103,9 +1137,9 @@ export const AdminDashboard: React.FC = () => {
                   <p className="text-gray-500 text-sm">Gérez les signalements effectués par les utilisateurs.</p>
                 </div>
 
-                {reports.filter(r => reportFilter === 'ALL' || r.status === reportFilter).length > 0 ? (
+                {shownReports.length > 0 ? (
                   <div className="divide-y divide-gray-100">
-                    {reports.filter(r => reportFilter === 'ALL' || r.status === reportFilter).map(report => (
+                    {reportPages.visible.map(report => (
                       <div key={report.id} className="p-4 sm:p-8 hover:bg-gray-50 transition-colors">
                         <div className="flex flex-col lg:flex-row gap-8">
                           <div className="flex-1">
@@ -1201,6 +1235,7 @@ export const AdminDashboard: React.FC = () => {
                         </div>
                       </div>
                     ))}
+                  <Pager {...reportPages} />
                   </div>
                 ) : (
                   <div className="p-20 text-center flex flex-col items-center">
@@ -1221,7 +1256,7 @@ export const AdminDashboard: React.FC = () => {
 
               {contactRequests.length > 0 ? (
                 <div className="divide-y divide-gray-100">
-                  {contactRequests.map(request => (
+                  {contactPages.visible.map(request => (
                     <div key={request.id} className="p-4 sm:p-8 hover:bg-gray-50 transition-colors">
                       <div className="flex flex-col lg:flex-row gap-8">
                         <div className="flex-1">
@@ -1284,6 +1319,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
                   ))}
+                <Pager {...contactPages} />
                 </div>
               ) : (
                 <div className="p-20 text-center flex flex-col items-center">
@@ -1302,7 +1338,7 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'FINANCES' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
-              <AdminFinances bookings={bookings} listings={listings} users={users} />
+              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} />
             </div>
           )}
 
@@ -1827,7 +1863,7 @@ export const AdminDashboard: React.FC = () => {
       {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onStatus={async (status, note) => { await apiService.reports.updateStatus(caseReportId, status, note || undefined); }}
         onOpenFinances={() => { setCaseReportId(null); setActiveTab('FINANCES'); }} />}
-      {caseBookingId && <AdminReportCase bookingId={caseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
+      {caseBookingId && <AdminReportCase key={caseBookingId} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={setCaseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onOpenFinances={() => { setCaseBookingId(null); setActiveTab('FINANCES'); }} />}
       {userDetailModal.isOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-haven-navy/60 backdrop-blur-sm animate-fade-in">

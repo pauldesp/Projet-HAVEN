@@ -74,6 +74,11 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
 import { adminRoleOf, isAdminRole, roleCan, type AdminPermission, type AdminRole } from "./services/adminRoles";
+import { acknowledge as acknowledgeNotifications, adminInbox } from './services/adminInboxServer';
+import { createBookingChanges, isBookingChangeMailJob } from './services/bookingChangesServer';
+import { BookingChangeError } from './services/bookingChanges';
+import { createFinanceControl } from './services/financeControlServer';
+import { InvoicingError } from './services/invoicing';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -359,6 +364,8 @@ const analytics = createAnalytics({ db: adminDb, collection: process.env.NODE_EN
 const articles = createArticles(adminDb);
 const errorTracking = createErrorTracking({ db: adminDb, notifyMail: () => void deliverReservationMail(), alertsEnabled: process.env.NODE_ENV === 'production' });
 const adminFinances = createAdminFinances({ db: adminDb, stripe: getStripe, sweepInstallments: () => recurringSeries.sweep() });
+const financeControl = createFinanceControl({ db: adminDb, stripe: getStripe, isTest: () => connectConfiguration().isTest });
+const bookingChanges = createBookingChanges({ db: adminDb, stripe: getStripe, notifyMail: () => void deliverReservationMail() });
 
 async function synchronizeCheckout(session: Stripe.Checkout.Session) {
   if (session.livemode === connectConfiguration().isTest) throw new Error('Stripe mode mismatch.');
@@ -663,6 +670,10 @@ async function deliverReservationMail() {
           }
           recipient = String(ownerSnap.data()!.email);
           mail = ownerTaxRequestEmail(Number(job.reminder) || 0, String(ownerSnap.data()?.firstName || ''), request, process.env.APP_ORIGIN);
+        } else if (isBookingChangeMailJob(job)) {
+          const resolved = await bookingChanges.mailFor(job, process.env.APP_ORIGIN);
+          if (!resolved) { await item.ref.update({ status: 'CANCELLED', nextAttemptAt: FieldValue.delete() }); continue; }
+          recipient = resolved.to; mail = resolved.mail;
         } else if (isDamageMailJob(job)) {
           const claim = (await adminDb.collection('damage_claims').doc(String(job.claimId)).get()).data() as import('./types').DamageClaim | undefined;
           const disposition = damageMailDisposition(job as DamageMailJob, claim);
@@ -1631,7 +1642,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
     } catch (error) {
-      if (error instanceof AdminFinanceError || error instanceof DamageClaimError) return sendApiError(res, error.status, error.message);
+      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError) return sendApiError(res, error.status, error.message);
       console.error('Admin finance action failed', error);
       return sendApiError(res, 503, 'L’action n’a pas pu aboutir. Réessayez dans quelques instants.');
     }
@@ -1676,7 +1687,28 @@ async function startServer() {
     return { claim };
   }));
 
+  // Lot 2: tasks to deal with and recent notifications, filtered by the administrator's role.
+  app.get('/api/admin/inbox', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const actor = await requireAdmin(req, res, 'admin.read'); if (!actor) return;
+    try { res.json(await adminInbox(adminDb, actor.role)); }
+    catch (error) { console.error('Admin inbox failed', error); sendApiError(res, 500, 'Impossible de charger les tâches pour le moment.'); }
+  });
+  app.post('/api/admin/inbox/acknowledge', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    const actor = await requireAdmin(req, res, 'admin.read'); if (!actor) return;
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string') : [];
+    if (!ids.length) { sendApiError(res, 400, 'Aucune notification indiquée.'); return; }
+    await acknowledgeNotifications(adminDb, ids, actor);
+    res.json({ ok: true });
+  });
   app.get('/api/admin/finances', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', () => adminFinances.overview()));
+  // Lot 4: reconciliation with Stripe, disputes, invoicing settings and invoices (issued only once VAT is decided).
+  app.get('/api/admin/finances/reconciliation', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', (_admin, req) => financeControl.reconcile(String(req.query.month || ''))));
+  app.get('/api/admin/finances/disputes', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ disputes: await financeControl.disputes() })));
+  app.get('/api/admin/finances/invoicing', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ settings: await financeControl.settings(), invoices: await financeControl.invoices() })));
+  app.post('/api/admin/finances/invoicing/settings', sensitiveApiLimiter, requireAuth, financeRoute('governance', (admin, req) => financeControl.saveSettings(admin, req.body || {})));
+  app.post('/api/admin/finances/invoices/issue', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', admin => financeControl.issueDue(admin)));
+  app.get('/api/admin/finances/invoices/preview/:bookingId', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async (_admin, req) => ({ html: await financeControl.preview(String(req.params.bookingId)) })));
+  app.get('/api/admin/finances/invoices/:number', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async (_admin, req) => ({ html: await financeControl.documentFor(String(req.params.number)) })));
   app.post('/api/admin/bookings/:bookingId/refund', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.refund(admin, String(req.params.bookingId), req.body?.amountCents, req.body?.reason)));
   app.post('/api/admin/settlements/:bookingId/hold', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.hold(admin, String(req.params.bookingId), req.body?.hold, req.body?.reason)));
   app.post('/api/admin/settlements/:bookingId/retry', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.retryTransfer(admin, String(req.params.bookingId))));
@@ -1781,6 +1813,10 @@ async function startServer() {
   app.post('/api/admin/listings/:listingId/suspend', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', (admin, req) => adminModeration.suspendListing(admin, String(req.params.listingId), req.body?.suspend, req.body?.reason)));
   app.post('/api/admin/reviews/:reviewId/hide', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => adminModeration.hideReview(admin, String(req.params.reviewId), req.body?.hide, req.body?.reason)));
   app.post('/api/admin/bookings/:bookingId/move', sensitiveApiLimiter, requireAuth, financeRoute('bookings.write', (admin, req) => adminModeration.moveBooking(admin, String(req.params.bookingId), req.body || {})));
+  // Lot 3: every change of a stay is simulated first (nothing written), then applied after checking everything again.
+  app.post('/api/admin/booking-changes/simulate', sensitiveApiLimiter, requireAuth, financeRoute('bookings.write', (admin, req) => bookingChanges.simulate(admin, req.body || {})));
+  app.post('/api/admin/booking-changes/apply', sensitiveApiLimiter, requireAuth, financeRoute('bookings.write', (admin, req) => bookingChanges.apply(admin, req.body || {})));
+  app.get('/api/admin/bookings/:bookingId/changes', sensitiveApiLimiter, requireAuth, financeRoute('bookings.read', async (_admin, req) => ({ changes: await bookingChanges.history(String(req.params.bookingId)) })));
 
   // GDPR: export everything about a member, or erase and anonymise the account (accounting records are kept).
   // Shared by the back office and by the member's own account page.
@@ -2939,6 +2975,7 @@ async function startServer() {
       if (!snapshot.exists) return sendApiError(res, 404, 'Réservation introuvable.');
       const booking = snapshot.data() as Booking;
       if (booking.tenantId !== req.user!.uid) return sendApiError(res, 403, 'Accès refusé.');
+      if (booking.havenOffer && !(booking.residenceDeclaration && booking.depositConsent && booking.cleaningPolicyAcceptedAt)) return sendApiError(res, 409, 'Confirmez d’abord les conditions du séjour.');
       const result = await settleBookingPayment({ bookingId: id, sessionId: simulationSessionId(id), provider: 'SIMULATION', amountCents: Math.round(booking.totalPrice * 100), currency: 'eur', isTest: true }, req.user!.uid);
       if (result.disposition === 'REFUND') return sendApiError(res, 409, 'Cette réservation ne peut plus être confirmée. Recommencez votre réservation.');
       return res.json({ bookingId: id, status: result.booking.status, paidAt: result.booking.paidAt, mode: 'SIMULATION', isTest: true });
@@ -2946,6 +2983,32 @@ async function startServer() {
       if (error instanceof BookingLifecycleError || error instanceof PaymentConfigurationError || error instanceof ConnectError) return sendApiError(res, error.status, error.message);
       console.error('Payment simulation failed', error);
       return sendApiError(res, 503, 'La simulation n’a pas pu aboutir. Vous pouvez réessayer sans créer de doublon.');
+    }
+  });
+
+  /** A stay offered by Haven: the tenant confirms the cleaning, deposit and residence conditions before paying. */
+  app.post('/api/bookings/:bookingId/accept-offer', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const bookingId = String(req.params.bookingId || '');
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId)) return sendApiError(res, 422, 'Réservation invalide.');
+      try { assertCleaningPolicyAccepted(req.body?.cleaningPolicyVersion); assertDamageDepositAccepted(req.body?.depositPolicyVersion); assertResidenceDeclared(req.body?.residenceDeclarationVersion, false); }
+      catch (error) { return sendApiError(res, 422, (error as Error).message); }
+      const ref = adminDb.collection('bookings').doc(bookingId);
+      await adminDb.runTransaction(async transaction => {
+        const booking = (await transaction.get(ref)).data() as Booking | undefined;
+        if (!booking || booking.tenantId !== req.user!.uid) throw new BookingLifecycleError('Réservation introuvable.', 404);
+        if (!booking.havenOffer) throw new BookingLifecycleError('Cette réservation n’attend pas de confirmation.');
+        assertBookingPayable(booking, req.user!.uid);
+        const at = new Date().toISOString();
+        transaction.update(ref, { cleaningPolicyVersion: CLEANING_POLICY_VERSION, cleaningPolicyAcceptedAt: at,
+          depositConsent: { version: DAMAGE_DEPOSIT_POLICY.version, text: DAMAGE_DEPOSIT_CONSENT_TEXT, amountCents: DAMAGE_DEPOSIT_POLICY.amountCents, acceptedAt: at },
+          residenceDeclaration: residenceDeclarationRecord(at, false) });
+      });
+      return res.json({ ok: true });
+    } catch (error) {
+      if (error instanceof BookingLifecycleError) return sendApiError(res, error.status, error.message);
+      console.error('Offer acceptance failed', error);
+      return sendApiError(res, 503, 'La confirmation n’a pas pu être enregistrée. Réessayez dans un instant.');
     }
   });
 
@@ -2965,12 +3028,17 @@ async function startServer() {
       if (booking.paymentProvider === 'SIMULATION') throw new BookingLifecycleError('Cette réservation appartient au mode simulation. Créez une nouvelle réservation pour utiliser Stripe.');
       const stripe = getStripe();
       const { accountId: ownerAccountId, onBehalf } = await ownerConnect.paymentAccount(booking.ownerId);
+      // A stay offered by Haven: the tenant first confirms the conditions themself, on the payment page.
+      if (booking.havenOffer && !(booking.residenceDeclaration && booking.depositConsent && booking.cleaningPolicyAcceptedAt)) return sendApiError(res, 409, 'Confirmez d’abord les conditions du séjour.');
       const laterStay = isLaterSeriesStay(booking);
+      // Laterstays and Haven offers stay payable until their own deadline: a fresh Stripe page may be opened.
+      const reopenable = laterStay || Boolean(booking.havenOffer);
       const series = booking.seriesId ? (await adminDb.collection('booking_series').doc(booking.seriesId).get()).data() as BookingSeries | undefined : undefined;
       if (laterStay && series?.status !== 'ACTIVE') return sendApiError(res, 409, 'Payez d’abord le premier séjour de votre série.');
       const previousSession = booking.checkoutSessionId || booking.stripeSessionId;
       let checkoutAttempt = 0;
       if (previousSession && laterStay && !previousSession.startsWith('cs_')) checkoutAttempt = 1;
+      else if (!previousSession && booking.havenOffer) checkoutAttempt = 0;
       else if (previousSession) {
         const existing = await stripe.checkout.sessions.retrieve(previousSession);
         if (existing.status === 'open' && existing.url) {
@@ -2979,7 +3047,7 @@ async function startServer() {
         }
         if (existing.payment_status === 'paid') return sendApiError(res, 409, 'Le paiement a déjà été effectué. Sa confirmation est en cours.');
         // An installment stays payable by hand until its deadline: open a fresh session.
-        if (!laterStay) return sendApiError(res, 409, 'Cette session de paiement est terminée. Recommencez votre réservation.');
+        if (!reopenable) return sendApiError(res, 409, 'Cette session de paiement est terminée. Recommencez votre réservation.');
         checkoutAttempt = Math.floor((Date.now() - Date.parse(booking.createdAt)) / 60_000);
       }
       if (laterStay && series?.paymentProvider !== 'STRIPE') return sendApiError(res, 409, 'Cette série appartient au mode simulation.');
@@ -2994,7 +3062,7 @@ async function startServer() {
       const session = await stripe.checkout.sessions.create({
         mode: 'payment', payment_method_types: ['card'], locale: 'fr', client_reference_id: bookingId,
         // Stable across retries with the same idempotency key. The checkout starts within the initial 30-minute hold.
-        expires_at: laterStay ? Math.floor(Date.now() / 1000) + 60 * 60 : Math.floor(Date.parse(booking.createdAt) / 1000) + 60 * 60,
+        expires_at: reopenable ? Math.floor(Date.now() / 1000) + 60 * 60 : Math.floor(Date.parse(booking.createdAt) / 1000) + 60 * 60,
         // The first stay of a series saves the card so the next installments are charged automatically.
         // A single stay with a deposit keeps the card too, for a damage charge validated by Haven.
         ...(booking.seriesId ? laterStay && series?.stripeCustomerId ? { customer: series.stripeCustomerId } : { customer_creation: 'always' as const } : booking.depositConsent ? { customer_creation: 'always' as const } : {}),
@@ -3007,7 +3075,7 @@ async function startServer() {
           ...(onBehalf ? onBehalfChargeData(ownerAccountId, Math.round(booking.platformFee * 100)) : {}),
           metadata: { bookingId, connectPolicy: onBehalf ? CONNECT_ON_BEHALF_POLICY : CONNECT_POLICY_VERSION, ownerAccountId } },
         metadata: { bookingId, listingId: booking.listingId, tenantId: booking.tenantId, connectPolicy: onBehalf ? CONNECT_ON_BEHALF_POLICY : CONNECT_POLICY_VERSION, ownerAccountId }
-      }, { idempotencyKey: checkoutAttempt ? `checkout-${bookingId}-${checkoutAttempt}` : `checkout-${bookingId}` });
+      }, { idempotencyKey: booking.havenOffer ? `checkout-${bookingId}-offer-${Math.floor(Date.now() / 3_600_000)}-${checkoutAttempt}` : checkoutAttempt ? `checkout-${bookingId}-${checkoutAttempt}` : `checkout-${bookingId}` });
       await adminDb.runTransaction(async transaction => {
         const fresh = await transaction.get(bookingRef);
         if (!fresh.exists) throw new BookingLifecycleError('Réservation introuvable.', 404);

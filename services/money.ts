@@ -9,6 +9,6 @@ export function formatEuros(amount: number): string {
 }
 
 /** What the owner receives for a stay (rent + cleaning, Haven fees excluded), or null if the stored amounts disagree. */
-export function ownerShare(booking: Pick<Booking, 'basePrice' | 'cleaningFee' | 'platformFee' | 'totalPrice'>): number | null {
+export function ownerShare(booking: Pick<Booking, 'basePrice' | 'cleaningFee' | 'platformFee' | 'totalPrice' | 'havenTopUp'>): number | null {
   try { return ownerShareCents(booking) / 100; } catch { return null; }
 }

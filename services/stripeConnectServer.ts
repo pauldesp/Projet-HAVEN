@@ -142,6 +142,8 @@ export function createStripeConnect(db: Firestore, stripe: () => Stripe, configu
       }
       transaction.create(ref, { bookingId: booking.id, ownerId: booking.ownerId, accountId: destination, mode: mode(), isTest: !session.livemode,
         amountCents: ownerShareCents(booking), havenFeeCents: Math.round(booking.platformFee * 100), stripeFeeCents: providerFee ?? null,
+        // Relocation costing more than the tenant pays: Haven completes the owner's share (paid out with it).
+        ...(booking.havenTopUp ? { havenTopUpCents: Math.round(booking.havenTopUp * 100) } : {}),
         currency: 'eur', chargeId: charge.id, paymentIntentId: intent.id, policy: onBehalf ? CONNECT_ON_BEHALF_POLICY : CONNECT_POLICY_VERSION,
         // On the owner's behalf the money is already on the owner's Stripe balance: only the bank payout waits for the arrival.
         ...(onBehalf ? { model: 'ON_BEHALF', transferId: typeof charge.transfer === 'string' ? charge.transfer : charge.transfer?.id || null, applicationFeeId: typeof charge.application_fee === 'string' ? charge.application_fee : charge.application_fee?.id || null } : {}),
@@ -239,7 +241,18 @@ export function createStripeConnect(db: Firestore, stripe: () => Stripe, configu
             const fee = typeof charge.application_fee === 'object' ? charge.application_fee : null;
             const net = ownerNetCents(charge.transfer, fee);
             if (booking.status === 'CANCELLED' && net <= 0) { await finish({ state: 'CANCELLED', leaseUntil: FieldValue.delete(), updatedAt: new Date().toISOString() }); continue; }
-            await payOut(job, saved, net, finish);
+            // Haven's top-up of a relocation: one transfer from Haven's balance, found again by its metadata after any retry.
+            const topUp = booking.status === 'CANCELLED' ? 0 : Number(saved.havenTopUpCents) || 0;
+            if (topUp > 0 && !saved.topUpTransferId) {
+              const group = `haven_${job.id}`;
+              const prior = await stripe().transfers.list({ transfer_group: group, limit: 100 });
+              const existing = prior.data.find(item => item.metadata?.kind === 'haven-topup' && item.destination === saved.accountId && !item.reversed);
+              const transfer = existing || await stripe().transfers.create({ amount: topUp, currency: 'eur', destination: saved.accountId, transfer_group: group, metadata: { bookingId: job.id, ownerId: booking.ownerId, kind: 'haven-topup' } },
+                { idempotencyKey: `haven-topup-${mode()}-${job.id}` });
+              if (transfer.amount !== topUp) throw new Error('Top-up mismatch.');
+              await job.ref.update({ topUpTransferId: transfer.id });
+            }
+            await payOut(job, saved, net + topUp, finish);
             continue;
           }
           if (ownerShareCents(booking) !== saved.amountCents || await accountOwner(saved.accountId) !== booking.ownerId) throw new Error('Settlement mismatch.');
@@ -247,7 +260,8 @@ export function createStripeConnect(db: Firestore, stripe: () => Stripe, configu
           if (ready.status !== 'READY' || !ready.bank) throw new ConnectError('Compte de versement à compléter.');
           const charge = await stripe().charges.retrieve(saved.chargeId);
           // A goodwill refund decided by Haven is taken from Haven's commission: the owner's share stays due.
-          const havenRefunded = Number(saved.havenRefundedCents) || 0;
+          // Refunds after a shortening or a relocation are known too; the owner's share was reduced accordingly.
+          const havenRefunded = (Number(saved.havenRefundedCents) || 0) + (Number(saved.changeRefundedCents) || 0);
           if (!charge.paid || charge.refunded || charge.amount_refunded > havenRefunded || charge.amount - charge.amount_refunded < saved.amountCents || charge.disputed || charge.livemode === configuration().isTest) {
             await finish({ state: 'REVIEW_REQUIRED', error: 'Paiement remboursé ou contesté.', leaseUntil: FieldValue.delete(), updatedAt: new Date().toISOString() }); continue;
           }

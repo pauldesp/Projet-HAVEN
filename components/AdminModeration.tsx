@@ -35,7 +35,7 @@ export function AdminModeration({ listings, users }: { listings: Listing[]; user
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
     finally { setBusy(''); }
   };
-  const askReason = (question: string) => askText({ title: 'Masquer cet avis', label: question, minLength: 3, multiline: true, confirmLabel: 'Masquer', danger: true });
+  const askReason = (question: string) => askText({ title: 'Masquer cet avis', consequences: ['L’avis disparaît de la fiche du logement.', 'La note moyenne du logement est recalculée sans lui.', 'Le motif est inscrit au journal ; vous pourrez rendre l’avis visible plus tard.'], label: question, minLength: 3, multiline: true, confirmLabel: 'Masquer', danger: true });
 
   return <section className="space-y-5">
     <div>
@@ -82,6 +82,6 @@ export function ListingModerationActions({ listing }: { listing: Listing }) {
     <Link to={`/owner/edit/${listing.id}`} className={`${buttonClass} border-gray-200 text-haven-ink`}>Corriger</Link>
     {listing.suspendedByHaven
       ? <button type="button" disabled={busy} onClick={() => void act({ suspend: false }, 'Annonce remise en ligne.')} className={`${buttonClass} border-green-200 text-green-700`}>Remettre en ligne</button>
-      : <button type="button" disabled={busy} onClick={async () => { const reason = await askText({ title: 'Suspendre cette annonce', message: 'Elle disparaît des recherches jusqu’à sa remise en ligne.', label: 'Motif (visible par le propriétaire)', minLength: 3, multiline: true, confirmLabel: 'Suspendre', danger: true }); if (reason) void act({ suspend: true, reason }, 'Annonce suspendue.'); }} className={`${buttonClass} border-red-100 text-haven-red`}>Suspendre</button>}
+      : <button type="button" disabled={busy} onClick={async () => { const reason = await askText({ title: 'Suspendre cette annonce', consequences: ['L’annonce disparaît des recherches et ne peut plus être réservée.', 'Les séjours déjà réservés ne sont pas annulés.', 'Le propriétaire voit le motif dans son espace.', 'Vous pourrez la remettre en ligne à tout moment.'], label: 'Motif (visible par le propriétaire)', minLength: 3, multiline: true, confirmLabel: 'Suspendre', danger: true }); if (reason) void act({ suspend: true, reason }, 'Annonce suspendue.'); }} className={`${buttonClass} border-red-100 text-haven-red`}>Suspendre</button>}
   </>;
 }

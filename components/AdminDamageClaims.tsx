@@ -1,3 +1,4 @@
+import { askConfirm } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,7 +29,8 @@ export function AdminDamageClaims({ name }: { name: (uid: string) => string }) {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const act = async (key: string, path: string, body: unknown, success: string) => {
+  const act = async (key: string, path: string, body: unknown, success: string, confirm?: { title: string; consequences: string[]; confirmLabel: string; danger?: boolean }) => {
+    if (confirm && !await askConfirm(confirm)) return;
     setBusy(key);
     try {
       const { claim } = await call(path, body);
@@ -65,7 +67,7 @@ export function AdminDamageClaims({ name }: { name: (uid: string) => string }) {
             <button type="button" onClick={() => setDeciding({ claim, decision: 'REJECT', amount: '', note: '' })} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Refuser</button>
           </>}
           {(claim.status === 'CHARGE_FAILED' || (claim.status === 'CHARGED' && (claim.transfer?.status === 'FAILED' || claim.transfer?.status === 'WAITING_ACCOUNT'))) &&
-            <button type="button" disabled={busy === claim.id} onClick={() => void act(claim.id, `/api/admin/damage-claims/${claim.bookingId}/retry`, {}, 'Relance effectuée.')} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">{claim.status === 'CHARGE_FAILED' ? 'Relancer le prélèvement' : 'Relancer le versement'}</button>}
+            <button type="button" disabled={busy === claim.id} onClick={() => void act(claim.id, `/api/admin/damage-claims/${claim.bookingId}/retry`, {}, 'Relance effectuée.', { title: claim.status === 'CHARGE_FAILED' ? 'Relancer le prélèvement ?' : 'Relancer le versement ?', confirmLabel: 'Relancer', consequences: [claim.status === 'CHARGE_FAILED' ? 'La carte du locataire est de nouveau débitée du montant retenu.' : 'Haven retente le versement du montant retenu au propriétaire.', 'Une opération déjà réussie n’est jamais refaite.'] })} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">{claim.status === 'CHARGE_FAILED' ? 'Relancer le prélèvement' : 'Relancer le versement'}</button>}
         </div>
       </li>)}
       {!claims.length && <li className="p-8 text-center text-sm text-gray-500">Aucune dégradation déclarée.</li>}
@@ -81,7 +83,9 @@ export function AdminDamageClaims({ name }: { name: (uid: string) => string }) {
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={() => setDeciding(null)} className="min-h-11 rounded-xl px-4 font-semibold text-gray-600 hover:bg-gray-100">Retour</button>
           <button type="button" disabled={deciding.note.trim().length < 3 || (deciding.decision === 'APPROVE' && !(amountCents >= 100 && amountCents <= maxCents)) || busy === 'decision'}
-            onClick={() => void act('decision', `/api/admin/damage-claims/${deciding.claim.bookingId}/decision`, { decision: deciding.decision, amountCents, note: deciding.note }, deciding.decision === 'APPROVE' ? 'Montant prélevé.' : 'Déclaration refusée.')}
+            onClick={() => void act('decision', `/api/admin/damage-claims/${deciding.claim.bookingId}/decision`, { decision: deciding.decision, amountCents, note: deciding.note }, deciding.decision === 'APPROVE' ? 'Montant prélevé.' : 'Déclaration refusée.', deciding.decision === 'APPROVE'
+              ? { title: `Prélever ${formatEuros(amountCents / 100)} ?`, confirmLabel: 'Prélever', danger: true, consequences: [`La carte de ${name(deciding.claim.tenantId)} est débitée de ${formatEuros(amountCents / 100)} immédiatement.`, 'La somme est ensuite versée au propriétaire.', 'Votre explication est envoyée au propriétaire et au locataire.'] }
+              : { title: 'Refuser la déclaration ?', confirmLabel: 'Refuser', consequences: ['Le locataire n’est pas débité.', 'Votre explication est envoyée au propriétaire et au locataire.'] })}
             className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 font-bold text-white disabled:opacity-40 ${deciding.decision === 'APPROVE' ? 'bg-haven-red' : 'bg-haven-navy'}`}>{busy === 'decision' && <Loader2 size={16} className="animate-spin" />}{deciding.decision === 'APPROVE' ? `Prélever ${amountCents > 0 ? formatEuros(amountCents / 100) : ''}` : 'Refuser'}</button>
         </div>
       </section>

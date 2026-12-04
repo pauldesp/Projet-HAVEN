@@ -51,7 +51,7 @@ export function AdminMemberFile({ userId }: { userId: string }) {
     } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Export impossible.'); }
   };
   const erase = async () => {
-    const confirm = await askText({ title: 'Effacer ce compte ?', message: 'Effacement définitif : le compte sera anonymisé et ne pourra plus se connecter.', label: 'Tapez EFFACER pour confirmer', mustEqual: 'EFFACER', confirmLabel: 'Effacer', danger: true });
+    const confirm = await askText({ title: 'Effacer ce compte ?', consequences: ['Le compte est anonymisé et ne peut plus se connecter.', 'Les données comptables (réservations, paiements) sont conservées, sans identité.', 'L’effacement est inscrit au journal des actions.', 'Cette action est définitive.'], label: 'Tapez EFFACER pour confirmer', mustEqual: 'EFFACER', confirmLabel: 'Effacer', danger: true });
     if (confirm !== 'EFFACER') return;
     try {
       const response = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(userId)}/erase`, { method: 'POST', body: JSON.stringify({ confirm }) });

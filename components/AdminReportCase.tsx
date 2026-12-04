@@ -1,9 +1,10 @@
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ClipboardCheck, Home, Info, Loader2, Mail, Phone, UserRound, X, Zap } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, History, Home, Info, Loader2, Mail, Phone, Repeat, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
-import type { InventoryReport, ReportStatus } from '../types';
+import type { Booking, InventoryReport, Listing, ReportStatus, User } from '../types';
+import { AdminBookingChange, BookingChangeHistory, SeriesStays, changeOptions } from './AdminBookingChange';
 import type { CaseMember, CaseStay, ReportCase } from '../services/reportCase';
 import { authenticatedFetch } from '../services/serverApi';
 import { formatEuros } from '../services/money';
@@ -72,10 +73,14 @@ function StayBlock({ stay, label }: { stay: CaseStay; label: string }) {
 }
 
 /** Report file: everything needed to settle it, the reading of the situation and the tools to act. */
-export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, onStatus, onOpenFinances }: {
+export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, onStatus, onOpenFinances, bookings = [], listings = [], users = [], onOpenBooking }: {
   /** Opened from a report, or from a booking (then without the report part). */
   reportId?: string; bookingId?: string; onClose: () => void; onOpenMember: (userId: string) => void; onStatus?: (status: ReportStatus, note: string) => Promise<void>; onOpenFinances: () => void;
+  /** Lot 3: the series of the stay, its changes and the change window need the back office's lists. */
+  bookings?: Booking[]; listings?: Listing[]; users?: User[]; onOpenBooking?: (bookingId: string) => void;
 }) {
+  const [changing, setChanging] = useState<Booking | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [file, setFile] = useState<ReportCase | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -104,7 +109,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
   };
   const close = (status: ReportStatus) => run(status, async () => onStatus?.(status, conclusion.trim()), status === 'RESOLVED' ? 'Signalement résolu.' : status === 'DISMISSED' ? 'Signalement classé.' : 'Examen en cours.');
   const hold = async () => {
-    const reason = await askText({ title: 'Bloquer le versement', message: 'Le propriétaire ne sera pas payé tant que le blocage reste en place.', label: 'Motif', defaultValue: `Signalement à l’arrivée : ${file?.report?.supportCategory || 'examen en cours'}`, minLength: 3, multiline: true, confirmLabel: 'Bloquer', danger: true });
+    const reason = await askText({ title: 'Bloquer le versement', consequences: ['Le versement de ce séjour au propriétaire est suspendu jusqu’au déblocage.', 'Le locataire n’est ni débité ni remboursé par ce blocage.', 'Le motif est inscrit au journal des actions.'], label: 'Motif', defaultValue: `Signalement à l’arrivée : ${file?.report?.supportCategory || 'examen en cours'}`, minLength: 3, multiline: true, confirmLabel: 'Bloquer', danger: true });
     if (reason && file?.stay) void run('hold', () => call(`/api/admin/settlements/${file.stay!.booking.id}/hold`, { hold: true, reason }), 'Versement bloqué.');
   };
   const openClaim = () => {
@@ -172,8 +177,18 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
             </div>
           </Section>
 
+          {file.stay?.booking.seriesId && bookings.length > 0 && <Section icon={<Repeat size={16} />} title={`Série de ${file.stay.booking.seriesCount} séjours`}>
+            <SeriesStays booking={file.stay.booking} bookings={bookings} onModify={stay => setChanging(stay)} onOpen={id => onOpenBooking?.(id)} />
+          </Section>}
+
+          {file.stay && <Section icon={<History size={16} />} title="Modifications par Haven">
+            <BookingChangeHistory bookingId={file.stay.booking.id} refresh={historyRefresh} />
+          </Section>}
+
           <Section icon={<Zap size={16} />} title="Agir">
             <div className="flex flex-wrap gap-2">
+              {file.stay && changeOptions(file.stay.booking).length > 0 && listings.length > 0 &&
+                <button type="button" onClick={() => setChanging(file.stay!.booking)} className="min-h-11 rounded-xl bg-haven-navy px-3 text-sm font-semibold text-white">Modifier le séjour</button>}
               {file.settlement && !file.settlement.adminHold && !['TRANSFERRED', 'REVERSED', 'PARTIALLY_REVERSED', 'CANCELLED'].includes(file.settlement.state) &&
                 <button type="button" disabled={busy === 'hold'} onClick={hold} className="min-h-11 rounded-xl border border-red-100 px-3 text-sm font-semibold text-haven-red">Bloquer le versement au propriétaire</button>}
               {report && file.previousStay && !file.previousStay.damageClaim && file.previousStay.booking.depositConsent &&
@@ -198,5 +213,6 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
         </>}
       </div>
     </aside>
+    {changing && <AdminBookingChange booking={changing} listings={listings} users={users} onClose={() => { setChanging(null); setHistoryRefresh(value => value + 1); void load(); }} />}
   </div>;
 }

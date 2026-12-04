@@ -247,7 +247,17 @@ export interface Booking {
   occupant?: BookingOccupant;
   /** Occupant mineur : déclaration du Réservant comme représentant légal. */
   guardianDeclaration?: { version: string; text: string; declaredAt: string };
+  /** Stay offered by Haven (manual creation, extension, relocation): paid by the tenant on the usual payment page. */
+  havenOffer?: { kind: 'CREATE' | 'EXTEND' | 'RELOCATE'; adminId: string; adminName: string; reason: string; createdAt: string; sourceBookingId?: string; exceptionalNightly?: number };
+  /** Relocation: part of the owner's share paid by Haven on top of the tenant's payment (euros). */
+  havenTopUp?: number;
+  /** Refunds following a change of dates (shortening, relocation), split between the owner's share and Haven's fee. */
+  changeRefunds?: BookingChangeRefund[];
+  /** No-show declared by Haven: no refund, the owner's share is paid; the remaining nights may be released. */
+  noShow?: { at: string; adminId: string; adminName: string; reason: string; releasedFrom?: string };
 }
+
+export interface BookingChangeRefund { id: string; changeId: string; ownerCents: number; havenCents: number; at: string; status: 'COMPLETED' | 'PENDING' | 'SIMULATED' }
 
 export interface BookingOccupant {
   firstName: string;

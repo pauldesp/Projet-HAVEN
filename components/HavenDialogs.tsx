@@ -6,7 +6,8 @@ import { useSheet } from './useSheet';
  * Confirmation and short-text dialogs in Haven's own style, replacing the browser's grey boxes
  * (window.confirm / window.prompt). Mount <HavenDialogHost /> once; call askConfirm / askText anywhere.
  */
-type ConfirmOptions = { title: string; message?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
+/** consequences: what the action will do, shown as a list before confirmation (back office sensitive actions). */
+type ConfirmOptions = { title: string; message?: string; consequences?: string[]; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
 type TextOptions = ConfirmOptions & { label?: string; placeholder?: string; defaultValue?: string; minLength?: number; multiline?: boolean; mustEqual?: string };
 type Request = ({ kind: 'confirm' } & ConfirmOptions) | ({ kind: 'text' } & TextOptions);
 type Pending = { request: Request; resolve: (value: boolean | string | null) => void };
@@ -50,6 +51,10 @@ function DialogView({ pending, onDone }: { pending: Pending; onDone: () => void 
       <div {...sheet.dragProps} className="-mx-6 -mt-6 mb-2 px-6 pt-3 pb-1 sm:hidden"><div className="mx-auto h-1.5 w-12 rounded-full bg-gray-200" aria-hidden="true" /></div>
       <h2 id={titleId} className="font-heading text-xl font-normal text-haven-ink">{request.title}</h2>
       {request.message && <p className="mt-2 text-[15px] leading-relaxed text-haven-stone">{request.message}</p>}
+      {request.consequences?.length ? <div className="mt-4 rounded-xl bg-haven-sand p-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-haven-stone">Ce qui va se passer</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-haven-ink">{request.consequences.map(item => <li key={item}>{item}</li>)}</ul>
+      </div> : null}
       {request.kind === 'text' && <label className="mt-4 block text-sm font-semibold text-haven-ink">{request.label}
         {request.multiline
           ? <textarea ref={fieldRef} rows={3} value={value} placeholder={request.placeholder} onChange={event => setValue(event.target.value)} className={`${field} py-2`} />

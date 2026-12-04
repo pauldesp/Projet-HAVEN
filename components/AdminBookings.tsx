@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ClipboardCheck, Loader2, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarDays, ClipboardCheck, List, Loader2, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, Listing, User } from '../types';
 import { apiService } from '../services/api';
@@ -7,7 +7,9 @@ import { getCancellationTerms } from '../services/cancellationPolicy';
 import { formatEuros } from '../services/money';
 import { countNights, localDateKey } from '../services/stay';
 import { userFacingErrorMessage } from '../services/errorHandling';
-import { authenticatedFetch } from '../services/serverApi';
+import { ExportButton, Pager, ResultCount, useKeptState, usePages } from './AdminListKit';
+import { AdminBookingChange, changeOptions } from './AdminBookingChange';
+import { AdminBookingsCalendar } from './AdminBookingsCalendar';
 
 const shortDate = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -17,34 +19,25 @@ const VIEWS: [View, string][] = [['CURRENT', 'En cours'], ['UPCOMING', 'À venir
 
 /** Every stay: current, upcoming, past or cancelled, sortable, with the stay file and Haven's exceptional actions. */
 export function AdminBookings({ bookings, listings, users, onOpenCase }: { bookings: Booking[]; listings: Listing[]; users: User[]; onOpenCase: (bookingId: string) => void }) {
-  const [search, setSearch] = useState('');
-  const [view, setView] = useState<View>('CURRENT');
-  const [listingFilter, setListingFilter] = useState('');
-  const [includeTests, setIncludeTests] = useState(true);
-  const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: 'startDate', ascending: true });
+  // Filters kept while you open a stay file or another section, and come back.
+  const [search, setSearch] = useKeptState('bookings-search', '');
+  const [view, setView] = useKeptState<View>('bookings-view', 'CURRENT');
+  const [listingFilter, setListingFilter] = useKeptState('bookings-listing', '');
+  const [includeTests, setIncludeTests] = useKeptState('bookings-tests', true);
+  const [sort, setSort] = useKeptState<{ key: SortKey; ascending: boolean }>('bookings-sort', { key: 'startDate', ascending: true });
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
-  const [moving, setMoving] = useState<{ booking: Booking; startDate: string; endDate: string; roomId: string; reason: string } | null>(null);
-  const move = async () => {
-    if (!moving || sending) return;
-    setSending(true);
-    try {
-      const response = await authenticatedFetch(`/api/admin/bookings/${moving.booking.id}/move`, { method: 'POST', body: JSON.stringify({ startDate: moving.startDate, endDate: moving.endDate, roomId: moving.roomId, reason: moving.reason }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Déplacement impossible.');
-      toast.success('Séjour déplacé. Prévenez le locataire et le propriétaire depuis la messagerie ou par téléphone.');
-      setMoving(null);
-    } catch (error) { toast.error(userFacingErrorMessage(error)); }
-    finally { setSending(false); }
-  };
+  // Lot 3: one window for every change (or a new booking), simulated before being confirmed.
+  const [changing, setChanging] = useState<{ booking?: Booking } | null>(null);
+  const [display, setDisplay] = useKeptState<'LIST' | 'CALENDAR'>('bookings-display', 'LIST');
   const today = localDateKey(new Date());
   // Old test bookings may lack a tenant or owner: never let one record break the whole tab.
   const name = (id?: string) => { if (!id) return 'Inconnu'; const user = users.find(item => item.id === id); return user ? `${user.firstName} ${user.lastName}` : `Compte ${id.slice(0, 8)}`; };
   const title = (booking: Booking) => booking.listingTitle || listings.find(item => item.id === booking.listingId)?.title || 'Logement';
 
   // A stay counts as held once paid, or reserved in a series (charged later).
-  const held = (booking: Booking) => booking.status === 'CONFIRMED' || booking.status === 'COMPLETED' || (booking.status === 'PENDING' && Boolean(booking.seriesScheduled));
+  const held = (booking: Booking) => booking.status === 'CONFIRMED' || booking.status === 'COMPLETED' || (booking.status === 'PENDING' && Boolean(booking.seriesScheduled)) || (booking.status === 'APPROVED' && Boolean(booking.havenOffer));
   const viewOf = (booking: Booking): View | null => {
     if (booking.status === 'CANCELLED') return 'CANCELLED';
     if (!held(booking)) return null; // Abandoned or unpaid checkouts are not stays.
@@ -67,6 +60,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
     .filter(booking => !search.trim() || `${title(booking)} ${booking.roomName} ${name(booking.tenantId)} ${name(booking.ownerId)} ${booking.id}`.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')))
     .sort((a, b) => { const x = sortValue(a), y = sortValue(b); const order = x < y ? -1 : x > y ? 1 : 0; return sort.ascending ? order : -order; }),
   [bookings, search, today, users, listings, view, listingFilter, includeTests, sort]);
+  const pages = usePages(shown);
   const chooseView = (value: View) => { setView(value); setSort({ key: 'startDate', ascending: value === 'UPCOMING' || value === 'CURRENT' }); };
   const sortBy = (key: SortKey) => setSort(current => ({ key, ascending: current.key === key ? !current.ascending : key !== 'amount' }));
   const SortHeader = ({ label, sortKey }: { label: string; sortKey: SortKey }) => <th className="p-3 text-left">
@@ -77,6 +71,8 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
   const stayState = (booking: Booking) => {
     if (booking.status === 'CANCELLED') return { label: 'Annulé', tone: 'bg-gray-100 text-gray-600' };
     if (booking.status === 'PENDING') return { label: 'Prélèvement à venir', tone: 'bg-amber-50 text-amber-700' };
+    if (booking.status === 'APPROVED') return { label: 'Proposé, à régler', tone: 'bg-blue-50 text-blue-700' };
+    if (booking.noShow) return { label: 'Non-présentation', tone: 'bg-gray-100 text-gray-600' };
     const value = viewOf(booking);
     if (value === 'PAST') return booking.checkOutReportId ? { label: 'Terminé', tone: 'bg-green-50 text-green-700' } : { label: 'Terminé sans sortie', tone: 'bg-amber-50 text-amber-700' };
     if (value === 'CURRENT') return booking.checkInReportId ? { label: 'En cours', tone: 'bg-blue-50 text-blue-700' } : { label: 'Entrée non faite', tone: 'bg-amber-50 text-amber-700' };
@@ -97,13 +93,30 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
   };
 
   return <section className="space-y-5">
-    <div>
-      <h2 className="text-xl font-bold text-haven-ink">Réservations</h2>
-      <p className="mt-1 text-sm text-gray-500">Cliquez sur un séjour pour ouvrir son dossier : personnes, états des lieux, séjour précédent dans la chambre, signalements et versement. Haven peut déplacer un séjour avant l’entrée ou l’annuler jusqu’au jour d’arrivée (locataire remboursé intégralement).</p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-xl font-bold text-haven-ink">Réservations</h2>
+        <p className="mt-1 text-sm text-gray-500">Cliquez sur un séjour pour ouvrir son dossier : personnes, états des lieux, séjour précédent dans la chambre, signalements et versement. « Modifier » permet de déplacer, raccourcir, prolonger, reloger ou déclarer une non-présentation, toujours après une simulation ; Haven peut aussi annuler un séjour jusqu’au jour d’arrivée (locataire remboursé intégralement).</p>
+      </div>
+      <button type="button" onClick={() => setChanging({})} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-haven-ink hover:bg-gray-50"><Plus size={16} aria-hidden="true" />Créer une réservation</button>
     </div>
     <nav className="flex flex-wrap gap-2" aria-label="Période des séjours">
       {VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => chooseView(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${view === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label} <span className={view === id ? 'text-white/70' : 'text-gray-400'}>{counts[id]}</span></button>)}
     </nav>
+    <div className="inline-flex rounded-xl border border-gray-200 p-1" role="group" aria-label="Affichage">
+      {([['LIST', 'Liste', List], ['CALENDAR', 'Calendrier', CalendarDays]] as const).map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={display === id} onClick={() => setDisplay(id)}
+        className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${display === id ? 'bg-haven-navy text-white' : 'text-haven-ink'}`}><Icon size={14} aria-hidden="true" />{label}</button>)}
+    </div>
+    {display === 'CALENDAR' && <>
+      <label className="block text-sm"><span className="sr-only">Logement</span>
+        <select value={listingFilter} onChange={event => setListingFilter(event.target.value)} className="h-11 w-full rounded-xl border border-gray-200 px-3 lg:w-64">
+          <option value="">Tous les logements</option>
+          {ownedListings.map(listing => <option key={listing.id} value={listing.id}>{listing.title}</option>)}
+        </select>
+      </label>
+      <AdminBookingsCalendar bookings={bookings} listings={listings} users={users} listingFilter={listingFilter} onOpen={onOpenCase} />
+    </>}
+    {display === 'LIST' && <>
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
       <label className="relative block flex-1">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
@@ -131,6 +144,12 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
       <label className="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} />Inclure les tests</label>
     </div>
 
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <ResultCount shown={shown.length} total={bookings.length} noun={['séjour', 'séjours']} />
+      <ExportButton filename="reservations" what="séjours" header={['Référence', 'Logement', 'Chambre', 'Arrivée', 'Départ', 'Nuits', 'Locataire', 'Propriétaire', 'Montant (€)', 'Statut', 'Test']}
+        rows={shown.map(booking => [booking.id, title(booking), booking.roomName, booking.startDate.slice(0, 10), booking.endDate.slice(0, 10), countNights(booking.startDate, booking.endDate), name(booking.tenantId), name(booking.ownerId), booking.totalPrice.toFixed(2), booking.status, booking.paymentIsTest ? 'oui' : 'non'])} />
+    </div>
+
     <div className="overflow-x-auto rounded-2xl border border-gray-100">
       <table className="haven-table w-full text-sm">
         <thead className="bg-gray-50">
@@ -147,7 +166,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
-          {shown.map(booking => {
+          {pages.visible.map(booking => {
             const state = stayState(booking);
             const upcoming = booking.status !== 'CANCELLED' && booking.endDate.slice(0, 10) >= today && booking.status !== 'COMPLETED';
             return <tr key={booking.id} onClick={() => onOpenCase(booking.id)} className="cursor-pointer align-top hover:bg-gray-50">
@@ -165,7 +184,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
               <td data-label="Actions" className="p-3" onClick={event => event.stopPropagation()}>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" onClick={() => onOpenCase(booking.id)} className="min-h-9 whitespace-nowrap rounded-lg bg-haven-navy px-3 text-xs font-bold text-white">Dossier</button>
-                  {upcoming && !booking.checkInReportId && <button type="button" onClick={() => setMoving({ booking, startDate: booking.startDate, endDate: booking.endDate, roomId: booking.roomId, reason: '' })} className="min-h-9 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-haven-ink">Déplacer</button>}
+                  {changeOptions(booking).length > 0 && <button type="button" onClick={() => setChanging({ booking })} className="min-h-9 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-haven-ink">Modifier</button>}
                   {upcoming && <button type="button" onClick={() => { setCancelling(booking); setReason(''); }} className="min-h-9 whitespace-nowrap rounded-lg border border-red-100 px-3 text-xs font-semibold text-haven-red hover:bg-red-50">Annuler</button>}
                 </div>
               </td>
@@ -174,28 +193,11 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
           {!shown.length && <tr><td colSpan={9} className="p-8 text-center text-sm text-gray-500">Aucun séjour dans cette catégorie{search || listingFilter ? ' pour ces filtres' : ''}.</td></tr>}
         </tbody>
       </table>
+      <Pager {...pages} />
     </div>
+    </>}
 
-    {moving && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-haven-navy/60 p-4">
-      <section role="dialog" aria-modal="true" aria-labelledby="move-title" className="haven-dialog-panel w-full max-w-lg space-y-4 rounded-3xl bg-white p-6">
-        <h3 id="move-title" className="text-xl font-bold text-haven-ink">Déplacer ce séjour</h3>
-        <p className="text-sm text-gray-600">{title(moving.booking)} · actuellement du {shortDate(moving.booking.startDate)} au {shortDate(moving.booking.endDate)}. Même nombre de nuits, prix inchangé ; les consignes d’arrivée et le rappel de départ suivent les nouvelles dates.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm font-semibold text-haven-ink">Arrivée<input type="date" value={moving.startDate} onChange={event => setMoving({ ...moving, startDate: event.target.value })} className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-          <label className="text-sm font-semibold text-haven-ink">Départ<input type="date" value={moving.endDate} onChange={event => setMoving({ ...moving, endDate: event.target.value })} className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-        </div>
-        <label className="block text-sm font-semibold text-haven-ink">Chambre
-          <select value={moving.roomId} onChange={event => setMoving({ ...moving, roomId: event.target.value })} className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal">
-            {(listings.find(item => item.id === moving.booking.listingId)?.rooms || []).map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
-          </select>
-        </label>
-        <label className="block text-sm font-semibold text-haven-ink">Motif (journal d’administration)<textarea value={moving.reason} onChange={event => setMoving({ ...moving, reason: event.target.value })} rows={2} maxLength={300} className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-normal" /></label>
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <button type="button" disabled={sending} onClick={() => setMoving(null)} className="min-h-11 rounded-xl px-4 font-semibold text-gray-600 hover:bg-gray-100">Retour</button>
-          <button type="button" disabled={sending || moving.reason.trim().length < 3} onClick={() => void move()} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white disabled:opacity-40">{sending ? 'Déplacement…' : 'Déplacer le séjour'}</button>
-        </div>
-      </section>
-    </div>}
+    {changing && <AdminBookingChange booking={changing.booking} listings={listings} users={users} onClose={() => setChanging(null)} />}
 
     {cancelling && terms && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-haven-navy/60 p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="haven-cancel-title" className="haven-dialog-panel w-full max-w-lg space-y-4 rounded-3xl bg-white p-6">

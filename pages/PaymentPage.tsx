@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { authenticatedFetch } from '../services/serverApi';
 import type { CheckoutDetails } from '../services/paymentCheckout';
 import { PaymentCheckoutView } from '../components/PaymentCheckoutView';
+import { HavenOfferConditions } from '../components/HavenOfferConditions';
 
 export const PaymentPage: React.FC = () => {
   const { bookingId = '' } = useParams();
@@ -13,6 +14,7 @@ export const PaymentPage: React.FC = () => {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
     setDetails(null); setError('');
@@ -22,7 +24,7 @@ export const PaymentPage: React.FC = () => {
       if (active) setDetails(data);
     }).catch(error => { if (active) setError(error instanceof Error ? error.message : 'Le paiement est indisponible.'); });
     return () => { active = false; };
-  }, [bookingId]);
+  }, [bookingId, reload]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   const pay = async () => {
     if (!details || busy) return;
@@ -46,6 +48,9 @@ export const PaymentPage: React.FC = () => {
     finally { setBusy(false); }
   };
   if (!details) return <div className="mx-auto max-w-lg px-6 py-10 sm:py-24 text-center">{error ? <><h1 className="text-2xl font-bold">Paiement indisponible</h1><p role="alert" className="my-5 text-gray-500">{error}</p><Link to="/dashboard" className="font-bold underline">Retour à mes séjours</Link></> : <Loader2 className="mx-auto animate-spin" aria-label="Chargement du paiement" />}</div>;
+  const offer = details.booking.havenOffer;
+  if (offer && details.booking.paymentStatus !== 'PAID' && !(details.booking.residenceDeclaration && details.booking.depositConsent && details.booking.cleaningPolicyAcceptedAt))
+    return <HavenOfferConditions bookingId={bookingId} onAccepted={() => setReload(value => value + 1)} />;
   return <><PaymentCheckoutView details={details} busy={busy} error={error} expired={details.expiresAt !== null && now >= details.expiresAt} onPay={() => void pay()} />
     {details.booking.paymentStatus === 'PAID' && <section className="mx-auto max-w-2xl px-6 pb-16"><ReservationInformation bookingId={bookingId} /></section>}
   </>;
