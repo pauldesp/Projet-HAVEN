@@ -10,6 +10,7 @@ export const SYSTEM_TASKS = {
   STRIPE_RECONCILIATION: 'Rapprochement Stripe',
   REVIEW_CLOSING: 'Clôture des avis',
   STRIPE_WEBHOOK: 'Notifications Stripe reçues',
+  SUPPORT: 'Suivi du support et alertes fraude',
 } as const;
 export type SystemTask = keyof typeof SYSTEM_TASKS;
 

@@ -6,7 +6,7 @@ import { roleCan, type AdminPermission, type AdminRole } from './adminRoles';
  * Notifications: what happened recently (14 days), to be acknowledged once; an acknowledgement is kept with who and when.
  * Both point to their source; ids come from the source, so the same event is never listed twice.
  */
-export type InboxSection = 'LISTINGS' | 'USERS' | 'REPORTS' | 'CONTACTS' | 'INCIDENTS' | 'FINANCES' | 'MONITORING';
+export type InboxSection = 'LISTINGS' | 'USERS' | 'REPORTS' | 'CONTACTS' | 'INCIDENTS' | 'FINANCES' | 'MONITORING' | 'SUPPORT';
 export type Priority = 'URGENT' | 'HIGH' | 'NORMAL';
 
 export interface InboxTask { id: string; priority: Priority; nature: string; title: string; detail?: string; dueAt?: string; section: InboxSection; targetId?: string }
@@ -24,12 +24,14 @@ export interface InboxSources {
   taxRequests: { ownerId: string; name: string; deadlineAt: string }[];
   mailsToCheck: number;
   openErrors: number;
+  /** Lot 5: fraud alerts and files sent up to the Principal, still open. */
+  supportAlerts?: { id: string; number: string; title: string; fraud: boolean; at: string }[];
 }
 
 const DAY = 86_400_000;
 const PERMISSION: Record<InboxSection, AdminPermission> = {
   LISTINGS: 'listings.write', USERS: 'members.write', REPORTS: 'support.write', CONTACTS: 'support.write',
-  INCIDENTS: 'support.read', FINANCES: 'finances.write', MONITORING: 'monitoring.write',
+  INCIDENTS: 'support.read', FINANCES: 'finances.write', MONITORING: 'monitoring.write', SUPPORT: 'support.write',
 };
 const RANK: Record<Priority, number> = { URGENT: 0, HIGH: 1, NORMAL: 2 };
 const addDays = (iso: string | undefined, days: number) => iso ? new Date(Date.parse(iso) + days * DAY).toISOString() : undefined;
@@ -54,6 +56,7 @@ export function buildTasks(sources: InboxSources, role: AdminRole | null, now = 
   for (const listing of sources.listingsToReview) tasks.push({ id: `LISTING_${listing.id}`, priority: 'NORMAL', nature: 'Annonce', title: 'Annonce à examiner', detail: listing.title, dueAt: addDays(listing.updatedAt, 2), section: 'LISTINGS', targetId: listing.id });
   for (const member of sources.membersToReview) tasks.push({ id: `MEMBER_${member.id}`, priority: 'NORMAL', nature: 'Membre', title: 'Dossier d’identité à vérifier', detail: member.name, dueAt: addDays(member.submittedAt, 2), section: 'USERS', targetId: member.id });
   for (const incident of sources.incidents) tasks.push({ id: `INCIDENT_${incident.id}`, priority: 'NORMAL', nature: 'Incident', title: 'Incident de séjour à suivre', detail: incident.title, section: 'INCIDENTS', targetId: incident.id });
+  for (const alert of sources.supportAlerts || []) tasks.push({ id: `SUPPORT_${alert.id}`, priority: alert.fraud ? 'URGENT' : 'HIGH', nature: alert.fraud ? 'Fraude' : 'Support', title: alert.fraud ? `Alerte fraude ${alert.number}` : `Dossier ${alert.number} remonté au Principal`, detail: alert.title, section: 'SUPPORT', targetId: alert.id });
   if (sources.mailsToCheck) tasks.push({ id: 'MAILS', priority: 'HIGH', nature: 'E-mails', title: `${sources.mailsToCheck} e-mail${sources.mailsToCheck > 1 ? 's' : ''} à vérifier`, section: 'MONITORING' });
   if (sources.openErrors) tasks.push({ id: 'ERRORS', priority: 'NORMAL', nature: 'Erreurs', title: `${sources.openErrors} erreur${sources.openErrors > 1 ? 's' : ''} de l’application à traiter`, section: 'MONITORING' });
   // Late first, then by priority, then by due date.
@@ -69,6 +72,7 @@ export function buildNotifications(sources: InboxSources, role: AdminRole | null
     ...sources.reports.filter(item => item.status === 'NEW').map(item => ({ id: `REPORT_${item.id}`, at: item.createdAt, nature: 'Signalement', title: `Nouveau signalement${item.subject ? ` : ${item.subject}` : ''}`, section: 'REPORTS' as const, targetId: item.id })),
     ...sources.contacts.map(item => ({ id: `CONTACT_${item.id}`, at: item.createdAt, nature: 'Contact', title: `Nouveau message de ${item.name}`, section: 'CONTACTS' as const, targetId: item.id })),
     ...sources.claims.filter(item => item.status === 'SUBMITTED').map(item => ({ id: `CLAIM_${item.bookingId}`, at: item.createdAt, nature: 'Caution', title: `Dégradation déclarée : ${item.listingTitle}`, section: 'FINANCES' as const, targetId: item.bookingId })),
+    ...(sources.supportAlerts || []).map(item => ({ id: `SUPPORT_${item.id}`, at: item.at, nature: item.fraud ? 'Fraude' : 'Support', title: item.fraud ? `Alerte fraude : ${item.title}` : `Dossier ${item.number} remonté : ${item.title}`, section: 'SUPPORT' as const, targetId: item.id })),
     ...sources.incidents.map(item => ({ id: `INCIDENT_${item.id}`, at: item.createdAt, nature: 'Incident', title: `Incident signalé${item.title ? ` : ${item.title}` : ''}`, section: 'INCIDENTS' as const, targetId: item.id })),
     ...sources.listingsToReview.filter(item => item.updatedAt).map(item => ({ id: `LISTING_${item.id}_${item.updatedAt}`, at: item.updatedAt!, nature: 'Annonce', title: `Annonce transmise : ${item.title}`, section: 'LISTINGS' as const, targetId: item.id })),
     ...sources.membersToReview.filter(item => item.submittedAt).map(item => ({ id: `MEMBER_${item.id}_${item.submittedAt}`, at: item.submittedAt!, nature: 'Membre', title: `Dossier d’identité transmis : ${item.name}`, section: 'USERS' as const, targetId: item.id })),

@@ -79,6 +79,7 @@ import { createBookingChanges, isBookingChangeMailJob } from './services/booking
 import { BookingChangeError } from './services/bookingChanges';
 import { createFinanceControl } from './services/financeControlServer';
 import { InvoicingError } from './services/invoicing';
+import { createSupport, isSupportMailJob, SupportError } from './services/supportServer';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -365,6 +366,26 @@ const articles = createArticles(adminDb);
 const errorTracking = createErrorTracking({ db: adminDb, notifyMail: () => void deliverReservationMail(), alertsEnabled: process.env.NODE_ENV === 'production' });
 const adminFinances = createAdminFinances({ db: adminDb, stripe: getStripe, sweepInstallments: () => recurringSeries.sweep() });
 const financeControl = createFinanceControl({ db: adminDb, stripe: getStripe, isTest: () => connectConfiguration().isTest });
+async function recordFraudSignal(event: Stripe.Event) {
+  const tenantOf = async (bookingId?: string) => bookingId ? String((await adminDb.collection('bookings').doc(bookingId).get()).data()?.tenantId || '') : '';
+  if (event.type === 'charge.dispute.created') {
+    const dispute = event.data.object as Stripe.Dispute;
+    const intentId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id;
+    const intent = intentId ? await getStripe().paymentIntents.retrieve(intentId) : null;
+    const bookingId = intent?.metadata?.bookingId;
+    await support.recordDispute({ id: dispute.id, amount: dispute.amount, reason: dispute.reason, ...(bookingId ? { bookingId, tenantId: await tenantOf(bookingId) } : {}) });
+    return;
+  }
+  const intent = event.data.object as Stripe.PaymentIntent;
+  const userId = await tenantOf(intent.metadata?.bookingId);
+  if (!userId) return;
+  if (event.type === 'payment_intent.payment_failed') { await support.recordFailure(userId, intent.id); return; }
+  const chargeId = typeof intent.latest_charge === 'string' ? intent.latest_charge : intent.latest_charge?.id;
+  const charge = chargeId ? await getStripe().charges.retrieve(chargeId) : null;
+  const fingerprint = charge?.payment_method_details?.card?.fingerprint;
+  if (fingerprint) await support.recordCard(userId, fingerprint);
+}
+const support = createSupport({ db: adminDb, notifyMail: () => void deliverReservationMail(), teamRecipient: () => teamMailRecipient(process.env) });
 const bookingChanges = createBookingChanges({ db: adminDb, stripe: getStripe, notifyMail: () => void deliverReservationMail() });
 
 async function synchronizeCheckout(session: Stripe.Checkout.Session) {
@@ -670,6 +691,10 @@ async function deliverReservationMail() {
           }
           recipient = String(ownerSnap.data()!.email);
           mail = ownerTaxRequestEmail(Number(job.reminder) || 0, String(ownerSnap.data()?.firstName || ''), request, process.env.APP_ORIGIN);
+        } else if (isSupportMailJob(job)) {
+          const resolved = await support.mailFor(job, process.env.APP_ORIGIN);
+          if (!resolved) { await item.ref.update({ status: 'CANCELLED', nextAttemptAt: FieldValue.delete() }); continue; }
+          recipient = resolved.to; mail = resolved.mail;
         } else if (isBookingChangeMailJob(job)) {
           const resolved = await bookingChanges.mailFor(job, process.env.APP_ORIGIN);
           if (!resolved) { await item.ref.update({ status: 'CANCELLED', nextAttemptAt: FieldValue.delete() }); continue; }
@@ -862,6 +887,8 @@ async function startServer() {
         if (!event.account && (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded')) await synchronizeCheckout(event.data.object as Stripe.Checkout.Session);
         if (!event.account && ['refund.created', 'refund.updated', 'refund.failed'].includes(event.type)) await synchronizeRefund((event.data.object as Stripe.Refund).id);
         if (!event.account && event.type === 'payment_intent.succeeded') await recurringSeries.synchronizeIntent(event.data.object as Stripe.PaymentIntent);
+        // Fraud signals (lot 5): the card used, refused payments and bank disputes are kept for the fraud scan.
+        if (!event.account && ['payment_intent.succeeded', 'payment_intent.payment_failed', 'charge.dispute.created'].includes(event.type)) await recordFraudSignal(event).catch(error => console.error('Fraud signal not recorded', error));
         await ownerConnect.handleEvent(event);
         return res.json({ received: true });
       } catch {
@@ -1642,7 +1669,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
     } catch (error) {
-      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError) return sendApiError(res, error.status, error.message);
+      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError) return sendApiError(res, error.status, error.message);
       console.error('Admin finance action failed', error);
       return sendApiError(res, 503, 'L’action n’a pas pu aboutir. Réessayez dans quelques instants.');
     }
@@ -1693,6 +1720,23 @@ async function startServer() {
     try { res.json(await adminInbox(adminDb, actor.role)); }
     catch (error) { console.error('Admin inbox failed', error); sendApiError(res, 500, 'Impossible de charger les tâches pour le moment.'); }
   });
+  // Lot 5: support files over reports, incidents and contacts, fraud alerts, conversation with the member.
+  app.get('/api/admin/support', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ cases: await support.list() })));
+  app.get('/api/admin/support/templates', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ templates: await support.templates() })));
+  app.post('/api/admin/support/templates', sensitiveApiLimiter, requireAuth, financeRoute('support.write', async (admin, req) => ({ templates: await support.saveTemplate(admin, req.body || {}) })));
+  app.get('/api/admin/support/attachments/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.attachment(String(req.params.id), { uid: '', admin: true })));
+  app.get('/api/admin/support/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.detail(String(req.params.id))));
+  app.post('/api/admin/support/:id/action', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.change(admin, String(req.params.id), req.body || {})));
+  app.post('/api/admin/support/:id/reply', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.reply(admin, String(req.params.id), req.body || {})));
+  // The member's side: their requests to Haven, without internal notes.
+  const memberSupport = (handler: (uid: string, req: AuthenticatedRequest) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
+    try { res.setHeader('Cache-Control', 'no-store'); return res.json(await handler(req.user!.uid, req)); }
+    catch (error) { if (error instanceof SupportError) return sendApiError(res, error.status, error.message); console.error('Support request failed', error); return sendApiError(res, 503, 'Votre demande n’a pas pu aboutir. Réessayez dans un instant.'); }
+  };
+  app.get('/api/support/cases', sensitiveApiLimiter, requireAuth, memberSupport(async uid => ({ cases: await support.memberCases(uid) })));
+  app.get('/api/support/cases/:id', sensitiveApiLimiter, requireAuth, memberSupport((uid, req) => support.memberCase(uid, String(req.params.id))));
+  app.post('/api/support/cases/:id/reply', sensitiveApiLimiter, requireAuth, memberSupport((uid, req) => support.memberReply(uid, String(req.params.id), req.body || {})));
+  app.get('/api/support/attachments/:id', sensitiveApiLimiter, requireAuth, memberSupport((uid, req) => support.attachment(String(req.params.id), { uid, admin: false })));
   app.post('/api/admin/inbox/acknowledge', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     const actor = await requireAdmin(req, res, 'admin.read'); if (!actor) return;
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string') : [];
@@ -3126,6 +3170,9 @@ async function startServer() {
     installmentSweep.unref();
     void expireBookings();
     const bookingSweep = setInterval(() => void expireBookings(), 60_000);
+    // Support (lot 5): files kept in step with their sources, missed targets sent up, fraud signals scanned.
+    const supportSweep = setInterval(() => void systemHealth.track('SUPPORT', () => support.sweep()), 5 * 60_000);
+    supportSweep.unref?.();
     bookingSweep.unref();
     void finalizeExpiredStayReviews().catch(() => undefined);
     void remindOwnerTaxRequests().catch(() => undefined);

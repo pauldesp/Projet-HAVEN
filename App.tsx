@@ -37,6 +37,7 @@ import { classifyError, reportError } from './services/errorHandling';
 const OccupantStay = lazy(() => import('./pages/OccupantStay'));
 const AccountPage = lazy(() => import('./pages/AccountPage').then(module => ({ default: module.AccountPage })));
 const PaymentPage = lazy(() => import('./pages/PaymentPage').then(module => ({ default: module.PaymentPage })));
+const SupportRequests = lazy(() => import('./pages/SupportRequests').then(module => ({ default: module.SupportRequests })));
 const ListingDetails = lazy(() => import('./pages/ListingDetails').then(module => ({ default: module.ListingDetails })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
 const TenantDashboard = lazy(() => import('./pages/TenantDashboard').then(module => ({ default: module.TenantDashboard })));
@@ -150,6 +151,7 @@ const AppContent: React.FC = () => {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/messages/:bookingId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
+          <Route path="/support" element={<ProtectedRoute><SupportRequests /></ProtectedRoute>} />
           <Route path="/inbox" element={<ProtectedRoute><InboxPage /></ProtectedRoute>} />
           <Route path="/legal/:docId" element={<LegalPage />} />
           <Route path="/sejour/:token" element={<OccupantStay />} />

@@ -12,6 +12,8 @@ export function createApiRequestBodyParser() {
   // Blog: an optimized image (up to 900 KiB) and long article texts.
   router.use('/api/admin/article-images', express.json({ limit: '1300kb' }));
   router.use(/^\/api\/admin\/articles(?:\/[^/]+)?$/, express.json({ limit: '400kb' }));
+  // Support messages: up to three attachments of 700 KiB each, encoded.
+  router.use([/^\/api\/support\/cases\/[^/]+\/reply$/, /^\/api\/admin\/support\/[^/]+\/reply$/], express.json({ limit: '3mb' }));
   router.use(express.json({ limit: '100kb' }));
   const handleSizeError: ErrorRequestHandler = (error, req, res, next) => {
     if (error?.type !== 'entity.too.large') return next(error);

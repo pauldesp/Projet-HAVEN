@@ -2,6 +2,7 @@ import { AdminHome } from '../components/AdminHome';
 import { ExportButton, Pager, ResultCount, useKeptState, usePages } from '../components/AdminListKit';
 import { useEnvironment } from '../services/useEnvironment';
 import { AdminNotificationsButton, AdminTaskList, useAdminInbox } from '../components/AdminInbox';
+import { AdminSupport, SupportTemplates } from '../components/AdminSupport';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -28,7 +29,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Ban, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Ban, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -40,7 +41,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -618,6 +619,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'AUDIENCE', label: 'Audience', icon: Eye, group: 'Pilotage' },
     { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue et membres', count: pendingListings.length },
     { id: 'USERS', label: 'Utilisateurs', icon: Users, group: 'Catalogue et membres', count: pendingUsers.length },
+    { id: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter' },
     { id: 'REPORTS', label: 'Signalements', icon: Flag, group: 'À traiter', count: newReports },
     { id: 'INCIDENTS', label: 'Incidents', icon: AlertTriangle, group: 'À traiter', count: openIncidents },
     { id: 'CONTACTS', label: 'Contacts', icon: Mail, group: 'À traiter', count: pendingContacts.length },
@@ -629,7 +631,7 @@ export const AdminDashboard: React.FC = () => {
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
     HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read',
-    LISTINGS: 'listings.read', USERS: 'members.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
+    LISTINGS: 'listings.read', USERS: 'members.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read',
   };
   const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
@@ -719,6 +721,10 @@ export const AdminDashboard: React.FC = () => {
             tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
+          {activeTab === 'SUPPORT' && <div className="space-y-4">
+            <AdminSupport myId={currentUser?.id} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
+            <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
+          </div>}
 
           {activeTab === 'LISTINGS' && (
             <div className="space-y-6">
