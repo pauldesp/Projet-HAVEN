@@ -107,7 +107,9 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
         ...(report.status !== 'NEW' ? { takenAt: report.updatedAt || report.timestamp } : {}), memberIds: [report.reporterId].filter(Boolean), ...(report.bookingId ? { bookingId: report.bookingId } : {}) }, recipients);
       if (made) created += 1;
     }
-    for (const doc of incidents.docs) {
+    // Stay incidents are handled by the owners and get no support file (Paul, 5 December 2026); an incident
+    // escalated to Haven becomes a report, which has one.
+    for (const doc of [] as typeof incidents.docs) {
       const incident = doc.data();
       if (known.has(`INCIDENT_${doc.id}`)) continue;
       const made = await open({ id: `INCIDENT_${doc.id}`, source: 'INCIDENT', sourceId: doc.id, title: String(incident.title || 'Incident'), detail: String(incident.description || '').slice(0, 300), category: incident.title,
@@ -125,7 +127,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
       if (made) created += 1;
     }
     // Sources settled elsewhere close their file; a source taken in charge elsewhere marks it taken.
-    const stillOpen = new Set([...reports.docs.map(doc => `REPORT_${doc.id}`), ...incidents.docs.map(doc => `INCIDENT_${doc.id}`), ...contacts.docs.map(doc => `CONTACT_${doc.id}`)]);
+    const stillOpen = new Set([...reports.docs.map(doc => `REPORT_${doc.id}`), ...contacts.docs.map(doc => `CONTACT_${doc.id}`)]);
     const at = new Date().toISOString();
     for (const doc of openCases.docs) {
       const file = doc.data() as SupportCase;
@@ -211,7 +213,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     if (!ID.test(id)) throw new SupportError('Dossier invalide.', 422);
     const file = (await cases.doc(id).get()).data() as SupportCase | undefined;
     if (!file) throw new SupportError('Dossier introuvable.', 404);
-    const timeline = (await events.where('caseId', '==', id).get()).docs.map(doc => doc.data() as SupportEvent).sort((a, b) => a.at.localeCompare(b.at));
+    const timeline = (await events.where('caseId', '==', id).get()).docs.map(doc => doc.data() as SupportEvent).sort((a, b) => a.at.localeCompare(b.at) || Number(b.kind === 'OPENED') - Number(a.kind === 'OPENED'));
     return { file, timeline };
   }
 

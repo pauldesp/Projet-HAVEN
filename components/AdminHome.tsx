@@ -23,7 +23,7 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
   firstName?: string;
   /** "À traiter maintenant" (lot 2), shown right under the greeting. */
   tasks?: ReactNode;
-  counts: { listings: number; users: number; reports: number; contacts: number; incidents: number };
+  counts: { listings: number; users: number; reports: number; contacts: number };
   bookings: Booking[]; listings: Listing[]; users: User[];
   onOpen: (section: Section) => void;
 }) {
@@ -41,7 +41,7 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
     { section: 'USERS', label: 'Valider les comptes', detail: 'Identités et justificatifs à contrôler', icon: Users, count: counts.users },
     { section: 'REPORTS', label: 'Traiter les signalements', detail: 'Signalements nouveaux', icon: Flag, count: counts.reports },
     { section: 'CONTACTS', label: 'Répondre aux contacts', detail: 'Demandes de partenaires et visiteurs', icon: Mail, count: counts.contacts },
-    { section: 'INCIDENTS', label: 'Suivre les incidents', detail: 'Incidents de séjour ouverts', icon: AlertTriangle, count: counts.incidents },
+    { section: 'INCIDENTS', label: 'Suivre les incidents', detail: 'Incidents de séjour ouverts', icon: AlertTriangle },
     { section: 'FINANCES', label: 'Exporter la comptabilité', detail: 'Export CSV du mois, versements, remboursements', icon: Download },
     { section: 'ARTICLES', label: 'Rédiger un article', detail: 'Pages publiées pour le référencement', icon: Newspaper },
     { section: 'MONITORING', label: 'Surveiller le site', detail: 'Tâches, mails et erreurs de l’application', icon: AlertCircle },
@@ -56,7 +56,6 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
         { count: counts.users, one: 'compte à valider', many: 'comptes à valider' },
         { count: counts.reports, one: 'signalement à traiter', many: 'signalements à traiter' },
         { count: counts.contacts, one: 'contact en attente', many: 'contacts en attente' },
-        { count: counts.incidents, one: 'incident ouvert', many: 'incidents ouverts' },
       ])}</p>
       <div className="mt-6 grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         {tiles.map(({ section, label, detail, icon: Icon, count }) => <button key={section} type="button" onClick={() => onOpen(section)}

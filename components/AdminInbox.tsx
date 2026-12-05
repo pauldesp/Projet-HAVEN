@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, CheckCheck, ChevronRight, Loader2 } from 'lucide-react';
 import { authenticatedFetch } from '../services/serverApi';
 import type { InboxNotification, InboxSection, InboxTask, Priority } from '../services/adminInbox';
@@ -88,11 +89,21 @@ export function AdminTaskList({ inbox, onOpen }: { inbox: AdminInboxState; onOpe
 export function AdminNotificationsButton({ inbox, onOpen, tone = 'light' }: { inbox: AdminInboxState; onOpen: (section: InboxSection, targetId?: string) => void; tone?: 'light' | 'dark' }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // The panel is drawn over the page (portal), not inside the side menu which scrolls and would cut it.
+  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!open || !box.current) return;
+    const update = () => { const rect = box.current!.getBoundingClientRect(); const width = Math.min(352, window.innerWidth - 32); setPlace({ top: rect.bottom + 8, left: Math.max(16, Math.min(rect.left, window.innerWidth - width - 16)) }); };
+    update();
+    window.addEventListener('resize', update); window.addEventListener('scroll', update, true);
+    return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', update, true); };
+  }, [open]);
   const unseen = inbox.notifications.filter(item => !item.acknowledged);
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !box.current?.contains(event.target as Node)) setOpen(false);
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !box.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
@@ -105,7 +116,7 @@ export function AdminNotificationsButton({ inbox, onOpen, tone = 'light' }: { in
       <Bell size={18} aria-hidden="true" />
       {unseen.length > 0 && <span className="absolute right-1 top-1 min-w-[18px] rounded-full bg-haven-red px-1 text-center text-[10px] font-bold leading-[18px] text-white">{unseen.length > 99 ? '99+' : unseen.length}</span>}
     </button>
-    {open && <div role="dialog" aria-label="Notifications" className="absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-gray-100 bg-white text-left shadow-xl lg:left-0 lg:right-auto">
+    {open && place && createPortal(<div ref={panel} role="dialog" aria-label="Notifications" style={{ top: place.top, left: place.left }} className="fixed z-[200] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-gray-100 bg-white text-left shadow-xl">
       <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
         <p className="font-semibold text-haven-ink">Notifications</p>
         {unseen.length > 0 && <button type="button" onClick={() => inbox.acknowledge(unseen.map(item => item.id))} className="inline-flex items-center gap-1 text-xs font-semibold text-haven-stone hover:text-haven-ink"><CheckCheck size={14} aria-hidden="true" />Tout marquer comme vu</button>}
@@ -122,6 +133,6 @@ export function AdminNotificationsButton({ inbox, onOpen, tone = 'light' }: { in
         </li>)}
         {!inbox.notifications.length && <li className="px-4 py-6 text-center text-sm text-haven-stone">Aucune notification ces 14 derniers jours.</li>}
       </ul>
-    </div>}
+    </div>, document.body)}
   </div>;
 }

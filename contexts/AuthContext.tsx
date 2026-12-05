@@ -186,7 +186,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setIsLoading(false);
       return true;
     } catch (e: any) {
-      console.error("Login error", e);
+      // The second-factor step is a normal part of signing in, not an error.
+      if (e?.code !== 'auth/multi-factor-auth-required') console.error("Login error", e);
       if (e.code === 'auth/operation-not-allowed') {
         throw new Error("La connexion par email n'est pas activée dans la console Firebase. Veuillez l'activer dans Authentication > Sign-in method.");
       }

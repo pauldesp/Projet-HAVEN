@@ -9,6 +9,7 @@ import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
 import { AdminGrowth } from '../components/AdminGrowth';
 import { AdminSettings } from '../components/AdminSettings';
 import { AdminPeriodStats } from '../components/AdminPeriodStats';
+import { ContactConversation } from '../components/ContactConversation';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -598,7 +599,6 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const openIncidents = incidents.filter(incident => incident.status === 'NEW' || incident.status === 'INVESTIGATING').length;
   const newReports = reports.filter(r => r.status === 'NEW').length;
   // Sections grouped like a dashboard menu (side menu on a computer, grouped list on a phone).
   const myRole = adminRoleOf(currentUser);
@@ -624,7 +624,8 @@ export const AdminDashboard: React.FC = () => {
     { id: 'USERS', label: 'Utilisateurs', icon: Users, group: 'Catalogue et membres', count: pendingUsers.length },
     { id: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter' },
     { id: 'REPORTS', label: 'Signalements', icon: Flag, group: 'À traiter', count: newReports },
-    { id: 'INCIDENTS', label: 'Incidents', icon: AlertTriangle, group: 'À traiter', count: openIncidents },
+    // Owners handle stay incidents: Haven sees them here but is not notified until one becomes a report (Paul, 5 Dec 2026).
+    { id: 'INCIDENTS', label: 'Incidents', icon: AlertTriangle, group: 'À traiter' },
     { id: 'CONTACTS', label: 'Contacts', icon: Mail, group: 'À traiter', count: pendingContacts.length },
     { id: 'MONITORING', label: 'Surveillance', icon: AlertCircle, group: 'À traiter' },
     { id: 'ARTICLES', label: 'Articles', icon: Newspaper, group: 'Contenu' },
@@ -721,7 +722,7 @@ export const AdminDashboard: React.FC = () => {
           )}
 
           {activeTab === 'HOME' && <AdminHome firstName={currentUser?.firstName} bookings={bookings} listings={listings} users={users}
-            counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length, incidents: openIncidents }}
+            counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length }}
             tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
@@ -1298,9 +1299,7 @@ export const AdminDashboard: React.FC = () => {
                               {new Date(request.timestamp).toLocaleString('fr-FR')}
                             </p>
                           </div>
-                          <div className="bg-gray-50 p-6 rounded-2xl border border-gray-100 text-gray-700 whitespace-pre-wrap italic">
-                            "{request.message}"
-                          </div>
+                          <ContactConversation request={request} canReply={roleCan(myRole, 'support.write')} />
                         </div>
                         <div className="flex flex-col gap-3 shrink-0 lg:w-48">
                           {request.status === 'NEW' && (
@@ -1531,7 +1530,9 @@ export const AdminDashboard: React.FC = () => {
               .filter(l => l.status === 'APPROVED')
               .reduce((sum, l) => sum + (l.rooms?.length || 0), 0);
               
-            const occupiedRooms = bookings.filter(b => b.status === 'CONFIRMED' || b.status === 'COMPLETED').length;
+            // Rooms occupied tonight (a paid stay covering today), not every booking ever confirmed.
+            const tonight = new Date().toISOString().slice(0, 10);
+            const occupiedRooms = new Set(bookings.filter(b => (b.status === 'CONFIRMED' || b.status === 'COMPLETED') && b.paymentStatus === 'PAID' && b.startDate <= tonight && b.endDate > tonight).map(b => `${b.listingId}_${b.roomId}`)).size;
             const occupancyRate = totalRoomsCount > 0 
               ? Math.round((occupiedRooms / totalRoomsCount) * 100) 
               : 0;
@@ -1640,7 +1641,7 @@ export const AdminDashboard: React.FC = () => {
                     <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden mb-2">
                       <div className="bg-teal-600 h-2.5 rounded-full transition-all duration-1000" style={{ width: `${occupancyRate}%` }}></div>
                     </div>
-                    <p className="text-xs text-haven-stone">{occupiedRooms} chambres occupées / {totalRoomsCount} au total</p>
+                    <p className="text-xs text-haven-stone">{occupiedRooms} chambre{occupiedRooms > 1 ? 's' : ''} occupée{occupiedRooms > 1 ? 's' : ''} ce soir / {totalRoomsCount} au total</p>
                   </div>
 
                   {/* Card 5: Finance Volume */}
