@@ -1,3 +1,5 @@
+import { parisDateKey } from './stay';
+import { canDeclareCollective } from './flatshare';
 import type { Firestore } from 'firebase-admin/firestore';
 import type Stripe from 'stripe';
 import type { Booking, BookingSeries, DamageClaim } from '../types';
@@ -67,6 +69,30 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
       transaction.create(claims.doc(bookingId), claim);
       // The tenant is told at once, with the date until which they can answer; the team is alerted.
       for (const event of ['CLAIM_OPENED', 'TEAM_NEW_CLAIM'] as const) transaction.create(outbox.doc(damageMailId(event, bookingId)), damageMailJob(event, bookingId, at));
+      return claim;
+    }).then(claim => { deps.notifyMail?.(); return claim; });
+  }
+
+  /**
+   * Lot 6: the share of a damage in the common areas for one tenant present on that date (rule decided by Paul on
+   * 5 December 2026). Declared by Haven, from the date of the damage to 7 days after the tenant's departure.
+   */
+  async function declareCollective(bookingId: string, body: Record<string, unknown>, declaredBy: { adminId: string; adminName: string }, collective: { groupId: string; date: string; totalCents: number; tenants: number }) {
+    const input = validateDamageClaimInput(body);
+    const at = new Date().toISOString();
+    return db.runTransaction(async transaction => {
+      const [bookingSnap, existing] = await Promise.all([transaction.get(bookings.doc(bookingId)), transaction.get(claims.doc(bookingId))]);
+      const booking = bookingSnap.exists ? { ...bookingSnap.data(), id: bookingSnap.id } as Booking : null;
+      if (!booking) throw new DamageClaimError('Réservation introuvable.', 404);
+      if (existing.exists) throw new DamageClaimError('Une autre déclaration est déjà ouverte sur ce séjour.', 409);
+      if (!booking.depositConsent) throw new DamageClaimError('Séjour réservé avant la mise en place de la caution.', 409);
+      if (!canDeclareCollective(booking, collective.date, parisDateKey())) throw new DamageClaimError('Ce séjour ne couvre pas la date de la dégradation, ou le délai de 7 jours après le départ est passé.', 409);
+      const claim: DamageClaim = {
+        id: bookingId, bookingId, listingId: booking.listingId, listingTitle: booking.listingTitle || 'Logement', ownerId: booking.ownerId, tenantId: booking.tenantId,
+        stayEndDate: booking.endDate, requestedCents: input.amountCents, description: input.description, photos: input.photos, createdAt: at, status: 'SUBMITTED', declaredBy, collective,
+      };
+      transaction.create(claims.doc(bookingId), claim);
+      transaction.create(outbox.doc(damageMailId('CLAIM_OPENED', bookingId)), damageMailJob('CLAIM_OPENED', bookingId, at));
       return claim;
     }).then(claim => { deps.notifyMail?.(); return claim; });
   }
@@ -202,5 +228,5 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
     }
   }
 
-  return { saveCard, declare, respond, listForMember, listAll, decide, retry, sweep };
+  return { saveCard, declare, declareCollective, respond, listForMember, listAll, decide, retry, sweep };
 }

@@ -25,7 +25,7 @@ import { publicTenantProfile, validateCommunityProfile } from './services/public
 import { nextAuthMailLimit, sendAuthActionMail, type AuthMailLimit } from './services/authMail';
 import { resendTemplatesEnabled, reservationResendTemplate, tenantResendTemplate, ownerResendTemplate, teamResendTemplate, selectMailContent, type ResendTemplate, type AuthMailKind } from './services/resendTemplates';
 import { accountDecisionMail, cancellationMail, reviewInvitationMail, isTenantMailKind, isSeriesMailKind, tenantMailDisposition, tenantNotificationEmail, type TenantMailJob, type SeriesMailContext } from './services/tenantMail';
-import { canSendReservationRecipient, initialReservationMailJobs, isOccupantMailKind, occupantStayEmail, reservationMailJob, reservationMailDisposition, reservationLifecycleEmail, reservationEmailConfiguration, type ReservationMailJob } from './services/reservationMail';
+import { canSendReservationRecipient, initialReservationMailJobs, isOccupantMailKind, occupantStayEmail, reservationMailJob, reservationMailDisposition, reservationLifecycleEmail, reservationEmailConfiguration, withLayout, type ReservationMailJob } from './services/reservationMail';
 import { createOccupantToken, hashOccupantToken, isWellFormedOccupantToken, occupantAccessProblem, occupantAccessRecord, OCCUPANT_LINK_RESEND_MINUTES, type OccupantAccess } from './services/occupantAccess';
 import { stayLocalDate } from './services/inventoryTiming';
 import { createReservationConfirmation, canReleaseArrivalInstructions, type ReservationConfirmation } from './services/reservationFulfillment';
@@ -80,6 +80,7 @@ import { BookingChangeError } from './services/bookingChanges';
 import { createFinanceControl } from './services/financeControlServer';
 import { InvoicingError } from './services/invoicing';
 import { createSupport, isSupportMailJob, SupportError } from './services/supportServer';
+import { createFlatshare, FlatshareError } from './services/flatshareServer';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -386,6 +387,17 @@ async function recordFraudSignal(event: Stripe.Event) {
   if (fingerprint) await support.recordCard(userId, fingerprint);
 }
 const support = createSupport({ db: adminDb, notifyMail: () => void deliverReservationMail(), teamRecipient: () => teamMailRecipient(process.env) });
+const flatshare = createFlatshare({
+  db: adminDb, notifyMail: () => void deliverReservationMail(),
+  revokeSessions: uid => adminAuth.revokeRefreshTokens(uid),
+  sendPasswordReset: async uid => {
+    const account = await adminAuth.getUser(uid);
+    if (!account.email) throw new FlatshareError('Ce compte n’a pas d’adresse e-mail.', 422);
+    await deliverAuthAction('PASSWORD_RESET', account.email, account.displayName?.split(' ')[0] || 'à vous');
+  },
+  openSupportMessage: (admin, input) => support.openWithMessage(admin, input),
+  declareShare: (bookingId, body, declaredBy, collective) => damageDeposit.declareCollective(bookingId, body, declaredBy, collective),
+});
 const bookingChanges = createBookingChanges({ db: adminDb, stripe: getStripe, notifyMail: () => void deliverReservationMail() });
 
 async function synchronizeCheckout(session: Stripe.Checkout.Session) {
@@ -683,6 +695,15 @@ async function deliverReservationMail() {
             await item.ref.update({ status: resolved.disposition === 'WAIT' ? 'PENDING' : resolved.disposition, nextAttemptAt: resolved.disposition === 'WAIT' ? new Date(Date.now() + 60_000).toISOString() : FieldValue.delete() }); continue;
           }
           mail = resolved.mail!; recipient = resolved.to!; selectedTemplate = resolved.selectedTemplate;
+        } else if (job.kind === 'LISTING_CORRECTIONS' || job.kind === 'MEMBER_NOTICE') {
+          // Plain Haven mails of lot 6: corrections asked on a listing, notice of an account closure.
+          const person = (await adminDb.collection('users').doc(String(job.kind === 'LISTING_CORRECTIONS' ? job.ownerId : job.userId)).get()).data();
+          if (!person?.email) { await item.ref.update({ status: 'CANCELLED', lastError: 'Adresse e-mail manquante.', nextAttemptAt: FieldValue.delete() }); continue; }
+          recipient = String(person.email);
+          const hello = `Bonjour${person.firstName ? ` ${person.firstName}` : ''},\n\n`;
+          mail = job.kind === 'LISTING_CORRECTIONS'
+            ? withLayout('Votre annonce : quelques corrections avant sa mise en ligne', `${hello}Haven a relu votre annonce et vous demande les corrections suivantes avant de la mettre en ligne :\n\n${String(job.text)}\n\nModifiez-la depuis votre espace propriétaire puis renvoyez-la : elle sera examinée de nouveau.\n\nL’équipe Haven`, { listingTitle: 'Haven' }, process.env.APP_ORIGIN, 'Mon espace propriétaire', '/owner/dashboard')
+            : withLayout(String(job.subject), `${hello}${String(job.text)}\n\nL’équipe Haven`, { listingTitle: 'Haven' }, process.env.APP_ORIGIN, 'Nous contacter', '/contact');
         } else if (job.kind === 'OWNER_TAX_REQUEST') {
           const [requestSnap, profileSnap, ownerSnap] = await Promise.all(['owner_tax_requests', 'owner_tax_profiles', 'users'].map(name => adminDb.collection(name).doc(String(job.ownerId)).get()));
           const request = requestSnap.data() as OwnerTaxRequest | undefined;
@@ -1001,6 +1022,7 @@ async function startServer() {
         const identityDocument = typeof user.documents?.idCard === 'string' && user.documents.idCard.length > 0;
         const exceptionRecord = hasVerificationException(user) ? await transaction.get(adminDb.collection('verification_exceptions').doc(`USER_${req.user!.uid}`)) : undefined;
         const testException = hasTrustedVerificationException(user, exceptionRecord?.data(), req.user!.uid);
+        if (user.status === 'SUSPENDED') throw new Error('COMPTE_SUSPENDU');
         if (!isAdminAccount && !testException && (user.status !== 'APPROVED' || user.emailVerified !== true || !hasRequiredPhoneNumber(user) || user.identityVerified !== true || !identityDocument)) {
           throw new Error('VERIFICATION_REQUISE');
         }
@@ -1046,6 +1068,7 @@ async function startServer() {
     } catch (error) {
       if (error instanceof OccupantError) return sendApiError(res, error.status, error.message);
       const reason = error instanceof Error ? error.message : '';
+      if (reason === 'COMPTE_SUSPENDU') return sendApiError(res, 403, 'Votre compte est suspendu : vous ne pouvez pas réserver pour le moment. Vos demandes à Haven restent accessibles.');
       if (reason === 'VERIFICATION_REQUISE') return sendApiError(res, 403, 'La validation manuelle de votre compte et de votre pièce d’identité est requise pour réserver');
       if (reason === 'LOGEMENT_INDISPONIBLE' || reason === 'CHAMBRE_INVALIDE') return sendApiError(res, 404, 'Ce logement ou cette chambre n’est plus disponible');
       if (reason === 'PROPRE_LOGEMENT') return sendApiError(res, 403, 'Vous ne pouvez pas réserver votre propre logement');
@@ -1669,7 +1692,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
     } catch (error) {
-      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError) return sendApiError(res, error.status, error.message);
+      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError || error instanceof FlatshareError) return sendApiError(res, error.status, error.message);
       console.error('Admin finance action failed', error);
       return sendApiError(res, 503, 'L’action n’a pas pu aboutir. Réessayez dans quelques instants.');
     }
@@ -1720,6 +1743,18 @@ async function startServer() {
     try { res.json(await adminInbox(adminDb, actor.role)); }
     catch (error) { console.error('Admin inbox failed', error); sendApiError(res, 500, 'Impossible de charger les tâches pour le moment.'); }
   });
+  // Lot 6: listing 360° file, corrections, archiving, occupants, common areas; member sanctions and account actions; collective damage.
+  app.get('/api/admin/listings/:id/file', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', (_admin, req) => flatshare.listingFile(String(req.params.id))));
+  app.get('/api/admin/listings/:id/common-areas', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', async (_admin, req) => ({ stays: await flatshare.commonAreaPhotos(String(req.params.id)) })));
+  app.get('/api/admin/listings/:id/occupants', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', async (_admin, req) => ({ occupants: await flatshare.occupantsOn(String(req.params.id), String(req.query.date || '')) })));
+  app.post('/api/admin/listings/:id/corrections', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', (admin, req) => flatshare.requestCorrections(admin, String(req.params.id), req.body?.message)));
+  app.post('/api/admin/listings/:id/archive', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', (admin, req) => flatshare.archive(admin, String(req.params.id), req.body?.archived, req.body?.reason)));
+  app.get('/api/admin/users/:id/sanctions', sensitiveApiLimiter, requireAuth, financeRoute('members.read', async (_admin, req) => ({ sanctions: await flatshare.sanctions(String(req.params.id)) })));
+  app.post('/api/admin/users/:id/sanctions', sensitiveApiLimiter, requireAuth, financeRoute('members.write', async (admin, req) => ({ sanctions: req.body?.lift === true ? await flatshare.lift(admin, String(req.params.id), req.body?.reason) : await flatshare.sanction(admin, String(req.params.id), req.body?.kind, req.body?.reason) })));
+  app.post('/api/admin/users/:id/account-action', sensitiveApiLimiter, requireAuth, financeRoute('members.write', (admin, req) => flatshare.accountAction(admin, String(req.params.id), req.body?.action)));
+  app.get('/api/admin/users/:id/preview', sensitiveApiLimiter, requireAuth, financeRoute('members.read', (_admin, req) => flatshare.memberPreview(String(req.params.id))));
+  app.post('/api/admin/collective-damage/simulate', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (_admin, req) => ({ lines: await flatshare.collectivePlan(String(req.body?.listingId || ''), req.body?.date, req.body?.amountCents) })));
+  app.post('/api/admin/collective-damage', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => flatshare.declareCollective(admin, req.body || {})));
   // Lot 5: support files over reports, incidents and contacts, fraud alerts, conversation with the member.
   app.get('/api/admin/support', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ cases: await support.list() })));
   app.get('/api/admin/support/templates', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ templates: await support.templates() })));
@@ -3171,7 +3206,7 @@ async function startServer() {
     void expireBookings();
     const bookingSweep = setInterval(() => void expireBookings(), 60_000);
     // Support (lot 5): files kept in step with their sources, missed targets sent up, fraud signals scanned.
-    const supportSweep = setInterval(() => void systemHealth.track('SUPPORT', () => support.sweep()), 5 * 60_000);
+    const supportSweep = setInterval(() => void systemHealth.track('SUPPORT', async () => { await support.sweep(); await flatshare.liftExpired(); }), 5 * 60_000);
     supportSweep.unref?.();
     bookingSweep.unref();
     void finalizeExpiredStayReviews().catch(() => undefined);

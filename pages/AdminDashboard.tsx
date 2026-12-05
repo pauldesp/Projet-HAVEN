@@ -3,6 +3,8 @@ import { ExportButton, Pager, ResultCount, useKeptState, usePages } from '../com
 import { useEnvironment } from '../services/useEnvironment';
 import { AdminNotificationsButton, AdminTaskList, useAdminInbox } from '../components/AdminInbox';
 import { AdminSupport, SupportTemplates } from '../components/AdminSupport';
+import { AdminListingFile } from '../components/AdminListingFile';
+import { AdminMemberActions } from '../components/AdminMemberActions';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -53,6 +55,7 @@ export const AdminDashboard: React.FC = () => {
   const [reports, setReports] = useState<Report[]>([]);
   const [caseReportId, setCaseReportId] = useState<string | null>(null);
   const [caseBookingId, setCaseBookingId] = useState<string | null>(null);
+  const [listingFileId, setListingFileId] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [, setIsUsersLoading] = useState(false);
@@ -870,7 +873,7 @@ export const AdminDashboard: React.FC = () => {
                               listing.status === 'APPROVED' ? 'bg-green-50 text-green-600 border-green-100' :
                               'bg-red-50 text-red-600 border-red-100'
                             }`}>
-                              {listing.status === 'DRAFT' ? 'À compléter' : listing.status === 'PENDING' && listing.awaitingPayouts ? 'Validée · attente Stripe' : listing.status === 'PENDING' ? 'À examiner' : listing.status === 'APPROVED' ? 'Validée' : 'Refusée'}
+                              {listing.status === 'ARCHIVED' ? 'Archivée' : listing.status === 'DRAFT' ? 'À compléter' : listing.status === 'PENDING' && listing.awaitingPayouts ? 'Validée · attente Stripe' : listing.status === 'PENDING' ? 'À examiner' : listing.status === 'APPROVED' ? 'Validée' : 'Refusée'}
                             </span>
                             {listing.suspendedByHaven && <span className="mt-1 block text-[11px] font-semibold text-haven-red">Suspendue par Haven</span>}
                           </td>
@@ -883,6 +886,7 @@ export const AdminDashboard: React.FC = () => {
                               >
                                 <Eye size={16} />
                               </button>
+                              <button type="button" onClick={() => setListingFileId(listing.id)} className="min-h-9 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche</button>
                               <ListingModerationActions listing={listing} />
                             </div>
                           </td>
@@ -1085,7 +1089,7 @@ export const AdminDashboard: React.FC = () => {
                               }`}>
                                 {(user.status || 'PENDING') === 'PENDING' && user.role !== UserRole.ADMIN
                                   ? user.verificationSubmittedAt ? 'À examiner' : 'À compléter'
-                                  : user.status === 'BANNED' ? 'Banni' : user.status === 'REJECTED' ? 'Refusé' : user.status === 'APPROVED' ? 'Validé' : 'En attente'}
+                                  : user.status === 'BANNED' ? 'Banni' : user.status === 'SUSPENDED' ? 'Suspendu' : user.status === 'REJECTED' ? 'Refusé' : user.status === 'APPROVED' ? 'Validé' : 'En attente'}
                               </span>
                             </td>
                             <td data-label="Actions" className="p-6">
@@ -1869,6 +1873,7 @@ export const AdminDashboard: React.FC = () => {
       {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onStatus={async (status, note) => { await apiService.reports.updateStatus(caseReportId, status, note || undefined); }}
         onOpenFinances={() => { setCaseReportId(null); setActiveTab('FINANCES'); }} />}
+      {listingFileId && <AdminListingFile listingId={listingFileId} users={users} canWrite={roleCan(myRole, 'listings.write')} onClose={() => setListingFileId(null)} onOpenBooking={id => { setListingFileId(null); setCaseBookingId(id); }} onOpenMember={userId => void openUserDetailModal(userId)} />}
       {caseBookingId && <AdminReportCase key={caseBookingId} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={setCaseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onOpenFinances={() => { setCaseBookingId(null); setActiveTab('FINANCES'); }} />}
       {userDetailModal.isOpen && (
@@ -1924,7 +1929,7 @@ export const AdminDashboard: React.FC = () => {
                         }`}>
                           {(userDetailModal.user.status || 'PENDING') === 'PENDING' && userDetailModal.user.role !== UserRole.ADMIN
                             ? userDetailModal.user.verificationSubmittedAt ? 'À examiner' : 'À compléter'
-                            : userDetailModal.user.status === 'BANNED' ? 'Banni' : userDetailModal.user.status === 'REJECTED' ? 'Refusé' : userDetailModal.user.status === 'APPROVED' ? 'Validé' : 'En attente'}
+                            : userDetailModal.user.status === 'BANNED' ? 'Banni' : userDetailModal.user.status === 'SUSPENDED' ? 'Suspendu' : userDetailModal.user.status === 'REJECTED' ? 'Refusé' : userDetailModal.user.status === 'APPROVED' ? 'Validé' : 'En attente'}
                         </span>
                       </div>
 
@@ -2160,6 +2165,7 @@ export const AdminDashboard: React.FC = () => {
                       )}
                     </div>
                   )}
+                  {userDetailModal.user.role !== UserRole.ADMIN && <AdminMemberActions userId={userDetailModal.user.id} status={userDetailModal.user.status} suspendedUntil={(userDetailModal.user as { suspendedUntil?: string }).suspendedUntil} canWrite={roleCan(myRole, 'members.write')} />}
                   <AdminMemberFile userId={userDetailModal.user.id} />
                 </div>
               ) : (

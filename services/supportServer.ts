@@ -129,7 +129,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     const at = new Date().toISOString();
     for (const doc of openCases.docs) {
       const file = doc.data() as SupportCase;
-      if (file.source === 'FRAUD') continue;
+      if (file.source === 'FRAUD' || file.source === 'SANCTION') continue;
       if (!stillOpen.has(file.id)) { await doc.ref.update({ status: 'CLOSED', closedAt: at, lastActivityAt: at }); continue; }
       if (!file.takenAt) {
         const source = file.source === 'REPORT' ? reports.docs.find(item => `REPORT_${item.id}` === file.id)?.data() : file.source === 'INCIDENT' ? incidents.docs.find(item => `INCIDENT_${item.id}` === file.id)?.data() : contacts.docs.find(item => `CONTACT_${item.id}` === file.id)?.data();
@@ -358,5 +358,20 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     return { to: String(member.email), mail: withLayout(`Votre demande ${file.number} : réponse de Haven`, `Bonjour${member.firstName ? ` ${member.firstName}` : ''},\n\n${message.text}\n\nRépondez directement depuis votre espace, pièces jointes comprises.`, { listingTitle: 'Haven' }, appOrigin, 'Voir et répondre', `/support?demande=${encodeURIComponent(file.id)}`) };
   }
 
-  return { sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
+  /**
+   * A file opened by Haven with a first message to the member (a sanction, whose appeal goes through this file).
+   * Taken in charge by its author; the member answers from their space.
+   */
+  async function openWithMessage(admin: AdminActorRef, input: { id: string; source: SupportSource; title: string; memberId: string; text: string }) {
+    const at = new Date().toISOString();
+    await open({ id: input.id, source: input.source, sourceId: input.id, title: input.title, level: 'STANDARD', openedAt: at, takenAt: at, assigneeId: admin.uid, assigneeName: admin.name, memberIds: [input.memberId], status: 'WAITING_MEMBER' }, []);
+    await db.runTransaction(async transaction => {
+      const eventId = event(transaction, { caseId: input.id, kind: 'MESSAGE_OUT', text: input.text, authorId: admin.uid, authorName: admin.name, at });
+      transaction.update(cases.doc(input.id), { lastActivityAt: at, status: 'WAITING_MEMBER' });
+      mailJob(transaction, { caseId: input.id, eventId, audience: 'MEMBER', userId: input.memberId }, at);
+    });
+    deps.notifyMail();
+  }
+
+  return { openWithMessage, sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
 }

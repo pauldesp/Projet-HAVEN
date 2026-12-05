@@ -32,6 +32,11 @@ export function damageMailContent(event: DamageMailEvent, claim: DamageClaim, re
   const hello = `Bonjour ${recipientFirstName || ''},`.replace(' ,', ',');
   const stay = `votre séjour à « ${claim.listingTitle} », terminé le ${day(claim.stayEndDate)}`;
   const data = { listingTitle: claim.listingTitle };
+  if (event === 'CLAIM_OPENED' && claim.collective) {
+    return withLayout(`Dégradation des parties communes — répondez avant le ${moment(damageResponseDeadline(claim))}`,
+      `${hello}\n\nUne dégradation a été constatée dans les parties communes du logement « ${claim.listingTitle} » le ${day(claim.collective.date)}, sans qu’un responsable ait pu être identifié.\n\nLe montant de ${euros(claim.collective.totalCents)} est réparti à parts égales entre les ${claim.collective.tenants} colocataires présents ce jour-là. Votre part : ${euros(claim.requestedCents)}.\n${claim.description}\n\nVous pouvez donner votre version, jusqu’au ${moment(damageResponseDeadline(claim))}, depuis votre espace. Haven décide ensuite ; rien n’est prélevé avant.`,
+      data, appOrigin, 'Répondre depuis mon espace', '/dashboard');
+  }
   if (event === 'CLAIM_OPENED') {
     return withLayout(`Dégradation déclarée après votre séjour — répondez avant le ${moment(damageResponseDeadline(claim))}`,
       `${hello}\n\nLe propriétaire a déclaré une dégradation après ${stay}.\n\nMontant demandé : ${euros(claim.requestedCents)}\n${claim.description}\n\nVous pouvez donner votre version, jusqu’au ${moment(damageResponseDeadline(claim))}, depuis votre espace Haven. Haven compare la déclaration avec les états des lieux d’entrée et de sortie et lit votre réponse avant toute décision.\n\nRien n’est prélevé sans décision de Haven, et jamais plus de ${euros(DAMAGE_DEPOSIT_POLICY.amountCents)}.`,

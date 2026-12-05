@@ -11,6 +11,7 @@ import { installmentDateLabel, installmentState } from '../services/recurringIns
 import { goodwillLimits, havenRefundedCents, paidAmount } from '../services/adminFinances';
 import { localDateKey } from '../services/stay';
 import { AdminDamageClaims } from './AdminDamageClaims';
+import { AdminCollectiveDamage } from './AdminCollectiveDamage';
 import { AdminInvoices, AdminLedger, AdminMargins, AdminReconciliation } from './AdminFinanceControl';
 import { recognisedRevenue, stayMoney, stripeUrl } from '../services/financeLedger';
 
@@ -38,6 +39,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
   const [refunding, setRefunding] = useState<Booking | null>(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [damageRefresh, setDamageRefresh] = useState(0);
   const [postponing, setPostponing] = useState<{ booking: Booking; date: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -191,7 +193,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
       {!installments.length && <li className="p-8 text-center text-sm text-gray-500">Aucune échéance en attente.</li>}
     </ul>}
 
-    {section === 'DAMAGES' && <AdminDamageClaims name={name} />}
+    {section === 'DAMAGES' && <div className="space-y-4"><AdminCollectiveDamage listings={listings} onDone={() => setDamageRefresh(value => value + 1)} /><AdminDamageClaims key={damageRefresh} name={name} /></div>}
     {['LEDGER', 'MARGINS', 'CONTROL', 'INVOICES'].includes(section) && (() => {
       const props = { bookings, payments: data.payments, settlements: data.settlements as never, payouts: data.payouts, includeTests, name, title };
       return section === 'LEDGER' ? <AdminLedger {...props} /> : section === 'MARGINS' ? <AdminMargins {...props} /> : section === 'CONTROL' ? <AdminReconciliation {...props} /> : <AdminInvoices {...props} canGovern={canGovern} />;

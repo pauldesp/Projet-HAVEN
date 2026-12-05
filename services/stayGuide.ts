@@ -27,7 +27,7 @@ export function formatStayGuide(access: { instructions?: unknown; practicalInfo?
   return [instructions, formatRoomGuide(roomGuide), ...PRACTICAL_INFO_FIELDS.filter(({ key }) => practical[key]).map(({ key, label }) => `${label}\n${practical[key]}`)].filter(Boolean).join('\n\n');
 }
 /** The same server-controlled release gate covers codes, Wi-Fi and all practical details. */
-export function releasedStayGuide(booking: Pick<Booking, 'status' | 'paymentStatus'>, dueAt: string, access?: { instructions?: unknown; practicalInfo?: unknown }, now = Date.now(), roomGuide?: RoomGuide): { arrivalInformationAvailable: boolean; instructions: string; practicalInfo?: StayPracticalInfo; roomGuide?: RoomGuide } {
+export function releasedStayGuide(booking: Pick<Booking, 'status' | 'paymentStatus'> & { endDate?: string }, dueAt: string, access?: { instructions?: unknown; practicalInfo?: unknown }, now = Date.now(), roomGuide?: RoomGuide): { arrivalInformationAvailable: boolean; instructions: string; practicalInfo?: StayPracticalInfo; roomGuide?: RoomGuide } {
   if (!canReleaseArrivalInstructions(booking, dueAt, now)) return { arrivalInformationAvailable: false, instructions: '' };
   return { arrivalInformationAvailable: true, instructions: typeof access?.instructions === 'string' ? access.instructions : '', practicalInfo: normalizePracticalInfo(access?.practicalInfo), ...(roomGuide ? { roomGuide } : {}) };
 }

@@ -8,8 +8,8 @@ export enum UserRole {
   ADMIN = 'ADMIN'
 }
 
-export type ListingStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
-export type UserStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'BANNED';
+export type ListingStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'ARCHIVED';
+export type UserStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'BANNED' | 'SUSPENDED';
 export type AdminLevel = 'PRIMARY' | 'STANDARD';
 
 /** Entrée immuable décrivant une opération effectuée dans le back-office. */
@@ -291,6 +291,8 @@ export interface DamageClaim {
   transfer?: { status: 'DONE' | 'WAITING_ACCOUNT' | 'FAILED' | 'SIMULATED'; transferId?: string; error?: string; at: string };
   /** Opened by Haven for the owner, for example after the next tenant's report. */
   declaredBy?: { adminId: string; adminName: string; reportId?: string };
+  /** Lot 6: share of a damage in the common areas, split among the tenants present on that date. */
+  collective?: { groupId: string; date: string; totalCents: number; tenants: number };
 }
 
 export interface HavenRefund { id: string; amountCents: number; reason: string; at: string; adminId: string; adminName: string; status: 'COMPLETED' | 'PENDING' | 'SIMULATED' }

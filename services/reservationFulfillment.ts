@@ -55,6 +55,8 @@ export function confirmationEmail(data: ReservationConfirmation, instructions?: 
   return { subject: `${data.isTest ? '[TEST] ' : ''}${instructions ? 'Vos informations d’entrée' : 'Réservation confirmée'} — ${data.listingTitle}`, text, html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#0B245B"><h1>HAVEN</h1><div style="white-space:pre-line;line-height:1.7">${escapeEmailHtml(text)}</div></div>` };
 }
 
-export function canReleaseArrivalInstructions(booking: Pick<Booking, 'status' | 'paymentStatus'>, dueAt: string, now = Date.now()) {
+export function canReleaseArrivalInstructions(booking: Pick<Booking, 'status' | 'paymentStatus'> & { endDate?: string }, dueAt: string, now = Date.now()) {
+  // Lot 6 (Paul, 5 December 2026): access details are shown during the stay only, until the end of the departure day.
+  if (booking.endDate && now >= Date.parse(`${booking.endDate}T23:59:59+01:00`)) return false;
   return booking.status === 'CONFIRMED' && booking.paymentStatus === 'PAID' && Number.isFinite(Date.parse(dueAt)) && now >= Date.parse(dueAt);
 }
