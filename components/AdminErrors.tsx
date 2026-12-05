@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 import type { ErrorGroup } from '../services/errorTracking';
+import { explainError, pageLabel } from '../services/errorExplain';
 
 const when = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -45,9 +46,14 @@ export function AdminErrors() {
       {visible.map(item => <li key={item.id} className="p-4 text-sm">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <button type="button" aria-expanded={open === item.id} onClick={() => setOpen(open === item.id ? '' : item.id)} className="min-w-0 text-left">
-            <p className="font-semibold text-haven-ink"><span className={item.status === 'OPEN' ? 'text-haven-red' : 'text-green-700'}>{item.status === 'OPEN' ? 'À traiter' : 'Résolue'}</span> · {item.source === 'CLIENT' ? 'Site' : 'Serveur'} · {item.count} fois</p>
-            <p className="break-words text-gray-700">{item.message}</p>
-            <p className="text-xs text-gray-400">Dernière : {when(item.lastAt)} · première : {when(item.firstAt)}{item.path ? ` · ${item.path}` : ''}{item.browser ? ` · ${item.browser}` : ''}{item.context ? ` · ${item.context}` : ''}</p>
+            {(() => { const advice = explainError(item.message, item.source); const page = pageLabel(item.path); return <>
+              <p className="font-semibold text-haven-ink"><span className={item.status === 'OPEN' ? 'text-haven-red' : 'text-green-700'}>{item.status === 'OPEN' ? 'À traiter' : 'Résolue'}</span> · {advice.title}</p>
+              <p className="text-xs text-gray-500">{item.source === 'CLIENT' ? 'Sur le site' : 'Sur le serveur'}{page ? `, ${page}` : ''} · {item.count} fois · dernière le {when(item.lastAt)}{item.count > 1 ? ` (première le ${when(item.firstAt)})` : ''}{item.browser ? ` · ${item.browser}` : ''}</p>
+              <p className="mt-2 text-gray-700">{advice.what}</p>
+              <p className="mt-1 text-gray-600"><span className="font-semibold text-haven-ink">Pour le visiteur : </span>{advice.impact}</p>
+              <p className="mt-1 text-gray-600"><span className="font-semibold text-haven-ink">À faire : </span>{advice.todo}</p>
+              <p className="mt-2 break-words font-mono text-[11px] text-gray-400">{item.message}{item.context ? ` · ${item.context}` : ''}{open !== item.id && item.stack ? ' · détails techniques en cliquant' : ''}</p>
+            </>; })()}
           </button>
           <button type="button" onClick={() => void resolve(item.id, item.status === 'OPEN')} className="min-h-11 shrink-0 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">{item.status === 'OPEN' ? 'Marquer résolue' : 'Rouvrir'}</button>
         </div>
