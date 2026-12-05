@@ -79,6 +79,13 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
     return { label: 'Confirmé', tone: 'bg-green-50 text-green-700' };
   };
   const ownedListings = useMemo(() => [...listings].sort((a, b) => a.title.localeCompare(b.title, 'fr')), [listings]);
+  // Calendar: a few letters of the home, its city or its owner are enough (simpler than a list of every home).
+  const [calendarSearch, setCalendarSearch] = useKeptState('bookings-calendar-search', '');
+  const calendarListings = useMemo(() => {
+    const words = calendarSearch.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
+    if (!words.length) return listings;
+    return listings.filter(listing => { const text = `${listing.title} ${listing.city} ${name(listing.ownerId)}`.toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return words.every(word => text.includes(word)); });
+  }, [listings, calendarSearch, users]);
 
   const terms = cancelling ? getCancellationTerms(cancelling, 'HAVEN') : null;
   const confirm = async () => {
@@ -108,13 +115,12 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
         className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${display === id ? 'bg-haven-navy text-white' : 'text-haven-ink'}`}><Icon size={14} aria-hidden="true" />{label}</button>)}
     </div>
     {display === 'CALENDAR' && <>
-      <label className="block text-sm"><span className="sr-only">Logement</span>
-        <select value={listingFilter} onChange={event => setListingFilter(event.target.value)} className="h-11 w-full rounded-xl border border-gray-200 px-3 lg:w-64">
-          <option value="">Tous les logements</option>
-          {ownedListings.map(listing => <option key={listing.id} value={listing.id}>{listing.title}</option>)}
-        </select>
+      <label className="relative block lg:w-96">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+        <span className="sr-only">Filtrer les logements du calendrier</span>
+        <input value={calendarSearch} onChange={event => setCalendarSearch(event.target.value)} placeholder="Logement, ville ou propriétaire…" className="h-11 w-full rounded-xl border border-gray-200 pl-9 pr-3 text-sm" />
       </label>
-      <AdminBookingsCalendar bookings={bookings} listings={listings} users={users} listingFilter={listingFilter} onOpen={onOpenCase} />
+      <AdminBookingsCalendar bookings={bookings} listings={calendarListings} users={users} listingFilter="" onOpen={onOpenCase} />
     </>}
     {display === 'LIST' && <>
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
