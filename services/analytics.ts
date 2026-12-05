@@ -16,7 +16,7 @@ export type AnalyticsEvent =
   | { type: 'page'; page: string }
   | { type: 'search'; city: string; recurring: boolean }
   | { type: 'listing_view'; listingId: string }
-  | { type: 'step'; step: FunnelStep }
+  | { type: 'step'; step: FunnelStep; source?: string }
   | { type: 'signup' };
 
 /** Pages are grouped by kind: a listing's address or a booking reference never leaves the browser. */
@@ -82,7 +82,12 @@ export function validEvent(input: unknown): AnalyticsEvent | null {
       return CITY.test(city) ? { type: 'search', city: city.charAt(0).toLocaleUpperCase('fr') + city.slice(1), recurring: event.recurring === true } : null;
     }
     case 'listing_view': return typeof event.listingId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(event.listingId) ? { type: 'listing_view', listingId: event.listingId } : null;
-    case 'step': return FUNNEL_STEPS.includes(event.step as FunnelStep) ? { type: 'step', step: event.step as FunnelStep } : null;
+    case 'step': {
+      if (!FUNNEL_STEPS.includes(event.step as FunnelStep)) return null;
+      // Lot 8: a payment is credited to the last source of the visitor within 30 days (attribution).
+      const source = typeof event.source === 'string' ? cleanKey(event.source.toLowerCase(), 40) : '';
+      return { type: 'step', step: event.step as FunnelStep, ...(/^[a-z0-9._-]{1,40}$/.test(source) ? { source } : {}) };
+    }
     case 'signup': return { type: 'signup' };
     default: return null;
   }
@@ -103,6 +108,8 @@ export interface AnalyticsDay {
   listings: Record<string, number>;
   funnel: Record<string, number>;
   hours: Record<string, number>;
+  /** Lot 8: paid bookings by source (last source within 30 days). */
+  conversions?: Record<string, number>;
 }
 export type AnalyticsDelta = { [K in keyof Omit<AnalyticsDay, 'date'>]?: AnalyticsDay[K] };
 
@@ -129,6 +136,7 @@ export function addToDelta(delta: AnalyticsDelta, events: AnalyticsEvent[], hour
       next.listings = bump(next.listings, event.listingId);
     } else if (event.type === 'step') {
       if (event.step !== 'visit') next.funnel = bump(next.funnel, event.step);
+      if (event.step === 'payment_return' && event.source) next.conversions = bump(next.conversions, event.source);
     } else if (event.type === 'signup') {
       next.signups = (next.signups || 0) + 1;
     }
@@ -145,11 +153,12 @@ export function parisDayAndHour(at = new Date()) {
 
 /** Sums daily totals over a period. */
 export function sumDays(days: Partial<AnalyticsDay>[]): Omit<AnalyticsDay, 'date'> {
-  const total: Omit<AnalyticsDay, 'date'> = { sessions: 0, pageviews: 0, signups: 0, recurringSearches: 0, pages: {}, sources: {}, devices: {}, landings: {}, cities: {}, listings: {}, funnel: {}, hours: {} };
+  const total: Omit<AnalyticsDay, 'date'> = { sessions: 0, pageviews: 0, signups: 0, recurringSearches: 0, pages: {}, sources: {}, devices: {}, landings: {}, cities: {}, listings: {}, funnel: {}, conversions: {}, hours: {} };
   for (const day of days) {
     for (const key of ['sessions', 'pageviews', 'signups', 'recurringSearches'] as const) total[key] += Number(day[key]) || 0;
-    for (const key of ['pages', 'sources', 'devices', 'landings', 'cities', 'listings', 'funnel', 'hours'] as const) {
-      for (const [name, count] of Object.entries(day[key] || {})) total[key][name] = (total[key][name] || 0) + (Number(count) || 0);
+    for (const key of ['pages', 'sources', 'devices', 'landings', 'cities', 'listings', 'funnel', 'hours', 'conversions'] as const) {
+      const target = (total[key] ||= {});
+      for (const [name, count] of Object.entries(day[key] || {})) target[name] = (target[name] || 0) + (Number(count) || 0);
     }
   }
   return total;

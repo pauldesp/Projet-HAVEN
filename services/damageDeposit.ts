@@ -7,7 +7,8 @@ import { parisDateKey } from './stay';
  * après le départ, le propriétaire a 7 jours pour déclarer une dégradation. Haven examine le dossier (avec la réponse
  * du locataire) et peut alors prélever au plus le plafond, reversé au propriétaire.
  */
-export const DAMAGE_DEPOSIT_POLICY = { amountCents: 30_000, claimWindowDays: 7, version: 'haven-deposit-v1' } as const;
+// amountCents follows the business settings (lot 8); each booking keeps the amount the tenant agreed to.
+export const DAMAGE_DEPOSIT_POLICY: { amountCents: number; readonly claimWindowDays: 7; readonly version: 'haven-deposit-v1' } = { amountCents: 30_000, claimWindowDays: 7, version: 'haven-deposit-v1' };
 /** The tenant is told by e-mail and has this long to answer before Haven may charge. */
 export const DAMAGE_RESPONSE_DAYS = 3;
 export const damageResponseDeadline = (claim: Pick<DamageClaim, 'createdAt'>) => new Date(Date.parse(claim.createdAt) + DAMAGE_RESPONSE_DAYS * 86400_000).toISOString();
@@ -15,8 +16,10 @@ export const damageResponseDeadline = (claim: Pick<DamageClaim, 'createdAt'>) =>
 export const canChargeDamageClaim = (claim: Pick<DamageClaim, 'createdAt' | 'tenantResponse'>, now = Date.now()) =>
   Boolean(claim.tenantResponse) || now >= Date.parse(damageResponseDeadline(claim));
 
-export const DAMAGE_DEPOSIT_CONSENT_TEXT =
-  `J’autorise Haven à conserver ma carte via Stripe et à la prélever de ${formatEuros(DAMAGE_DEPOSIT_POLICY.amountCents / 100)} au plus si le propriétaire déclare une dégradation dans les ${DAMAGE_DEPOSIT_POLICY.claimWindowDays} jours suivant mon départ et que Haven la valide après examen des états des lieux et de ma réponse. Rien n’est bloqué ni débité à la réservation.`;
+export const depositConsentText = (amountCents: number) =>
+  `J’autorise Haven à conserver ma carte via Stripe et à la prélever de ${formatEuros(amountCents / 100)} au plus si le propriétaire déclare une dégradation dans les ${DAMAGE_DEPOSIT_POLICY.claimWindowDays} jours suivant mon départ et que Haven la valide après examen des états des lieux et de ma réponse. Rien n’est bloqué ni débité à la réservation.`;
+export let DAMAGE_DEPOSIT_CONSENT_TEXT = depositConsentText(DAMAGE_DEPOSIT_POLICY.amountCents);
+export function setDepositAmount(amountCents: number) { DAMAGE_DEPOSIT_POLICY.amountCents = amountCents; DAMAGE_DEPOSIT_CONSENT_TEXT = depositConsentText(amountCents); }
 
 export const DAMAGE_DESCRIPTION_MIN = 20;
 export const DAMAGE_DESCRIPTION_MAX = 2000;
@@ -50,10 +53,10 @@ export function parseEuroCents(value: unknown) {
 }
 
 /** Validates what the owner sends; returns the clean fields to store. */
-export function validateDamageClaimInput(body: { amountCents?: unknown; description?: unknown; photos?: unknown }) {
+export function validateDamageClaimInput(body: { amountCents?: unknown; description?: unknown; photos?: unknown }, capCents = DAMAGE_DEPOSIT_POLICY.amountCents) {
   const amountCents = parseEuroCents(body.amountCents);
-  if (!(amountCents >= 100 && amountCents <= DAMAGE_DEPOSIT_POLICY.amountCents)) {
-    throw new DamageClaimError(`Indiquez un montant entre 1 € et ${formatEuros(DAMAGE_DEPOSIT_POLICY.amountCents / 100)}.`);
+  if (!(amountCents >= 100 && amountCents <= capCents)) {
+    throw new DamageClaimError(`Indiquez un montant entre 1 € et ${formatEuros(capCents / 100)}.`);
   }
   const description = typeof body.description === 'string' ? body.description.trim() : '';
   if (description.length < DAMAGE_DESCRIPTION_MIN || description.length > DAMAGE_DESCRIPTION_MAX) {
@@ -85,8 +88,9 @@ export function validateDamageDecision(claim: Pick<DamageClaim, 'status' | 'requ
     throw new DamageClaimError(`Le locataire peut répondre jusqu’au ${until}. Attendez sa réponse ou la fin de ce délai avant de prélever (un refus reste possible à tout moment).`, 409);
   }
   const amountCents = parseEuroCents(body.amountCents);
-  if (!(amountCents >= 100 && amountCents <= Math.min(claim.requestedCents, DAMAGE_DEPOSIT_POLICY.amountCents))) {
-    throw new DamageClaimError(`Le montant retenu doit être compris entre 1 € et ${formatEuros(Math.min(claim.requestedCents, DAMAGE_DEPOSIT_POLICY.amountCents) / 100)}.`);
+  // The amount asked was already capped by the deposit the tenant agreed to for this stay.
+  if (!(amountCents >= 100 && amountCents <= claim.requestedCents)) {
+    throw new DamageClaimError(`Le montant retenu doit être compris entre 1 € et ${formatEuros(claim.requestedCents / 100)}.`);
   }
   return { decision: 'APPROVE' as const, amountCents, note };
 }

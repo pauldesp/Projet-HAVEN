@@ -1,3 +1,4 @@
+import { currentRules, serviceFee } from './businessRules';
 import type Stripe from 'stripe';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import type { Booking, BookingAvailability, BookingSeries, Listing, Room } from '../types';
@@ -101,10 +102,10 @@ export function createRecurringSeries(deps: RecurringSeriesDependencies) {
         // Later stays of the same series block their own dates for the next checks.
         availability.push({ id: stay.id, bookingId: stay.id, listingId, roomId: room.id, startDate: stay.startDate, endDate: stay.endDate, status: 'PENDING', updatedAt: createdAt });
         const basePrice = room.pricePerDay * nights;
-        const platformFee = Math.round(basePrice * 0.15);
+        const platformFee = serviceFee(basePrice);
         return {
           timeZone, id: stay.id, listingId, listingTitle: listing.title, roomId: room.id, roomName: room.name || 'Chambre', tenantId, ownerId: listing.ownerId,
-          startDate: stay.startDate, endDate: stay.endDate, status: 'PENDING', basePrice, cleaningFee, platformFee, totalPrice: basePrice + cleaningFee + platformFee,
+          startDate: stay.startDate, endDate: stay.endDate, status: 'PENDING', basePrice, cleaningFee, platformFee, totalPrice: basePrice + cleaningFee + platformFee, rules: currentRules(),
           createdAt, paymentStatus: 'PENDING', bookingMode: 'INSTANT', cleaningPolicyVersion: CLEANING_POLICY_VERSION, cleaningPolicyAcceptedAt: createdAt,
           depositConsent: { version: DAMAGE_DEPOSIT_POLICY.version, text: DAMAGE_DEPOSIT_CONSENT_TEXT, amountCents: DAMAGE_DEPOSIT_POLICY.amountCents, acceptedAt: createdAt },
           residenceDeclaration: residenceDeclarationRecord(createdAt, forSomeoneElse),

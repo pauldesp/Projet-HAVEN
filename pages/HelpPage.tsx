@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ClipboardList, Mail, Search } from 'lucide-react';
 
 type Theme = 'BOOK' | 'PAY' | 'STAY' | 'OWNER';
 interface Question { theme: Theme; q: string; a: string }
 
-const THEMES: { id: Theme; label: string }[] = [
+export const HELP_THEMES: { id: Theme; label: string }[] = [
   { id: 'BOOK', label: 'Réserver' },
   { id: 'PAY', label: 'Payer' },
   { id: 'STAY', label: 'Pendant le séjour' },
@@ -13,7 +13,7 @@ const THEMES: { id: Theme; label: string }[] = [
 ];
 
 /** Single source for help: former FAQ and help centre merged, every answer matching how the site works. */
-const QUESTIONS: Question[] = [
+export const HELP_QUESTIONS: Question[] = [
   { theme: 'BOOK', q: 'Comment fonctionne Haven ?', a: 'Haven met en relation des propriétaires de chambres meublées en colocation et des locataires vérifiés : étudiants, stagiaires, alternants, jeunes actifs. Vous cherchez par ville et par dates, réservez et payez en ligne, recevez vos consignes d’accès 72 heures avant l’arrivée, puis faites l’état des lieux d’entrée depuis votre téléphone.' },
   { theme: 'BOOK', q: 'Qui peut réserver ?', a: 'Toute personne majeure dont le compte a été vérifié. Dans « Mon compte », ajoutez une pièce d’identité et un justificatif de domicile, acceptez les conditions générales et envoyez votre dossier. L’équipe Haven le vérifie et vous prévient par e-mail. Vos justificatifs ne figurent jamais sur votre profil public.' },
   { theme: 'BOOK', q: 'Combien de temps puis-je rester ?', a: 'Chaque logement fixe un nombre minimum de nuits, indiqué sur son annonce. Il n’y a pas de durée maximale. Un séjour plus court que le minimum peut être accepté s’il occupe exactement l’intervalle libre entre deux réservations de la même chambre (2 nuits au moins).' },
@@ -53,12 +53,15 @@ export const HelpPage: React.FC = () => {
   const [theme, setTheme] = useState<Theme | 'ALL'>('ALL');
   const [open, setOpen] = useState<string | null>(null);
 
+  // Lot 8: the questions edited in the back office replace these ones once published (same texts to begin with).
+  const [questions, setQuestions] = useState<Question[]>(HELP_QUESTIONS);
+  useEffect(() => { void fetch('/api/help-content').then(response => response.ok ? response.json() : null).then(data => { if (Array.isArray(data?.questions) && data.questions.length) setQuestions(data.questions); }).catch(() => undefined); }, []);
   const groups = useMemo(() => {
     const words = normalize(query).split(/\s+/).filter(Boolean);
-    const matches = QUESTIONS.filter(item => (theme === 'ALL' || item.theme === theme)
+    const matches = questions.filter(item => (theme === 'ALL' || item.theme === theme)
       && words.every(word => normalize(`${item.q} ${item.a}`).includes(word)));
-    return THEMES.map(t => ({ ...t, items: matches.filter(item => item.theme === t.id) })).filter(group => group.items.length);
-  }, [query, theme]);
+    return HELP_THEMES.map(t => ({ ...t, items: matches.filter(item => item.theme === t.id) })).filter(group => group.items.length);
+  }, [query, theme, questions]);
 
   return (
     <div className="bg-haven-cream min-h-screen py-8 sm:py-16 px-4 sm:px-6 lg:px-8 mt-4 sm:mt-12 animate-fade-in">
@@ -77,7 +80,7 @@ export const HelpPage: React.FC = () => {
         </label>
 
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrer par thème">
-          {[{ id: 'ALL' as const, label: 'Tout' }, ...THEMES].map(item => (
+          {[{ id: 'ALL' as const, label: 'Tout' }, ...HELP_THEMES].map(item => (
             <button key={item.id} type="button" aria-pressed={theme === item.id} onClick={() => setTheme(item.id)}
               className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors ${theme === item.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:border-haven-navy/40'}`}>
               {item.label}

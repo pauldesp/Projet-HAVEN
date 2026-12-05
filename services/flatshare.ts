@@ -33,7 +33,7 @@ export function splitCollectiveDamage(totalCents: number, present: (Booking & { 
   const base = Math.floor(totalCents / present.length);
   let rest = totalCents - base * present.length;
   return present.map(booking => {
-    const share = Math.min(DEPOSIT_CAP_CENTS, base + (rest-- > 0 ? 1 : 0));
+    const share = Math.min(booking.depositConsent?.amountCents ?? DEPOSIT_CAP_CENTS, base + (rest-- > 0 ? 1 : 0));
     const why = !booking.depositConsent ? 'Réservé avant la caution : rien ne peut être prélevé.' : booking.hasClaim ? 'Une autre déclaration est déjà ouverte sur ce séjour.' : undefined;
     return { bookingId: booking.id, tenantId: booking.tenantId, roomName: booking.roomName || 'Chambre', shareCents: share, chargeable: !why, ...(why ? { why } : {}) };
   });

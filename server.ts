@@ -1,3 +1,4 @@
+import { currentRules, rulesAt, serviceFee, setCurrentRules, validateRules, RulesError, type RulesVersion } from './services/businessRules';
 import { createStripeConnect, ConnectError } from './services/stripeConnectServer';
 import { createRecurringSeries, SeriesError } from './services/recurringSeriesServer';
 import { isLaterSeriesStay } from './services/recurringInstallments';
@@ -82,6 +83,8 @@ import { InvoicingError } from './services/invoicing';
 import { createSupport, isSupportMailJob, SupportError } from './services/supportServer';
 import { createFlatshare, FlatshareError } from './services/flatshareServer';
 import { ComplianceError, createCompliance } from './services/complianceServer';
+import { createGrowth, GrowthError } from './services/growthServer';
+import { createOperations, OperationsError } from './services/operationsServer';
 import { bookingContractPdf } from './services/bookingContractPdf';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
@@ -389,6 +392,14 @@ async function recordFraudSignal(event: Stripe.Event) {
   if (fingerprint) await support.recordCard(userId, fingerprint);
 }
 const support = createSupport({ db: adminDb, notifyMail: () => void deliverReservationMail(), teamRecipient: () => teamMailRecipient(process.env) });
+// Lot 8: business rules with a date of effect, read at start and every 5 minutes; new bookings keep a copy.
+async function refreshBusinessRules() {
+  const versions = (await adminDb.collection('business_rules').get()).docs.map(doc => doc.data() as RulesVersion);
+  setCurrentRules(rulesAt(versions, parisDateKey()));
+  return versions;
+}
+void refreshBusinessRules().catch(error => console.error('Business rules not loaded; original rules apply.', error));
+setInterval(() => void refreshBusinessRules().catch(() => undefined), 5 * 60_000).unref?.();
 // Set when the routes are registered: member erasure is shared by the RGPD routes and the retention sweep.
 let eraseMemberHook: ((uid: string) => Promise<void>) | null = null;
 const compliance = createCompliance({
@@ -401,6 +412,8 @@ const compliance = createCompliance({
   },
   eraseMember: uid => { if (!eraseMemberHook) throw new Error('Effacement indisponible.'); return eraseMemberHook(uid); },
 });
+const growth = createGrowth({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN });
+const operations = createOperations({ db: adminDb, raiseAlert: input => support.openAlert(input) });
 const flatshare = createFlatshare({
   db: adminDb, notifyMail: () => void deliverReservationMail(),
   revokeSessions: uid => adminAuth.revokeRefreshTokens(uid),
@@ -521,6 +534,8 @@ async function settleBookingPayment(receipt: PaymentReceipt, actorId?: string) {
   if (result.disposition === 'CONFIRM') {
     // Lot 7: the contract of the stay is frozen as soon as it is paid.
     void compliance.freezeContract(receipt.bookingId).catch(error => console.error('Contract not frozen yet', error));
+    // Lot 8: the promo code is counted, the credit used, and a referred first stay rewards both members.
+    void growth.onPaid(receipt.bookingId).catch(error => console.error('Discount settlement will be retried', error));
     // Money collected for this owner: the right moment to ask for their status and tax details, never earlier.
     void startOwnerTaxRequest(result.booking.ownerId).catch(() => console.error('Owner tax request will be retried.'));
     void deliverReservationMail();
@@ -711,6 +726,11 @@ async function deliverReservationMail() {
             await item.ref.update({ status: resolved.disposition === 'WAIT' ? 'PENDING' : resolved.disposition, nextAttemptAt: resolved.disposition === 'WAIT' ? new Date(Date.now() + 60_000).toISOString() : FieldValue.delete() }); continue;
           }
           mail = resolved.mail!; recipient = resolved.to!; selectedTemplate = resolved.selectedTemplate;
+        } else if (job.kind === 'DIRECT_MAIL') {
+          // Lot 8: to an address without an account (waiting list).
+          if (typeof job.to !== 'string' || !job.to.includes('@')) { await item.ref.update({ status: 'CANCELLED', nextAttemptAt: FieldValue.delete() }); continue; }
+          recipient = job.to;
+          mail = withLayout(String(job.subject), String(job.text), { listingTitle: 'Haven' }, process.env.APP_ORIGIN, 'Voir Haven', '/');
         } else if (job.kind === 'LISTING_CORRECTIONS' || job.kind === 'MEMBER_NOTICE') {
           // Plain Haven mails of lot 6: corrections asked on a listing, notice of an account closure.
           const person = (await adminDb.collection('users').doc(String(job.kind === 'LISTING_CORRECTIONS' ? job.ownerId : job.userId)).get()).data();
@@ -1005,7 +1025,7 @@ async function startServer() {
 
   app.post('/api/bookings', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      try { await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); throw error; }
+      try { await operations.assertOpen('bookingsOpen'); await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError || error instanceof OperationsError) return sendApiError(res, error.status, error.message); throw error; }
       const { id, listingId, roomId, startDate, endDate } = req.body || {};
       if (![id, listingId, roomId].every(value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)) ||
           typeof startDate !== 'string' || typeof endDate !== 'string' || !isBookableStay(startDate, endDate)) {
@@ -1061,13 +1081,16 @@ async function startServer() {
 
         const basePrice = room.pricePerDay * nights;
         const cleaningFee = Number.isFinite(Number(listing.cleaningFee)) ? Math.max(0, Number(listing.cleaningFee)) : 0;
-        const platformFee = Math.round(basePrice * 0.15);
+        const fullFee = serviceFee(basePrice);
+        // Lot 8: a promo code or the member's credit lowers Haven's fee only; the owner's share never changes.
+        const discount = await growth.quote(transaction, req.user!.uid, req.body?.promoCode, Math.round(fullFee * 100));
+        const platformFee = Math.round(fullFee * 100 - discount.totalCents) / 100;
         const access = await transaction.get(adminDb.collection('listing_access').doc(listingId));
         const booking: Booking = {
           timeZone: access.data()?.timeZone || 'Europe/Paris',
           id, listingId, listingTitle: listing.title, roomId, roomName: room.name || 'Chambre', tenantId: req.user!.uid,
           ownerId: listing.ownerId, startDate, endDate, status: 'PENDING', basePrice, cleaningFee,
-          platformFee, totalPrice: basePrice + cleaningFee + platformFee, createdAt,
+          platformFee, totalPrice: basePrice + cleaningFee + platformFee, createdAt, rules: currentRules(), ...(discount.totalCents || discount.referralSponsorId ? { discount } : {}),
           paymentStatus: 'PENDING', bookingMode: 'INSTANT', cleaningPolicyVersion: CLEANING_POLICY_VERSION, cleaningPolicyAcceptedAt: createdAt,
           depositConsent: { version: DAMAGE_DEPOSIT_POLICY.version, text: DAMAGE_DEPOSIT_CONSENT_TEXT, amountCents: DAMAGE_DEPOSIT_POLICY.amountCents, acceptedAt: createdAt },
           residenceDeclaration: residenceDeclarationRecord(createdAt, forSomeoneElse),
@@ -1101,7 +1124,7 @@ async function startServer() {
 
   app.post('/api/booking-series', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      try { await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); throw error; }
+      try { await operations.assertOpen('bookingsOpen'); await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError || error instanceof OperationsError) return sendApiError(res, error.status, error.message); throw error; }
       try { assertCleaningPolicyAccepted(req.body?.cleaningPolicyVersion); assertDamageDepositAccepted(req.body?.depositPolicyVersion); } catch (error) { return sendApiError(res, 422, (error as Error).message); }
       const created = await recurringSeries.create(req.user!.uid, req.body || {});
       return res.status(201).json(created);
@@ -1712,7 +1735,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
     } catch (error) {
-      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError || error instanceof FlatshareError || error instanceof ComplianceError) return sendApiError(res, error.status, error.message);
+      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError || error instanceof FlatshareError || error instanceof ComplianceError || error instanceof RulesError || error instanceof GrowthError || error instanceof OperationsError) return sendApiError(res, error.status, error.message);
       console.error('Admin finance action failed', error);
       return sendApiError(res, 503, 'L’action n’a pas pu aboutir. Réessayez dans quelques instants.');
     }
@@ -1763,6 +1786,71 @@ async function startServer() {
     try { res.json(await adminInbox(adminDb, actor.role)); }
     catch (error) { console.error('Admin inbox failed', error); sendApiError(res, 500, 'Impossible de charger les tâches pour le moment.'); }
   });
+  // Lot 8: business rules. Public (prices shown on the site), and changed by a Principal with a date of effect.
+  app.get('/api/business-rules', (_req, res) => { res.setHeader('Cache-Control', 'public, max-age=60'); return res.json(currentRules()); });
+  app.get('/api/admin/business-rules', sensitiveApiLimiter, requireAuth, financeRoute('admin.read', async () => ({ current: currentRules(), versions: (await refreshBusinessRules()).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)) })));
+  app.post('/api/admin/business-rules', sensitiveApiLimiter, requireAuth, financeRoute('governance', async (admin, req) => {
+    const rules = validateRules(req.body?.rules || {});
+    const effectiveFrom = String(req.body?.effectiveFrom || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom) || effectiveFrom < parisDateKey()) throw new RulesError('La date d’effet doit être aujourd’hui ou plus tard.');
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    if (note.length < 3) throw new RulesError('Indiquez le motif du changement.');
+    const ref = adminDb.collection('business_rules').doc();
+    const version: RulesVersion = { id: ref.id, rules, effectiveFrom, createdAt: new Date().toISOString(), createdBy: admin.name, note };
+    await ref.set(version);
+    const audit = adminDb.collection('admin_audit').doc();
+    await audit.set({ id: audit.id, actorId: admin.uid, actorName: admin.name, action: 'BUSINESS_RULES_CHANGED', category: 'SETTINGS', targetType: 'SETTINGS', targetId: ref.id, summary: `Paramètres métier au ${effectiveFrom} : commission ${Math.round(rules.commissionRate * 1000) / 10} %, annulation ${rules.tenantFullRefundAfterDays}/${rules.tenantHalfRefundFromDays}/${rules.ownerCancellationDays} j, caution ${rules.depositCents / 100} €, ${rules.maxNights} nuits. ${note}`, createdAt: version.createdAt });
+    const versions = await refreshBusinessRules();
+    return { current: currentRules(), versions: versions.sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)) };
+  }));
+  // Lot 8: growth (promo codes, referral, cities, waiting list, prospects, campaigns) and operations (switches, banner, help, alerts, statistics).
+  app.get('/api/site-status', async (_req, res) => { try { const status = await operations.siteStatus(); res.setHeader('Cache-Control', 'public, max-age=30'); return res.json({ switches: status.switches, banner: status.banner }); } catch { return res.json({ switches: null, banner: null }); } });
+  app.get('/api/help-content', async (_req, res) => { try { res.setHeader('Cache-Control', 'public, max-age=60'); return res.json(await operations.help() || { questions: null }); } catch { return res.json({ questions: null }); } });
+  app.get('/api/cities/status', async (req, res) => { try { return res.json(await growth.cityStatus(req.query.city)); } catch { return res.json({ open: true }); } });
+  app.post('/api/search-demand', sensitiveApiLimiter, async (req, res) => { await growth.recordEmptySearch(req.body?.city).catch(() => undefined); return res.status(204).end(); });
+  app.post('/api/waitlist', sensitiveApiLimiter, async (req, res) => { try { return res.json(await growth.joinWaitlist(req.body || {})); } catch (error) { if (error instanceof GrowthError) return sendApiError(res, error.status, error.message); return sendApiError(res, 503, 'Inscription impossible pour le moment.'); } });
+  app.get('/api/waitlist/unsubscribe', async (req, res) => { const ok = await growth.leaveWaitlist(req.query.token).catch(() => false); res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Haven</title><body style="font-family:Arial;max-width:520px;margin:60px auto;color:#0B245B"><h1>Haven</h1><p>${ok ? 'C’est noté : vous ne serez plus prévenu pour cette recherche.' : 'Ce lien n’est plus valable.'}</p></body>`); });
+  app.get('/api/marketing/unsubscribe', async (req, res) => { const ok = await growth.unsubscribe(req.query.u, req.query.t).catch(() => false); res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Haven</title><body style="font-family:Arial;max-width:520px;margin:60px auto;color:#0B245B"><h1>Haven</h1><p>${ok ? 'C’est noté : vous ne recevrez plus les nouvelles de Haven. Les e-mails liés à vos séjours continuent.' : 'Ce lien n’est plus valable.'}</p></body>`); });
+  const memberGrowth = (handler: (uid: string, req: AuthenticatedRequest) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
+    try { res.setHeader('Cache-Control', 'no-store'); return res.json(await handler(req.user!.uid, req)); }
+    catch (error) { if (error instanceof GrowthError) return sendApiError(res, error.status, error.message); console.error('Growth request failed', error); return sendApiError(res, 503, 'Momentanément indisponible.'); }
+  };
+  // Lot 8: the owner of a home (or the member) a review is about contests it; it becomes a report handled by the support.
+  app.post('/api/reviews/:reviewId/contest', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const reviewId = String(req.params.reviewId);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 2000) : '';
+      if (!/^[a-zA-Z0-9_-]{1,160}$/.test(reviewId) || reason.length < 20) return sendApiError(res, 422, 'Expliquez votre contestation (20 caractères au moins).');
+      const review = (await adminDb.collection('reviews').doc(reviewId).get()).data();
+      if (!review) return sendApiError(res, 404, 'Avis introuvable.');
+      const about = review.targetType === 'LISTING' ? (await adminDb.collection('listings').doc(review.targetId).get()).data()?.ownerId : review.targetId;
+      if (about !== req.user!.uid) return sendApiError(res, 403, 'Seule la personne concernée par l’avis peut le contester.');
+      const id = `contest_${reviewId}`;
+      await adminDb.collection('reports').doc(id).create({ id, reporterId: req.user!.uid, targetId: reviewId, targetType: 'OTHER', reason: 'OTHER', supportCategory: 'Contestation d’un avis',
+        description: `Avis ${review.rating}/5 : « ${String(review.comment || '').slice(0, 500)} »\n\nContestation : ${reason}`, status: 'NEW', timestamp: new Date().toISOString(), ...(review.targetType === 'LISTING' ? { listingId: review.targetId } : {}) })
+        .catch(error => { if ((error as { code?: number }).code === 6) throw new GrowthError('Vous avez déjà contesté cet avis : Haven l’examine.', 409); throw error; });
+      return res.status(201).json({ ok: true });
+    } catch (error) { if (error instanceof GrowthError) return sendApiError(res, error.status, error.message); console.error('Review contest failed', error); return sendApiError(res, 503, 'Envoi impossible pour le moment.'); }
+  });
+  app.get('/api/promo/check', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => growth.check(uid, req.query.code)));
+  app.get('/api/me/referral', sensitiveApiLimiter, requireAuth, memberGrowth(uid => growth.myReferral(uid)));
+  app.post('/api/me/marketing', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => growth.setConsent(uid, req.body?.granted)));
+  app.get('/api/admin/growth/promos', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ promos: await growth.promos() })));
+  app.post('/api/admin/growth/promos', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => ({ promos: await growth.savePromo(admin, req.body || {}) })));
+  app.get('/api/admin/growth/cities', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', async () => ({ cities: await growth.cities() })));
+  app.post('/api/admin/growth/cities', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', async (admin, req) => ({ cities: await growth.setCity(admin, req.body?.name, req.body?.open) })));
+  app.get('/api/admin/growth/prospects', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ prospects: await growth.prospects() })));
+  app.post('/api/admin/growth/prospects', sensitiveApiLimiter, requireAuth, financeRoute('support.write', async (admin, req) => req.body?.import === true ? growth.importPartnerContacts(admin) : { prospects: await growth.saveProspect(admin, req.body || {}) }));
+  app.get('/api/admin/growth/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('content.read', async () => ({ campaigns: await growth.campaigns() })));
+  app.post('/api/admin/growth/campaigns/preview', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (_admin, req) => growth.campaignPreview(req.body || {})));
+  app.post('/api/admin/growth/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => growth.sendCampaign(admin, req.body || {}, req.body?.test === true)));
+  app.get('/api/admin/operations/settings', sensitiveApiLimiter, requireAuth, financeRoute('admin.read', async () => ({ switches: (await operations.siteStatus()).switches, banner: await operations.bannerSettings(), alerts: await operations.alertSettings(), runs: await operations.runs() })));
+  app.post('/api/admin/operations/switches', sensitiveApiLimiter, requireAuth, financeRoute('governance', (admin, req) => operations.setSwitches(admin, req.body || {})));
+  app.post('/api/admin/operations/banner', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => operations.setBanner(admin, req.body || {})));
+  app.post('/api/admin/operations/help', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => operations.saveHelp(admin, req.body?.questions)));
+  app.post('/api/admin/operations/alerts', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.write', async (admin, req) => req.body?.test === true ? operations.testAlerts(req.body?.rules) : { alerts: await operations.setAlert(admin, req.body?.rule, req.body?.enabled) }));
+  app.get('/api/admin/operations/stats', sensitiveApiLimiter, requireAuth, financeRoute('stats.read', (_admin, req) => operations.stats(String(req.query.from || ''), String(req.query.to || ''))));
+  app.get('/api/admin/listings/:id/price-advice', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', (_admin, req) => operations.advice(String(req.params.id))));
   // Lot 7: legal versions and acceptances, contract of each booking, retention, registers, DAC7.
   app.get('/api/admin/legal/versions', sensitiveApiLimiter, requireAuth, financeRoute('content.read', async () => ({ versions: await compliance.versions(), stats: await compliance.acceptanceStats() })));
   app.get('/api/admin/legal/versions/:key', sensitiveApiLimiter, requireAuth, financeRoute('content.read', (_admin, req) => compliance.versionContent(String(req.params.key))));
@@ -3101,6 +3189,7 @@ async function startServer() {
 
   app.post('/api/payments/:bookingId/simulate', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      try { await operations.assertOpen('paymentsOpen'); } catch (error) { if (error instanceof OperationsError) return sendApiError(res, error.status, error.message); throw error; }
       if (getPaymentMode() !== 'SIMULATION') return sendApiError(res, 403, 'La simulation de paiement est désactivée.');
       const id = String(req.params.bookingId);
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return sendApiError(res, 422, 'Réservation invalide.');
@@ -3147,6 +3236,7 @@ async function startServer() {
 
   app.post("/api/create-checkout-session", sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      try { await operations.assertOpen('paymentsOpen'); } catch (error) { if (error instanceof OperationsError) return sendApiError(res, error.status, error.message); throw error; }
       const { bookingId } = req.body || {};
       if (typeof bookingId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId)) return sendApiError(res, 422, 'Réservation invalide.');
       const mode = getPaymentMode();
@@ -3268,6 +3358,11 @@ async function startServer() {
     const taxReminderSweep = setInterval(() => void remindOwnerTaxRequests().catch(() => undefined), 60 * 60 * 1000);
     taxReminderSweep.unref();
     // Lot 7: retention periods, only once a Principal administrator has switched them on.
+    // Lot 8: alerts to the team (hourly and daily), waiting list, reminders of unfinished bookings.
+    const hourlyGrowth = setInterval(() => void (async () => { await operations.runAlerts('HOURLY'); await growth.notifyWaitlist(); await growth.remindAbandoned(); })().catch(error => console.error('Hourly growth tasks failed', error)), 3600_000);
+    hourlyGrowth.unref?.();
+    const dailyAlerts = setInterval(() => void operations.runAlerts('DAILY').catch(error => console.error('Daily alerts failed', error)), 24 * 3600_000);
+    dailyAlerts.unref?.();
     const retentionSweep = setInterval(() => void compliance.applyRetention().catch(error => console.error('Retention sweep failed', error)), 24 * 3600_000);
     retentionSweep.unref?.();
     const reviewSweep = setInterval(() => void finalizeExpiredStayReviews().catch(() => undefined), 60 * 60 * 1000);

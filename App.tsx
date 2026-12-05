@@ -38,6 +38,11 @@ const OccupantStay = lazy(() => import('./pages/OccupantStay'));
 const AccountPage = lazy(() => import('./pages/AccountPage').then(module => ({ default: module.AccountPage })));
 const PaymentPage = lazy(() => import('./pages/PaymentPage').then(module => ({ default: module.PaymentPage })));
 import { LegalUpdateGate } from './components/LegalUpdateGate';
+import { SiteBanner } from './components/SiteBanner';
+import { setCurrentRules } from './services/businessRules';
+
+// Lot 8: commission, cancellation thresholds, deposit and maximum stay come from the server (original values until loaded).
+void fetch('/api/business-rules').then(response => response.ok ? response.json() : null).then(rules => { if (rules && typeof rules.commissionRate === 'number') setCurrentRules(rules); }).catch(() => undefined);
 const SupportRequests = lazy(() => import('./pages/SupportRequests').then(module => ({ default: module.SupportRequests })));
 const ListingDetails = lazy(() => import('./pages/ListingDetails').then(module => ({ default: module.ListingDetails })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
@@ -133,6 +138,7 @@ const AppContent: React.FC = () => {
       <HavenDialogHost />
       {!isAdminLogin && !isPaymentPage && <Header />}
       {!isAdminLogin && <LegalUpdateGate />}
+      {!isAdminLogin && !isPaymentPage && <SiteBanner />}
       
       <main className="min-w-0 flex-grow">
         <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8"><SearchLoading message="Chargement de votre page…" /></div>}>

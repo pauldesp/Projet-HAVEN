@@ -1,3 +1,5 @@
+import { currentRules, serviceFee } from '../services/businessRules';
+import { PromoCodeField, type PromoQuote } from './PromoCodeField';
 import { useSheet } from './useSheet';
 import { CleaningPolicyNotice } from './CleaningPolicyNotice';
 import { CLEANING_POLICY_VERSION } from '../services/cleaningPolicy';
@@ -39,7 +41,7 @@ interface BookingModalProps {
 
 const stayPrice = (room: Room, listing: Listing, startDate: string, endDate: string) => {
   const base = room.pricePerDay * countNights(startDate, endDate);
-  return base + (listing.cleaningFee || 0) + Math.round(base * 0.15);
+  return base + (listing.cleaningFee || 0) + serviceFee(base);
 };
 
 export const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, listing, room, startDate, endDate, series }) => {
@@ -133,13 +135,16 @@ export const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, lis
     setIsLegalModalOpen(true);
   };
 
+  // Lot 8: promo code, referral code or credit, applied by the server on Haven's fee only.
+  const [promoCode, setPromoCode] = useState('');
+  const [promoQuote, setPromoQuote] = useState<PromoQuote | null>(null);
   if (!isOpen) return null;
 
   const nights = countNights(startDate, endDate);
 
   const basePrice = room.pricePerDay * nights;
   const cleaningFee = listing.cleaningFee || 0;
-  const platformFee = Math.round(basePrice * 0.15);
+  const platformFee = serviceFee(basePrice);
   const total = basePrice + cleaningFee + platformFee;
   const today = localDateKey(new Date());
   const dueDates = installmentDueDates(stays, today);
@@ -205,7 +210,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, lis
         paymentStatus: 'PENDING'
       };
 
-      await apiService.bookings.create(bookingData, occupantPayload(occupant, firstArrival));
+      await apiService.bookings.create(bookingData, occupantPayload(occupant, firstArrival), promoCode);
       createdBookingId = bookingId;
 
       window.location.hash = `#/payment/${encodeURIComponent(bookingId)}`;
@@ -326,10 +331,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({ isOpen, onClose, lis
                   <div className="space-y-3 text-sm text-gray-600">
                     <div className="flex justify-between"><span>{nights} {nights === 1 ? 'nuit' : 'nuits'} × {room.pricePerDay} €</span><span>{basePrice}€</span></div>
                   <div className="flex justify-between"><span>Forfait ménage (par location)</span><span>{cleaningFee}€</span></div>
-                  <div className="flex justify-between"><span>Frais HAVEN (15%)</span><span>{platformFee}€</span></div>
+                  <div className="flex justify-between"><span>Frais HAVEN ({Math.round(currentRules().commissionRate * 1000) / 10}%)</span><span>{platformFee}€</span></div>
+                  {promoQuote && promoQuote.discountCents > 0 && <div className="flex justify-between text-green-700"><span>{promoQuote.label}</span><span>−{(promoQuote.discountCents / 100).toLocaleString('fr-FR')}€</span></div>}
                   <div className="flex justify-between font-bold text-haven-ink text-lg pt-2 border-t border-gray-100">
-                    <span>Total à payer</span><span>{total}€</span>
+                    <span>Total à payer</span><span>{Math.round((total - (promoQuote?.discountCents || 0) / 100) * 100) / 100}€</span>
                   </div>
+                  <PromoCodeField feeCents={Math.round(platformFee * 100)} value={promoCode} onChange={setPromoCode} onQuote={setPromoQuote} />
                 </div>
 
                 {confirmBlock}

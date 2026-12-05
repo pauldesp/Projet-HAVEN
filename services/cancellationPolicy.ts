@@ -1,5 +1,6 @@
 import { parisDateKey } from './stay';
 import type { Booking } from '../types';
+import { rulesOf } from './businessRules';
 
 export type CancellationActor = 'TENANT' | 'OWNER' | 'HAVEN';
 
@@ -33,11 +34,13 @@ const startOfDay = (value: string) => Date.parse(`${value.slice(0, 10)}T00:00:00
  * commercial thresholds easy to change without altering the booking flow.
  */
 export const getCancellationTerms = (
-  booking: Pick<Booking, 'status' | 'startDate' | 'totalPrice' | 'paymentStatus'> & Partial<Pick<Booking, 'seriesScheduled' | 'platformFee'>>,
+  booking: Pick<Booking, 'status' | 'startDate' | 'totalPrice' | 'paymentStatus'> & Partial<Pick<Booking, 'seriesScheduled' | 'platformFee' | 'rules'>>,
   actor: CancellationActor,
   today = parisDateKey(),
 ): CancellationTerms => {
   const daysBeforeArrival = Math.floor((startOfDay(booking.startDate) - startOfDay(today)) / DAY_IN_MS);
+  // Lot 8: the thresholds in force when this booking was made (the original ones for older bookings).
+  const { ownerCancellationDays: OWNER_CANCELLATION_DAYS, tenantFullRefundAfterDays: TENANT_FULL_REFUND_AFTER_DAYS, tenantHalfRefundFromDays: TENANT_HALF_REFUND_FROM_DAYS } = rulesOf(booking);
   const total = Math.max(0, Number(booking.totalPrice) || 0);
 
   if (!['PENDING', 'APPROVED', 'CONFIRMED'].includes(booking.status)) {

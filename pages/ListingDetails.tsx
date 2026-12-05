@@ -1,3 +1,5 @@
+import { ContestReview } from '../components/ContestReview';
+import { serviceFee } from '../services/businessRules';
 import { CleaningPolicyNotice } from '../components/CleaningPolicyNotice';
 import { trackListingView, trackStep } from '../services/analyticsClient';
 import { ARRIVAL_METHODS } from '../components/ListingPublicInfoFields';
@@ -696,6 +698,8 @@ export const ListingDetails: React.FC = () => {
                         <p className="text-gray-600 text-sm leading-relaxed italic line-clamp-4">
                            "{review.comment}"
                         </p>
+                        {/* Lot 8: the owner can contest a review of their home; Haven examines it in the support. */}
+                        {currentUser && listing && currentUser.id === listing.ownerId && review.id && <ContestReview reviewId={review.id} />}
                       </div>
                     ))
                   ) : (
@@ -751,12 +755,12 @@ export const ListingDetails: React.FC = () => {
                     </div>
                     <div className="flex justify-between text-sm text-gray-600">
                       <span>Frais HAVEN (15%)</span>
-                      <span>{Math.round(activeRoom.pricePerDay * (nights) * 0.15)}€</span>
+                      <span>{serviceFee(activeRoom.pricePerDay * (nights))}€</span>
                     </div>
                     <div className="h-px bg-gray-200 my-2"></div>
                     <div className="flex justify-between font-bold text-haven-ink text-lg">
                       <span>{recurringPeriods.length > 1 ? 'Total de ce séjour' : 'Total'}</span>
-                      <span>{(activeRoom.pricePerDay * (nights)) + (listing.cleaningFee || 0) + Math.round(activeRoom.pricePerDay * (nights) * 0.15)}€</span>
+                      <span>{(activeRoom.pricePerDay * (nights)) + (listing.cleaningFee || 0) + serviceFee(activeRoom.pricePerDay * (nights))}€</span>
                     </div>
                   </div></>}
 

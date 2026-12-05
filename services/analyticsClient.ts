@@ -61,14 +61,21 @@ export function trackPage(route: string) {
   if (once('haven-visit')) {
     const utm = new URLSearchParams(window.location.search).get('utm_source')
       || new URLSearchParams(window.location.hash.split('?')[1] || '').get('utm_source');
-    push({ type: 'session', source: trafficSource(document.referrer, window.location.hostname, utm), device: deviceFromWidth(window.innerWidth), landing: page });
+    const source = trafficSource(document.referrer, window.location.hostname, utm);
+    // Lot 8: the last source other than direct is remembered 30 days for attribution (no personal data).
+    try { if (source !== 'direct') localStorage.setItem('haven-source', JSON.stringify({ source, at: Date.now() })); } catch { /* private mode */ }
+    push({ type: 'session', source, device: deviceFromWidth(window.innerWidth), landing: page });
   }
   push({ type: 'page', page });
 }
 
 /** A funnel step counts once per visit. */
+const attributedSource = () => {
+  try { const saved = JSON.parse(localStorage.getItem('haven-source') || 'null'); if (saved && Date.now() - saved.at < 30 * 86_400_000) return String(saved.source); } catch { /* none */ }
+  return 'direct';
+};
 export function trackStep(step: FunnelStep) {
-  if (once(`haven-step-${step}`)) push({ type: 'step', step });
+  if (once(`haven-step-${step}`)) push({ type: 'step', step, ...(step === 'payment_return' ? { source: attributedSource() } : {}) });
 }
 
 export function trackSearch(city: string, recurring: boolean, signature = '') {

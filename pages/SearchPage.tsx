@@ -1,5 +1,7 @@
+import { serviceFee } from '../services/businessRules';
 import { CityAutocomplete } from '../components/CityAutocomplete';
 import { trackSearch } from '../services/analyticsClient';
+import { WaitlistForm } from '../components/WaitlistForm';
 import { DateRangePicker } from '../components/DateRangePicker';
 import { SearchLoading } from '../components/SearchLoading';
 import { cheapestStayPrice } from '../services/stayPrice';
@@ -70,6 +72,9 @@ export const SearchPage: React.FC = () => {
   const [searchEnd, setSearchEnd] = useState(searchParams.get('end') || '');
   // Audience: the searched city (never an address), once per change of search.
   useEffect(() => { trackSearch(cityParam, isRecurring, searchParams.toString()); }, [cityParam, isRecurring, searchParams]);
+  // Lot 8: a city not open yet shows "bientôt disponible" with the waiting list.
+  const [cityClosed, setCityClosed] = useState(false);
+  useEffect(() => { setCityClosed(false); if (!cityParam) return; void fetch(`/api/cities/status?city=${encodeURIComponent(cityParam.split(',')[0])}`).then(response => response.ok ? response.json() : null).then(result => setCityClosed(result?.open === false)).catch(() => undefined); }, [cityParam]);
   useEffect(() => {
     setEditedPeriods(requestedPeriods);
     setSearchCity(cityParam); setSearchCityCode(cityCode);
@@ -131,11 +136,11 @@ export const SearchPage: React.FC = () => {
   const listingStayPrice = (listing: Listing) => {
     if (isRecurring) return recurrenceMatches.get(listing.id)?.average || 0;
     const roomPrice = Math.min(...listing.rooms.map(room => room.pricePerDay)) * stayNights;
-    return roomPrice + (Number(listing.cleaningFee) || 0) + Math.round(roomPrice * 0.15);
+    return roomPrice + (Number(listing.cleaningFee) || 0) + serviceFee(roomPrice);
   };
 
   const priceCeiling = useMemo(() => {
-    const highest = isRecurring ? Math.max(0, ...Array.from(recurrenceMatches.values()).map(match => match.average)) : Math.max(0, ...allListings.flatMap(listing => listing.rooms.map(room => { const base = room.pricePerDay * stayNights; return base + (listing.cleaningFee || 0) + Math.round(base * 0.15); })));
+    const highest = isRecurring ? Math.max(0, ...Array.from(recurrenceMatches.values()).map(match => match.average)) : Math.max(0, ...allListings.flatMap(listing => listing.rooms.map(room => { const base = room.pricePerDay * stayNights; return base + (listing.cleaningFee || 0) + serviceFee(base); })));
     return Math.max(100, Math.ceil(highest / 100) * 100);
   }, [allListings, stayNights, isRecurring, recurrenceMatches]);
 
@@ -568,6 +573,7 @@ export const SearchPage: React.FC = () => {
                 </div>
                 <h3 className="font-heading font-normal text-2xl text-haven-ink mb-2">Aucun logement trouvé</h3>
                 <p className="text-gray-400 max-w-sm mx-auto mb-8 text-sm leading-relaxed">Nous n'avons pas encore de colocations disponibles pour ces critères précis dans ce secteur.</p>
+                {cityParam && <div className="mb-8"><WaitlistForm city={cityParam.split(',')[0]} startDate={searchParams.get('start') || undefined} endDate={searchParams.get('end') || undefined} closed={cityClosed} /></div>}
                 <div className="flex flex-col items-center gap-4">
                   <Button 
                     variant="outline" 

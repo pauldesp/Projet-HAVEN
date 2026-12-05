@@ -1,6 +1,6 @@
 import type { Booking } from '../types';
 import { countNights } from './stay';
-import { TENANT_FULL_REFUND_AFTER_DAYS, TENANT_HALF_REFUND_FROM_DAYS } from './cancellationPolicy';
+import { LEGACY_RULES, rulesOf, serviceFee as feeFor, type BusinessRules } from './businessRules';
 
 /**
  * Changes Haven makes to a stay (lot 3, rules decided by Paul on 4 December 2026). Pure calculations: the server
@@ -34,15 +34,15 @@ export const isDate = (value: unknown): value is string => typeof value === 'str
 export interface Amounts { basePrice: number; cleaningFee: number; platformFee: number; totalPrice: number; havenTopUp?: number }
 
 /** Haven's service fee, as at checkout: 15 % of the lodging, rounded to the euro. */
-export const serviceFee = (basePrice: number) => Math.round(basePrice * 0.15);
+export const serviceFee = (basePrice: number) => feeFor(basePrice);
 
 export const isPaid = (booking: Pick<Booking, 'paymentStatus'>) => booking.paymentStatus === 'PAID';
 
 /** Refund rate of nights removed from a paid stay, from the date of the first removed night. */
-export function removedNightsRate(firstRemovedNight: string, today: string): 0 | 50 | 100 {
+export function removedNightsRate(firstRemovedNight: string, today: string, rules: BusinessRules = LEGACY_RULES): 0 | 50 | 100 {
   const days = daysBetween(today, firstRemovedNight);
-  if (days > TENANT_FULL_REFUND_AFTER_DAYS) return 100;
-  if (days >= TENANT_HALF_REFUND_FROM_DAYS) return 50;
+  if (days > rules.tenantFullRefundAfterDays) return 100;
+  if (days >= rules.tenantHalfRefundFromDays) return 50;
   return 0;
 }
 
@@ -71,7 +71,7 @@ export function planShorten(booking: Booking, startDate: string, endDate: string
   const removedFee = Math.round(fee * removedNights / nights);
   const paid = isPaid(booking);
   const firstRemoved = startDate > booking.startDate ? booking.startDate : endDate;
-  const rate = !paid ? 100 : forceFull ? 100 : removedNightsRate(firstRemoved, today);
+  const rate = !paid ? 100 : forceFull ? 100 : removedNightsRate(firstRemoved, today, rulesOf(booking));
   const ownerRefundCents = !paid ? 0 : rate === 100 ? removedBase : rate === 50 ? Math.round(removedBase / 2) : 0;
   const havenRefundCents = !paid ? 0 : rate === 100 ? removedFee : 0;
   // Not charged yet: the stay is simply recalculated; charged: the stay keeps what was not refunded.

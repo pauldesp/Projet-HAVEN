@@ -27,8 +27,11 @@ export function countNights(arrival: string, departure: string): number {
 }
 
 /** Longest continuous stay allowed (conditions de réservation): one booking, one stay of a series, or stays that follow each other. */
-export const MAX_STAY_NIGHTS = 90;
-export const MAX_STAY_MESSAGE = `Un séjour ne peut pas dépasser ${MAX_STAY_NIGHTS} nuits d’affilée, y compris lorsque plusieurs séjours se suivent sans interruption.`;
+// Lot 8: changed from the back office (business settings with a date of effect); 90 nights until then.
+const maxStayMessage = (nights: number) => `Un séjour ne peut pas dépasser ${nights} nuits d’affilée, y compris lorsque plusieurs séjours se suivent sans interruption.`;
+export let MAX_STAY_NIGHTS = 90;
+export let MAX_STAY_MESSAGE = maxStayMessage(MAX_STAY_NIGHTS);
+export function setMaxStayNights(nights: number) { MAX_STAY_NIGHTS = nights; MAX_STAY_MESSAGE = maxStayMessage(nights); }
 
 /** Departure date that gives exactly `nights` nights from the arrival (YYYY-MM-DD). */
 export function addNights(arrival: string, nights: number): string {

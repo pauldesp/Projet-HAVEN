@@ -6,6 +6,9 @@ import { AdminSupport, SupportTemplates } from '../components/AdminSupport';
 import { AdminListingFile } from '../components/AdminListingFile';
 import { AdminMemberActions } from '../components/AdminMemberActions';
 import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
+import { AdminGrowth } from '../components/AdminGrowth';
+import { AdminSettings } from '../components/AdminSettings';
+import { AdminPeriodStats } from '../components/AdminPeriodStats';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -44,7 +47,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -615,6 +618,8 @@ export const AdminDashboard: React.FC = () => {
     { id: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage' },
     { id: 'OVERVIEW', label: 'Stats', icon: BarChart3, group: 'Pilotage' },
     { id: 'AUDIENCE', label: 'Audience', icon: Eye, group: 'Pilotage' },
+    { id: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage' },
+    { id: 'SETTINGS', label: 'Paramètres', icon: Shield, group: 'Pilotage' },
     { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue et membres', count: pendingListings.length },
     { id: 'USERS', label: 'Utilisateurs', icon: Users, group: 'Catalogue et membres', count: pendingUsers.length },
     { id: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter' },
@@ -629,7 +634,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'COMPLIANCE', label: 'Conformité', icon: Shield, group: 'Contenu' },
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
-    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read',
+    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
     LISTINGS: 'listings.read', USERS: 'members.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
@@ -721,6 +726,8 @@ export const AdminDashboard: React.FC = () => {
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
           {activeTab === 'COMPLIANCE' && <AdminCompliance canGovern={myRole === 'PRINCIPAL'} />}
+          {activeTab === 'GROWTH' && <AdminGrowth />}
+          {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
             <AdminSupport myId={currentUser?.id} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
@@ -1513,6 +1520,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'AUDIENCE' && <AdminAudience listings={listings} />}
           {activeTab === 'ARTICLES' && <AdminArticles />}
           {activeTab === 'OVERVIEW' && <AdminKpis bookings={bookings} listings={listings} />}
+          {activeTab === 'OVERVIEW' && <AdminPeriodStats />}
           {activeTab === 'OVERVIEW' && (() => {
             // Stats Calculations
             const nonCancelledBookings = bookings.filter(b => b.status !== 'CANCELLED');

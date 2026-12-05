@@ -52,7 +52,7 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
 
   /** By the owner, or by Haven on the owner's behalf (`declaredBy`), e.g. from a report by the next tenant. */
   async function declare(ownerId: string, bookingId: string, body: Record<string, unknown>, declaredBy?: { adminId: string; adminName: string; reportId?: string }) {
-    const input = validateDamageClaimInput(body);
+    const input = validateDamageClaimInput(body, 200_000);
     const at = new Date().toISOString();
     return db.runTransaction(async transaction => {
       const [bookingSnap, existing] = await Promise.all([transaction.get(bookings.doc(bookingId)), transaction.get(claims.doc(bookingId))]);
@@ -60,6 +60,8 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
       if (!booking || booking.ownerId !== ownerId) throw new DamageClaimError('Réservation introuvable.', 404);
       if (existing.exists) throw new DamageClaimError('Une dégradation a déjà été déclarée pour ce séjour. Complétez-la en écrivant à Haven.', 409);
       if (!booking.depositConsent) throw new DamageClaimError('Ce séjour a été réservé avant la mise en place de la caution : signalez la dégradation à Haven depuis l’aide.', 409);
+      // The cap is the deposit this tenant agreed to when booking (lot 8: the amount may change for later bookings).
+      if (input.amountCents > booking.depositConsent.amountCents) throw new DamageClaimError(`Indiquez un montant entre 1 € et ${(booking.depositConsent.amountCents / 100).toFixed(2).replace('.', ',')} €.`, 422);
       if (!canDeclareDamage(booking)) throw new DamageClaimError(`La déclaration est possible du jour du départ au ${damageClaimDeadline(booking)} inclus.`, 409);
       const claim: DamageClaim = {
         id: bookingId, bookingId, listingId: booking.listingId, listingTitle: booking.listingTitle || 'Logement', ownerId, tenantId: booking.tenantId,
@@ -78,7 +80,7 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
    * 5 December 2026). Declared by Haven, from the date of the damage to 7 days after the tenant's departure.
    */
   async function declareCollective(bookingId: string, body: Record<string, unknown>, declaredBy: { adminId: string; adminName: string }, collective: { groupId: string; date: string; totalCents: number; tenants: number }) {
-    const input = validateDamageClaimInput(body);
+    const input = validateDamageClaimInput(body, 200_000);
     const at = new Date().toISOString();
     return db.runTransaction(async transaction => {
       const [bookingSnap, existing] = await Promise.all([transaction.get(bookings.doc(bookingId)), transaction.get(claims.doc(bookingId))]);
@@ -86,6 +88,7 @@ export function createDamageDeposit(deps: DamageDepositDependencies) {
       if (!booking) throw new DamageClaimError('Réservation introuvable.', 404);
       if (existing.exists) throw new DamageClaimError('Une autre déclaration est déjà ouverte sur ce séjour.', 409);
       if (!booking.depositConsent) throw new DamageClaimError('Séjour réservé avant la mise en place de la caution.', 409);
+      if (input.amountCents > booking.depositConsent.amountCents) throw new DamageClaimError('La part dépasse la caution acceptée par ce locataire.', 422);
       if (!canDeclareCollective(booking, collective.date, parisDateKey())) throw new DamageClaimError('Ce séjour ne couvre pas la date de la dégradation, ou le délai de 7 jours après le départ est passé.', 409);
       const claim: DamageClaim = {
         id: bookingId, bookingId, listingId: booking.listingId, listingTitle: booking.listingTitle || 'Logement', ownerId: booking.ownerId, tenantId: booking.tenantId,

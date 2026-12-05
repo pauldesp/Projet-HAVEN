@@ -253,6 +253,10 @@ export interface Booking {
   havenTopUp?: number;
   /** Refunds following a change of dates (shortening, relocation), split between the owner's share and Haven's fee. */
   changeRefunds?: BookingChangeRefund[];
+  /** Lot 8: discount on Haven's fee (promo code, member credit) and the sponsor of a first stay. */
+  discount?: { code?: string; promoCents: number; creditCents: number; totalCents: number; referralSponsorId?: string; settledAt?: string };
+  /** Lot 8: business rules in force when the booking was created (commission, cancellation thresholds, deposit, maximum stay). */
+  rules?: import('./services/businessRules').BusinessRules;
   /** No-show declared by Haven: no refund, the owner's share is paid; the remaining nights may be released. */
   noShow?: { at: string; adminId: string; adminName: string; reason: string; releasedFrom?: string };
 }

@@ -1,5 +1,5 @@
 import type { Booking } from '../types';
-import { OWNER_CANCELLATION_DAYS, TENANT_FULL_REFUND_AFTER_DAYS, TENANT_HALF_REFUND_FROM_DAYS } from './cancellationPolicy';
+import { rulesOf } from './businessRules';
 import { countNights } from './stay';
 
 /**
@@ -57,6 +57,7 @@ export function bookingContract(input: {
   address: string; cleaningRule: string; documents: { id: string; title: string; version: string; contentHash: string }[]; at: string;
 }): BookingContract {
   const { booking } = input;
+  const { ownerCancellationDays: OWNER_CANCELLATION_DAYS, tenantFullRefundAfterDays: TENANT_FULL_REFUND_AFTER_DAYS, tenantHalfRefundFromDays: TENANT_HALF_REFUND_FROM_DAYS } = rulesOf(booking);
   return {
     bookingId: booking.id, frozenAt: input.at, isTest: booking.paymentIsTest === true || booking.paymentProvider === 'SIMULATION',
     tenant: { id: booking.tenantId, name: [input.tenant.firstName, input.tenant.lastName].filter(Boolean).join(' ') || 'Locataire', email: input.tenant.email || '' },

@@ -82,7 +82,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
       if (escalatesAtOnce({ source: file.source, level: file.level, category, reason })) await escalateIn(transaction, file, file.source === 'FRAUD' ? `Alerte fraude : ${file.title}` : 'Sécurité ou argent en jeu', at, false, recipients);
       // A file already late when the support centre first saw it is marked, without mailing anyone about the past.
       else if (needsEscalation(file, now)) await escalateIn(transaction, file, 'Déjà en retard à l’ouverture du dossier', at, true, recipients);
-      if (file.source === 'FRAUD') { const team = deps.teamRecipient(); if (team) mailJob(transaction, { caseId: file.id, audience: 'TEAM' }, at); }
+      if (file.source === 'FRAUD' || file.source === 'ALERT') { const team = deps.teamRecipient(); if (team) mailJob(transaction, { caseId: file.id, audience: 'TEAM' }, at); }
       return file;
     });
   }
@@ -129,7 +129,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     const at = new Date().toISOString();
     for (const doc of openCases.docs) {
       const file = doc.data() as SupportCase;
-      if (file.source === 'FRAUD' || file.source === 'SANCTION') continue;
+      if (file.source === 'FRAUD' || file.source === 'SANCTION' || file.source === 'ALERT') continue;
       if (!stillOpen.has(file.id)) { await doc.ref.update({ status: 'CLOSED', closedAt: at, lastActivityAt: at }); continue; }
       if (!file.takenAt) {
         const source = file.source === 'REPORT' ? reports.docs.find(item => `REPORT_${item.id}` === file.id)?.data() : file.source === 'INCIDENT' ? incidents.docs.find(item => `INCIDENT_${item.id}` === file.id)?.data() : contacts.docs.find(item => `CONTACT_${item.id}` === file.id)?.data();
@@ -343,7 +343,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     if (job.audience === 'PRINCIPAL' || job.audience === 'TEAM') {
       const to = job.audience === 'TEAM' ? deps.teamRecipient() : String((await db.collection('users').doc(job.userId || '-').get()).data()?.email || '');
       if (!to) return null;
-      const subject = `${file.source === 'FRAUD' ? 'Alerte fraude' : 'Dossier remonté'} ${file.number} : ${file.title}`;
+      const subject = `${file.source === 'FRAUD' ? 'Alerte fraude' : file.source === 'ALERT' ? 'Alerte' : 'Dossier remonté'} ${file.number} : ${file.title}`;
       const body = `Bonjour,\n\nLe dossier ${file.number} (${SOURCE_LABELS[file.source]}) demande votre attention.\n\n${file.escalation?.reason || file.fraud?.details || ''}\n${file.detail ? `\n« ${file.detail} »\n` : ''}\nAucune mesure n’a été prise automatiquement : décidez depuis le back-office.`;
       return { to, mail: withLayout(subject, body, { listingTitle: 'Administration Haven' }, appOrigin, 'Ouvrir le support', '/admin/dashboard') };
     }
@@ -373,5 +373,12 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     deps.notifyMail();
   }
 
-  return { openWithMessage, sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
+  /** Lot 8: an automatic alert opens one file (never twice for the same key) and warns the team by e-mail. */
+  async function openAlert(input: { id: string; title: string; detail: string; bookingId?: string; memberIds?: string[] }) {
+    const made = await open({ id: input.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 180), source: 'ALERT', sourceId: input.id.slice(0, 200), title: input.title, detail: input.detail, level: 'STANDARD', openedAt: new Date().toISOString(), memberIds: input.memberIds || [], ...(input.bookingId ? { bookingId: input.bookingId } : {}) }, []);
+    if (made) deps.notifyMail();
+    return Boolean(made);
+  }
+
+  return { openWithMessage, openAlert, sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
 }

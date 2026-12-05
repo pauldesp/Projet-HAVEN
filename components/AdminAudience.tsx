@@ -283,6 +283,7 @@ export function AdminAudience({ listings }: { listings: Listing[] }) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="D’où viennent les visiteurs" subtitle="Site d’origine ou campagne (utm_source)."><BarList rows={view.sources} total={view.total.sessions} empty="Pas encore de visite." /></Card>
+        <Card title="Réservations payées par source" subtitle="Dernière source du visiteur dans les 30 jours (attribution)."><BarList rows={topEntries(view.total.conversions || {}, 6).map(row => ({ label: SOURCE_LABELS[row.key] || row.key, count: row.count }))} total={Object.values(view.total.conversions || {}).reduce((sum, count) => sum + count, 0)} empty="Aucune réservation payée attribuée sur la période." /></Card>
         <Card title="Appareils"><Devices devices={view.total.devices} /></Card>
         <Card title="Villes recherchées" subtitle="Ville saisie dans la recherche, jamais une adresse."><BarList rows={view.cities} total={view.searches} empty="Aucune recherche sur la période." /></Card>
         <Card title="Logements les plus consultés" subtitle="Une consultation par visite et par logement."><BarList rows={view.listings} total={Object.values(view.total.listings).reduce((sum, count) => sum + count, 0)} empty="Aucune fiche consultée sur la période." /></Card>

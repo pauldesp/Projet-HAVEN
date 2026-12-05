@@ -8,6 +8,7 @@ import { refundOptionsFor, isOnBehalfPolicy, type RefundBearer } from './onBehal
 import { instructionsDueAt, type ReservationConfirmation } from './reservationFulfillment';
 import { departureReminderDueAt, withLayout } from './reservationMail';
 import { MAX_STAY_MESSAGE, MAX_STAY_NIGHTS, countNights, longestContinuousNights, parisDateKey } from './stay';
+import { currentRules } from './businessRules';
 import { ownerShareCents } from './stripeConnect';
 import type { AdminActorRef } from './adminFinancesServer';
 
@@ -116,7 +117,7 @@ export function createBookingChanges(deps: { db: Firestore; stripe: () => Stripe
       const id = `haven_${offerKind.toLowerCase()}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
       const booking: Booking = {
         id, listingId: listing.id, listingTitle: listing.title, roomId: room.id, roomName: room.name || 'Chambre', tenantId, ownerId: listing.ownerId,
-        startDate, endDate, status: 'APPROVED', approvedAt: at, createdAt: at, paymentStatus: 'PENDING', bookingMode: 'MANUAL',
+        startDate, endDate, status: 'APPROVED', approvedAt: at, createdAt: at, paymentStatus: 'PENDING', bookingMode: 'MANUAL', rules: currentRules(),
         ...plan.amounts, timeZone: access.data()?.timeZone || 'Europe/Paris', checkInTime: listing.checkInTime || '15:00', checkOutTime: listing.checkOutTime || '11:00',
         havenOffer: { kind: offerKind, adminId: admin.uid, adminName: admin.name, reason, createdAt: at, ...(opts.sourceBookingId ? { sourceBookingId: opts.sourceBookingId } : {}), ...(plan.exceptional ? { exceptionalNightly: plan.nightlyPrice } : {}) },
       } as Booking;

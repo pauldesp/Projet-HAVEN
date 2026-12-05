@@ -1,3 +1,4 @@
+import { serviceFee } from './businessRules';
 import type { BookingAvailability, Listing } from '../types';
 import { isRoomBookableForStay } from './gapStay';
 import { countNights } from './stay';
@@ -11,6 +12,6 @@ export function cheapestStayPrice(listing: Listing, availability: BookingAvailab
   const nightlyPrice = Math.min(...rooms.map(room => room.pricePerDay));
   const basePrice = nightlyPrice * nights;
   const cleaningFee = listing.cleaningFee || 0;
-  const platformFee = Math.round(basePrice * 0.15);
+  const platformFee = serviceFee(basePrice);
   return { nights, nightlyPrice, basePrice, cleaningFee, platformFee, total: basePrice + cleaningFee + platformFee };
 }

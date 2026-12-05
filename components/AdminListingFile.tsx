@@ -78,6 +78,8 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
             <div key={label} className="rounded-xl border border-gray-100 p-3"><dt className="text-xs text-gray-500">{label}</dt><dd className="mt-1 font-bold text-haven-ink">{value}</dd></div>))}
         </dl>
 
+        <PriceAdvice listingId={listing.id} />
+
         <Block icon={<Home size={16} />} title="Chambres">
           <ul className="grid gap-2 sm:grid-cols-2">{listing.rooms.map(room => <li key={room.id} className="rounded-xl bg-gray-50 p-3 text-sm"><p className="font-semibold text-haven-ink">{room.name} · {formatEuros(room.pricePerDay)} / nuit</p>
             <p className="text-xs text-gray-500">{(room.blockedDates || []).filter(date => date >= today).length} date{(room.blockedDates || []).filter(date => date >= today).length > 1 ? 's' : ''} bloquée{(room.blockedDates || []).filter(date => date >= today).length > 1 ? 's' : ''} à venir</p></li>)}</ul>
@@ -138,4 +140,15 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
 function Photos({ list }: { list: string[] }) {
   if (!list.length) return <p className="text-xs text-gray-400">Pas de photo.</p>;
   return <div className="mt-1 flex flex-wrap gap-2">{list.map((photo, index) => <img key={index} src={photo} alt={`Photo ${index + 1}`} className="h-24 w-24 rounded-lg object-cover" />)}</div>;
+}
+
+/** Lot 8: each room's price against the city, with a plain recommendation to pass on to the owner. */
+function PriceAdvice({ listingId }: { listingId: string }) {
+  const [data, setData] = useState<{ occupancy: number; rooms: { roomId: string; roomName: string; price: number; cityMedian: number | null; gap: number | null; advice: string }[] } | null>(null);
+  useEffect(() => { void call(`/api/admin/listings/${encodeURIComponent(listingId)}/price-advice`).then(setData).catch(() => setData(null)); }, [listingId]);
+  if (!data) return null;
+  return <Block icon={<BarChart3 size={16} />} title="Prix comparés à la ville">
+    <ul className="space-y-2 text-sm">{data.rooms.map(room => <li key={room.roomId} className="rounded-xl bg-gray-50 p-3"><span className="font-semibold text-haven-ink">{room.roomName} · {formatEuros(room.price)} / nuit</span>{room.cityMedian !== null && <span className="text-gray-500"> · ville : {formatEuros(room.cityMedian)} ({room.gap! > 0 ? '+' : ''}{room.gap} %)</span>}<span className="block text-xs text-gray-600">{room.advice}</span></li>)}</ul>
+    <p className="mt-2 text-xs text-gray-500">Occupation des 90 derniers jours : {data.occupancy} %. Recommandation à transmettre au propriétaire, qui reste libre de son prix.</p>
+  </Block>;
 }
