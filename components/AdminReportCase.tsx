@@ -5,6 +5,7 @@ import { AlertTriangle, ClipboardCheck, History, Home, Info, Loader2, Mail, Phon
 import { toast } from 'sonner';
 import type { Booking, InventoryReport, Listing, ReportStatus, User } from '../types';
 import { AdminBookingChange, BookingChangeHistory, SeriesStays, changeOptions } from './AdminBookingChange';
+import { downloadBookingContract } from './ReservationInformation';
 import type { CaseMember, CaseStay, ReportCase } from '../services/reportCase';
 import { authenticatedFetch } from '../services/serverApi';
 import { formatEuros } from '../services/money';
@@ -194,6 +195,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
               {report && file.previousStay && !file.previousStay.damageClaim && file.previousStay.booking.depositConsent &&
                 <button type="button" onClick={() => setClaimOpen(value => !value)} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Demande sur la caution du locataire précédent</button>}
               <button type="button" onClick={onOpenFinances} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Rembourser le locataire (Finances › Paiements)</button>
+              {file.stay?.booking.paymentStatus === 'PAID' && <button type="button" onClick={() => void downloadBookingContract(file.stay!.booking.id).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Récapitulatif indisponible.'))} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Récapitulatif contractuel (PDF)</button>}
             </div>
             {claimOpen && <div className="mt-3 space-y-2 rounded-xl bg-gray-50 p-3 text-sm">
               <p className="text-gray-600">La demande reprend la description et les photos du signalement. Le locataire précédent pourra y répondre ; vous déciderez ensuite dans Finances › Cautions.</p>

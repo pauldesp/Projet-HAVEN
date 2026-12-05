@@ -37,6 +37,7 @@ import { classifyError, reportError } from './services/errorHandling';
 const OccupantStay = lazy(() => import('./pages/OccupantStay'));
 const AccountPage = lazy(() => import('./pages/AccountPage').then(module => ({ default: module.AccountPage })));
 const PaymentPage = lazy(() => import('./pages/PaymentPage').then(module => ({ default: module.PaymentPage })));
+import { LegalUpdateGate } from './components/LegalUpdateGate';
 const SupportRequests = lazy(() => import('./pages/SupportRequests').then(module => ({ default: module.SupportRequests })));
 const ListingDetails = lazy(() => import('./pages/ListingDetails').then(module => ({ default: module.ListingDetails })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
@@ -131,6 +132,7 @@ const AppContent: React.FC = () => {
       <ResponsiveToaster />
       <HavenDialogHost />
       {!isAdminLogin && !isPaymentPage && <Header />}
+      {!isAdminLogin && <LegalUpdateGate />}
       
       <main className="min-w-0 flex-grow">
         <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8"><SearchLoading message="Chargement de votre page…" /></div>}>

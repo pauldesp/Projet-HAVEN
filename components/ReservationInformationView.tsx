@@ -13,8 +13,8 @@ export type ReservationInformationData = ReservationConfirmation & {
 };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 
-export function ReservationInformationView({ data, error, downloading, onDownload, children }: {
-  children?: React.ReactNode; data: ReservationInformationData; error: string; downloading: boolean; onDownload: () => void;
+export function ReservationInformationView({ data, error, downloading, onDownload, onContract, children }: {
+  children?: React.ReactNode; data: ReservationInformationData; error: string; downloading: boolean; onDownload: () => void; onContract?: () => void;
 }) {
   const instructionsDue = Date.now() >= Date.parse(data.instructionsDueAt);
   return <div className="space-y-5 text-haven-ink">
@@ -69,6 +69,7 @@ export function ReservationInformationView({ data, error, downloading, onDownloa
         </button>
       </div>
     </section>
+    {onContract && <button type="button" onClick={onContract} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink hover:bg-gray-50"><Download size={16} aria-hidden="true" />Récapitulatif contractuel (PDF)</button>}
     <p className="text-xs text-haven-stone">{data.emailStatus === 'SENT' ? 'E-mail de confirmation envoyé.' : 'E-mail de confirmation en attente d’envoi.'}</p>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
   </div>;

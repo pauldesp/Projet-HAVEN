@@ -15,6 +15,15 @@ export async function downloadPaymentReceipt(bookingId: string) {
   document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+/** Lot 7: the contract of the stay, frozen at payment (PDF). */
+export async function downloadBookingContract(bookingId: string) {
+  const response = await authenticatedFetch(`/api/bookings/${encodeURIComponent(bookingId)}/contract`);
+  if (!response.ok) throw new Error('Impossible de télécharger le récapitulatif.');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a'); link.href = url; link.download = `Haven-recapitulatif-${bookingId}.pdf`;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 export function ReservationInformation({ bookingId }: { bookingId: string }) {
   const [data, setData] = useState<ReservationInformationData | null>(null);
   const [error, setError] = useState('');
@@ -42,7 +51,7 @@ export function ReservationInformation({ bookingId }: { bookingId: string }) {
     finally { setDownloading(false); }
   };
   if (!data) return <div role="status" className="flex min-h-48 items-center justify-center gap-3 p-6 text-center text-sm text-haven-stone">{!error && <Loader2 size={20} className="animate-spin" />}{error || 'Chargement des informations du séjour…'}</div>;
-  return <ReservationInformationView data={data} error={error} downloading={downloading} onDownload={() => void download()}>{data.bookingStatus === 'CONFIRMED' && data.endDate.slice(0, 10) >= stayLocalDate(new Date(), data.timeZone || 'Europe/Paris') && <ReservationHousemates bookingId={bookingId} />}</ReservationInformationView>;
+  return <ReservationInformationView data={data} error={error} downloading={downloading} onDownload={() => void download()} onContract={() => void downloadBookingContract(bookingId).catch(cause => setError(cause instanceof Error ? cause.message : 'Récapitulatif indisponible.'))}>{data.bookingStatus === 'CONFIRMED' && data.endDate.slice(0, 10) >= stayLocalDate(new Date(), data.timeZone || 'Europe/Paris') && <ReservationHousemates bookingId={bookingId} />}</ReservationInformationView>;
 }
 
 export function ReservationInformationDisclosure({ bookingId }: { bookingId: string }) {

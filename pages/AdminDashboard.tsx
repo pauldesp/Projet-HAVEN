@@ -5,6 +5,7 @@ import { AdminNotificationsButton, AdminTaskList, useAdminInbox } from '../compo
 import { AdminSupport, SupportTemplates } from '../components/AdminSupport';
 import { AdminListingFile } from '../components/AdminListingFile';
 import { AdminMemberActions } from '../components/AdminMemberActions';
+import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
 import { authenticatedFetch } from '../services/serverApi';
@@ -43,7 +44,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -96,7 +97,7 @@ export const AdminDashboard: React.FC = () => {
   const [legalDocs, setLegalDocs] = useState<LegalDocument[]>([]);
   const [selectedLegalDoc, setSelectedLegalDoc] = useState<LegalDocument | null>(null);
   const [isEditingLegal, setIsEditingLegal] = useState(false);
-  const [legalEditForm, setLegalEditForm] = useState({ title: '', content: '' });
+  const [legalEditForm, setLegalEditForm] = useState<{ title: string; content: string; important?: boolean | null; summary?: string }>({ title: '', content: '' });
   const [isSavingLegal, setIsSavingLegal] = useState(false);
 
   // User Detail Modal State
@@ -508,17 +509,11 @@ export const AdminDashboard: React.FC = () => {
       }
 
       console.log("Saving legal doc:", { finalId, title: legalEditForm.title, content: contentToSave });
-      await apiService.settings.updateLegalDocument(
-        finalId,
-        legalEditForm.title,
-        contentToSave,
-        currentUser.id
-      );
-      await recordAdminAction({
-        action: selectedLegalDoc.id.startsWith('new-') ? 'LEGAL_CREATED' : 'LEGAL_UPDATED',
-        category: 'LEGAL', targetType: 'LEGAL_DOCUMENT', targetId: finalId,
-        summary: `Document légal « ${legalEditForm.title} » enregistré.`
-      });
+      // Lot 7: each save is a published version, archived on the server, with its kind of change.
+      if (typeof legalEditForm.important !== 'boolean') { toast.error('Indiquez si le changement est important ou mineur.'); setIsSavingLegal(false); return; }
+      const response = await authenticatedFetch('/api/admin/legal/publish', { method: 'POST', body: JSON.stringify({ id: finalId, title: legalEditForm.title, content: contentToSave, important: legalEditForm.important, summary: legalEditForm.summary || '' }) });
+      const published = await response.json().catch(() => ({}));
+      if (!response.ok) { toast.error(published.error || 'Publication impossible.'); setIsSavingLegal(false); return; }
       setIsEditingLegal(false);
       toast.success("Document enregistré avec succès !");
       
@@ -536,7 +531,7 @@ export const AdminDashboard: React.FC = () => {
   const startEditingLegal = (doc: LegalDocument) => {
     setSelectedLegalDoc(doc);
     // Content is now stored as HTML directly
-    setLegalEditForm({ title: doc.title, content: doc.content });
+    setLegalEditForm({ title: doc.title, content: doc.content, important: null, summary: '' });
     setIsEditingLegal(true);
   };
 
@@ -631,11 +626,12 @@ export const AdminDashboard: React.FC = () => {
     { id: 'MODERATION', label: 'Avis publiés', icon: Shield, group: 'Contenu' },
     { id: 'PLATFORM_FEEDBACK', label: 'Avis Haven', icon: MessageSquare, group: 'Contenu' },
     { id: 'LEGAL', label: 'Légal', icon: FileText, group: 'Contenu' },
+    { id: 'COMPLIANCE', label: 'Conformité', icon: Shield, group: 'Contenu' },
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
     HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read',
     LISTINGS: 'listings.read', USERS: 'members.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
-    MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read',
+    MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
   const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
   const tabGroups = [...new Set(adminTabs.map(tab => tab.group))];
@@ -724,6 +720,7 @@ export const AdminDashboard: React.FC = () => {
             tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
+          {activeTab === 'COMPLIANCE' && <AdminCompliance canGovern={myRole === 'PRINCIPAL'} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
             <AdminSupport myId={currentUser?.id} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
@@ -1373,6 +1370,7 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'LEGAL' && (
             <div className="space-y-8">
+              <LegalVersions />
               <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-4 sm:p-8">
                 <div className="flex items-center justify-between mb-8">
                   <div>
@@ -1467,6 +1465,13 @@ export const AdminDashboard: React.FC = () => {
                         placeholder="Ex. : Conditions générales de vente"
                       />
                     </div>
+                    <fieldset className="space-y-3 rounded-2xl border border-gray-100 p-4">
+                      <legend className="px-1 text-[11px] font-bold uppercase tracking-widest text-gray-400">Type de changement</legend>
+                      <label className="flex items-start gap-2 text-sm text-haven-ink"><input type="radio" name="legal-kind" className="mt-1" checked={legalEditForm.important === true} onChange={() => setLegalEditForm({ ...legalEditForm, important: true })} /><span><strong>Important</strong> : les membres concernés devront accepter la nouvelle version avant de réserver ou de publier.</span></label>
+                      <label className="flex items-start gap-2 text-sm text-haven-ink"><input type="radio" name="legal-kind" className="mt-1" checked={legalEditForm.important === false} onChange={() => setLegalEditForm({ ...legalEditForm, important: false })} /><span><strong>Mineur</strong> (correction, précision) : les membres en sont simplement informés.</span></label>
+                      <textarea value={legalEditForm.summary || ''} onChange={event => setLegalEditForm({ ...legalEditForm, summary: event.target.value })} rows={3} maxLength={1000} placeholder="Résumé des changements montré aux membres (obligatoire pour un changement important)" className="w-full rounded-xl border border-gray-200 p-3 text-sm" />
+                      <p className="text-xs text-gray-500">Chaque enregistrement est archivé comme une version, consultable dans Conformité, avec qui l’a acceptée.</p>
+                    </fieldset>
                     <div className="space-y-2">
                       <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest ml-1">Contenu du document</label>
                       <div className="bg-gray-50 rounded-2xl overflow-hidden border border-gray-100 focus-within:border-haven-red transition-all">

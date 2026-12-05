@@ -2,7 +2,7 @@
 // where the site, the footer and the booking window read them.
 //   node scripts/legal-documents.mjs check     converts every document and lists what is still to complete (read only)
 //   node scripts/legal-documents.mjs preview   writes the HTML next to the sources, in docs/juridique/apercu/ (read only)
-//   node scripts/legal-documents.mjs publish   publishes the documents to Firestore (production content: only once validated)
+//   node scripts/legal-documents.mjs publish --resume "…" | --mineur   publishes the documents to Firestore and archives a version (production content: only once validated)
 // The "BROUILLON" box at the top of each source is internal and never published.
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -95,9 +95,20 @@ if (command === 'check' || command === 'preview') {
   const config = JSON.parse(readFileSync(new URL('../firebase-applet-config.json', import.meta.url), 'utf8'));
   const db = getFirestore(initializeApp({ credential: applicationDefault(), projectId: config.projectId }), config.firestoreDatabaseId);
   const at = new Date().toISOString();
+  // Lot 7: each publication is also archived as a version. Important by default (members accept it again before
+  // booking or publishing); --mineur makes it a simple information; --resume "…" gives the summary shown to members.
+  const { createHash } = await import('node:crypto');
+  const important = !process.argv.includes('--mineur');
+  const summaryIndex = process.argv.indexOf('--resume');
+  const summary = summaryIndex > 0 ? String(process.argv[summaryIndex + 1] || '') : '';
+  if (important && summary.trim().length < 10) {
+    console.error('Un changement important demande un résumé pour les membres : --resume "Ce qui change…" (ou --mineur pour une simple correction).');
+    process.exit(1);
+  }
   for (const doc of converted) {
     await db.collection('settings').doc(doc.id).set({ id: doc.id, title: doc.title, content: doc.html, lastUpdated: at, updatedBy: 'scripts/legal-documents.mjs' });
-    console.log(`Publié : ${doc.title}`);
+    await db.collection('legal_versions').doc(`${doc.id}__${at.replace(/[^0-9]/g, '')}`).set({ documentId: doc.id, version: at, title: doc.title, important, summary, publishedAt: at, publishedBy: 'scripts/legal-documents.mjs', contentHash: createHash('sha256').update(doc.html).digest('hex'), content: doc.html });
+    console.log(`Publié : ${doc.title}${important ? ' (changement important)' : ' (changement mineur)'}`);
   }
 } else {
   console.error('Commande inconnue. Utilisez check, preview ou publish.');

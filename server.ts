@@ -81,6 +81,8 @@ import { createFinanceControl } from './services/financeControlServer';
 import { InvoicingError } from './services/invoicing';
 import { createSupport, isSupportMailJob, SupportError } from './services/supportServer';
 import { createFlatshare, FlatshareError } from './services/flatshareServer';
+import { ComplianceError, createCompliance } from './services/complianceServer';
+import { bookingContractPdf } from './services/bookingContractPdf';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
@@ -387,6 +389,18 @@ async function recordFraudSignal(event: Stripe.Event) {
   if (fingerprint) await support.recordCard(userId, fingerprint);
 }
 const support = createSupport({ db: adminDb, notifyMail: () => void deliverReservationMail(), teamRecipient: () => teamMailRecipient(process.env) });
+// Set when the routes are registered: member erasure is shared by the RGPD routes and the retention sweep.
+let eraseMemberHook: ((uid: string) => Promise<void>) | null = null;
+const compliance = createCompliance({
+  db: adminDb, notifyMail: () => void deliverReservationMail(),
+  listAuthUsers: async () => {
+    const users: { uid: string; lastSignInTime?: string; creationTime?: string }[] = [];
+    let token: string | undefined;
+    do { const page = await adminAuth.listUsers(1000, token); users.push(...page.users.map(user => ({ uid: user.uid, lastSignInTime: user.metadata.lastSignInTime, creationTime: user.metadata.creationTime }))); token = page.pageToken; } while (token);
+    return users;
+  },
+  eraseMember: uid => { if (!eraseMemberHook) throw new Error('Effacement indisponible.'); return eraseMemberHook(uid); },
+});
 const flatshare = createFlatshare({
   db: adminDb, notifyMail: () => void deliverReservationMail(),
   revokeSessions: uid => adminAuth.revokeRefreshTokens(uid),
@@ -505,6 +519,8 @@ async function settleBookingPayment(receipt: PaymentReceipt, actorId?: string) {
     return { disposition: 'CONFIRM' as const, booking: { ...booking, ...prepared.bookingUpdate } };
   });
   if (result.disposition === 'CONFIRM') {
+    // Lot 7: the contract of the stay is frozen as soon as it is paid.
+    void compliance.freezeContract(receipt.bookingId).catch(error => console.error('Contract not frozen yet', error));
     // Money collected for this owner: the right moment to ask for their status and tax details, never earlier.
     void startOwnerTaxRequest(result.booking.ownerId).catch(() => console.error('Owner tax request will be retried.'));
     void deliverReservationMail();
@@ -789,7 +805,9 @@ async function deliverReservationMail() {
         let payloadSnapshot = await payloadRef.get();
         if (!payloadSnapshot.exists) {
           const payload = { from: emailFrom, to: recipient, ...(emailReplyTo ? { replyTo: emailReplyTo } : {}), ...selectMailContent(mail, selectedTemplate),
-            ...(receiptAttachment ? { attachments: [{ filename: `${receiptAttachment.id}.pdf`, content: (await paymentReceiptPdf(receiptAttachment)).toString('base64') }] } : {}) };
+            ...(receiptAttachment ? { attachments: [{ filename: `${receiptAttachment.id}.pdf`, content: (await paymentReceiptPdf(receiptAttachment)).toString('base64') },
+              // Lot 7: the contract of the stay on a durable medium, frozen at payment.
+              ...await compliance.contractFor(receiptAttachment.bookingId, { uid: '', admin: true }).then(async contract => [{ filename: `Haven-recapitulatif-${receiptAttachment!.bookingId}.pdf`, content: (await bookingContractPdf(contract)).toString('base64') }]).catch(() => [])] } : {}) };
           try { await payloadRef.create(payload); } catch (error) { if ((error as { code?: number }).code !== 6) throw error; }
           payloadSnapshot = await payloadRef.get();
         }
@@ -987,6 +1005,7 @@ async function startServer() {
 
   app.post('/api/bookings', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      try { await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); throw error; }
       const { id, listingId, roomId, startDate, endDate } = req.body || {};
       if (![id, listingId, roomId].every(value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)) ||
           typeof startDate !== 'string' || typeof endDate !== 'string' || !isBookableStay(startDate, endDate)) {
@@ -1082,6 +1101,7 @@ async function startServer() {
 
   app.post('/api/booking-series', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      try { await compliance.assertAcceptedForBooking(req.user!.uid); } catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); throw error; }
       try { assertCleaningPolicyAccepted(req.body?.cleaningPolicyVersion); assertDamageDepositAccepted(req.body?.depositPolicyVersion); } catch (error) { return sendApiError(res, 422, (error as Error).message); }
       const created = await recurringSeries.create(req.user!.uid, req.body || {});
       return res.status(201).json(created);
@@ -1692,7 +1712,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store');
       return res.json(await handler(admin, req) ?? { success: true });
     } catch (error) {
-      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError || error instanceof FlatshareError) return sendApiError(res, error.status, error.message);
+      if (error instanceof AdminFinanceError || error instanceof DamageClaimError || error instanceof BookingChangeError || error instanceof InvoicingError || error instanceof SupportError || error instanceof FlatshareError || error instanceof ComplianceError) return sendApiError(res, error.status, error.message);
       console.error('Admin finance action failed', error);
       return sendApiError(res, 503, 'L’action n’a pas pu aboutir. Réessayez dans quelques instants.');
     }
@@ -1742,6 +1762,39 @@ async function startServer() {
     const actor = await requireAdmin(req, res, 'admin.read'); if (!actor) return;
     try { res.json(await adminInbox(adminDb, actor.role)); }
     catch (error) { console.error('Admin inbox failed', error); sendApiError(res, 500, 'Impossible de charger les tâches pour le moment.'); }
+  });
+  // Lot 7: legal versions and acceptances, contract of each booking, retention, registers, DAC7.
+  app.get('/api/admin/legal/versions', sensitiveApiLimiter, requireAuth, financeRoute('content.read', async () => ({ versions: await compliance.versions(), stats: await compliance.acceptanceStats() })));
+  app.get('/api/admin/legal/versions/:key', sensitiveApiLimiter, requireAuth, financeRoute('content.read', (_admin, req) => compliance.versionContent(String(req.params.key))));
+  app.post('/api/admin/legal/publish', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => compliance.publish(admin, req.body || {})));
+  app.get('/api/admin/compliance/retention', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async () => { const plan = await compliance.retentionPlan(); return { ...plan, details: undefined }; }));
+  app.post('/api/admin/compliance/retention', sensitiveApiLimiter, requireAuth, financeRoute('governance', async (admin, req) => { const plan = await compliance.setRetention(admin, req.body?.enabled); return { ...plan, details: undefined }; }));
+  app.get('/api/admin/compliance/register', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async (_admin, req) => ({ entries: await compliance.register(req.query.kind === 'AUTHORITY' ? 'AUTHORITY' : 'BREACH') })));
+  app.post('/api/admin/compliance/register', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async (admin, req) => ({ entries: await compliance.addToRegister(admin, req.body || {}) })));
+  app.get('/api/admin/compliance/dac7', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async (_admin, req) => ({ lines: await compliance.dac7(Number(req.query.year)) })));
+  app.post('/api/admin/compliance/dac7/statements', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => compliance.sendDac7Statements(admin, Number(req.body?.year))));
+  app.get('/api/legal/pending', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); return res.json(await compliance.pendingFor(req.user!.uid)); }
+    catch { return sendApiError(res, 503, 'Les conditions sont momentanément indisponibles.'); }
+  });
+  app.get('/api/legal/versions/:key', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try { return res.json(await compliance.versionContent(String(req.params.key))); }
+    catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); return sendApiError(res, 503, 'Document indisponible.'); }
+  });
+  app.post('/api/legal/accept', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try { return res.json(await compliance.accept(req.user!.uid, req.body?.documentId, req.body?.version)); }
+    catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); return sendApiError(res, 503, 'Acceptation non enregistrée. Réessayez.'); }
+  });
+  // The contract of a stay, for the tenant, the owner, or an administrator allowed to read bookings.
+  app.get('/api/bookings/:bookingId/contract', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const admin = await adminWith(req, 'bookings.read');
+      const contract = await compliance.contractFor(String(req.params.bookingId), { uid: req.user!.uid, admin: Boolean(admin) });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="Haven-recapitulatif-${contract.bookingId}.pdf"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(await bookingContractPdf(contract));
+    } catch (error) { if (error instanceof ComplianceError) return sendApiError(res, error.status, error.message); console.error('Contract failed', error); return sendApiError(res, 503, 'Le récapitulatif est momentanément indisponible.'); }
   });
   // Lot 6: listing 360° file, corrections, archiving, occupants, common areas; member sanctions and account actions; collective damage.
   app.get('/api/admin/listings/:id/file', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', (_admin, req) => flatshare.listingFile(String(req.params.id))));
@@ -1943,6 +1996,7 @@ async function startServer() {
     ]);
     await adminAuth.deleteUser(id).catch(error => { if ((error as { code?: string }).code !== 'auth/user-not-found') throw error; });
   };
+  eraseMemberHook = uid => eraseMember(uid, false);
 
   app.get('/api/admin/users/:userId/export', sensitiveApiLimiter, requireAuth, financeRoute('members.rgpd', async (admin, req) => {
     const id = String(req.params.userId);
@@ -3213,6 +3267,9 @@ async function startServer() {
     void remindOwnerTaxRequests().catch(() => undefined);
     const taxReminderSweep = setInterval(() => void remindOwnerTaxRequests().catch(() => undefined), 60 * 60 * 1000);
     taxReminderSweep.unref();
+    // Lot 7: retention periods, only once a Principal administrator has switched them on.
+    const retentionSweep = setInterval(() => void compliance.applyRetention().catch(error => console.error('Retention sweep failed', error)), 24 * 3600_000);
+    retentionSweep.unref?.();
     const reviewSweep = setInterval(() => void finalizeExpiredStayReviews().catch(() => undefined), 60 * 60 * 1000);
     reviewSweep.unref();
   } else {

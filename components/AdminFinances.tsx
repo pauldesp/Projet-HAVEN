@@ -13,11 +13,12 @@ import { localDateKey } from '../services/stay';
 import { AdminDamageClaims } from './AdminDamageClaims';
 import { AdminCollectiveDamage } from './AdminCollectiveDamage';
 import { AdminInvoices, AdminLedger, AdminMargins, AdminReconciliation } from './AdminFinanceControl';
+import { AdminDac7 } from './AdminCompliance';
 import { recognisedRevenue, stayMoney, stripeUrl } from '../services/financeLedger';
 
 type Settlement = { bookingId: string; state: string; amountCents: number; stripeFeeCents?: number | null; havenRefundedCents?: number; adminHold?: boolean; holdReason?: string; error?: string; isTest?: boolean };
 type Data = { payments: Payment[]; settlements: Settlement[]; payouts: OwnerPayout[]; series: BookingSeries[]; taxRequests?: { ownerId: string; deadlineAt: string; remindersSent: number }[] };
-type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES' | 'LEDGER' | 'MARGINS' | 'CONTROL' | 'INVOICES';
+type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES' | 'LEDGER' | 'MARGINS' | 'CONTROL' | 'INVOICES' | 'DAC7';
 
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
@@ -132,7 +133,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
     </div>
 
     <nav className="flex flex-wrap gap-2" aria-label="Rubriques financières">
-      {([['MONTH', 'Le mois'], ['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions'], ['LEDGER', 'Registre'], ['MARGINS', 'Prévisions et marges'], ['CONTROL', 'Rapprochement Stripe'], ['INVOICES', 'Factures']] as [Section, string][]).map(([id, label]) => (
+      {([['MONTH', 'Le mois'], ['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions'], ['LEDGER', 'Registre'], ['MARGINS', 'Prévisions et marges'], ['CONTROL', 'Rapprochement Stripe'], ['INVOICES', 'Factures'], ['DAC7', 'DAC7']] as [Section, string][]).map(([id, label]) => (
         <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${section === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label}</button>
       ))}
     </nav>
@@ -193,6 +194,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
       {!installments.length && <li className="p-8 text-center text-sm text-gray-500">Aucune échéance en attente.</li>}
     </ul>}
 
+    {section === 'DAC7' && <AdminDac7 />}
     {section === 'DAMAGES' && <div className="space-y-4"><AdminCollectiveDamage listings={listings} onDone={() => setDamageRefresh(value => value + 1)} /><AdminDamageClaims key={damageRefresh} name={name} /></div>}
     {['LEDGER', 'MARGINS', 'CONTROL', 'INVOICES'].includes(section) && (() => {
       const props = { bookings, payments: data.payments, settlements: data.settlements as never, payouts: data.payouts, includeTests, name, title };
