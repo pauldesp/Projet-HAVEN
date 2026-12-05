@@ -53,7 +53,7 @@ export function AdminSupport({ myId, canWrite, onOpenMember, onOpenReport, onOpe
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-xl font-bold text-haven-ink">Support</h2>
-        <p className="mt-1 text-sm text-gray-500">Tous les signalements, incidents, contacts et alertes fraude, numérotés. Délais de prise en charge : urgent 1 h, séjour en cours 12 h, le reste 24 h ; un dossier en retard, de sécurité ou d’argent remonte au Principal par e-mail.</p>
+        <p className="mt-1 text-sm text-gray-500">Tous les signalements, contacts et alertes, numérotés (les incidents restent gérés par les propriétaires : onglet « Incidents (suivi) »). Délais de prise en charge : urgent 1 h, séjour en cours 12 h, le reste 24 h ; un dossier en retard, de sécurité ou d’argent remonte au Principal par e-mail.</p>
       </div>
       <button type="button" onClick={() => void load()} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><RefreshCw size={15} />Actualiser</button>
     </div>

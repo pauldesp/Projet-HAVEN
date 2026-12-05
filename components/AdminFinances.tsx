@@ -12,13 +12,13 @@ import { goodwillLimits, havenRefundedCents, paidAmount } from '../services/admi
 import { localDateKey } from '../services/stay';
 import { AdminDamageClaims } from './AdminDamageClaims';
 import { AdminCollectiveDamage } from './AdminCollectiveDamage';
-import { AdminInvoices, AdminLedger, AdminMargins, AdminReconciliation } from './AdminFinanceControl';
+import { AdminInvoices, AdminLedger, AdminReconciliation } from './AdminFinanceControl';
 import { AdminDac7 } from './AdminCompliance';
 import { recognisedRevenue, stayMoney, stripeUrl } from '../services/financeLedger';
 
 type Settlement = { bookingId: string; state: string; amountCents: number; stripeFeeCents?: number | null; havenRefundedCents?: number; adminHold?: boolean; holdReason?: string; error?: string; isTest?: boolean };
 type Data = { payments: Payment[]; settlements: Settlement[]; payouts: OwnerPayout[]; series: BookingSeries[]; taxRequests?: { ownerId: string; deadlineAt: string; remindersSent: number }[] };
-type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES' | 'LEDGER' | 'MARGINS' | 'CONTROL' | 'INVOICES' | 'DAC7';
+type Section = 'MONTH' | 'PAYMENTS' | 'INSTALLMENTS' | 'PAYOUTS' | 'DAMAGES' | 'LEDGER' | 'CONTROL' | 'INVOICES' | 'DAC7';
 
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
@@ -30,12 +30,11 @@ const shortDate = (value?: string) => value ? new Date(value.length === 10 ? `${
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 /** Money cockpit of the back office: month summary, payments and refunds, installments, payouts. */
-export function AdminFinances({ bookings, listings, users, canGovern = false }: { bookings: Booking[]; listings: Listing[]; users: User[]; canGovern?: boolean }) {
+export function AdminFinances({ bookings, listings, users, canGovern = false, includeTests = true }: { bookings: Booking[]; listings: Listing[]; users: User[]; canGovern?: boolean; includeTests?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [section, setSection] = useKeptState<Section>('finances-section', 'MONTH');
   const [month, setMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
-  const [includeTests, setIncludeTests] = useState(true);
   const [busy, setBusy] = useState('');
   const [refunding, setRefunding] = useState<Booking | null>(null);
   const [amount, setAmount] = useState('');
@@ -127,14 +126,18 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
         <p className="mt-1 text-sm text-gray-500">Encaissements, remboursements, échéances des séries et versements aux propriétaires.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} /> Inclure les tests et simulations</label>
         <button type="button" onClick={() => void load()} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink"><RefreshCw size={15} /> Actualiser</button>
       </div>
     </div>
 
-    <nav className="flex flex-wrap gap-2" aria-label="Rubriques financières">
-      {([['MONTH', 'Le mois'], ['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions'], ['LEDGER', 'Registre'], ['MARGINS', 'Prévisions et marges'], ['CONTROL', 'Rapprochement Stripe'], ['INVOICES', 'Factures'], ['DAC7', 'DAC7']] as [Section, string][]).map(([id, label]) => (
-        <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${section === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label}</button>
+    <nav className="space-y-2" aria-label="Rubriques financières">
+      {/* Two groups (Paul, 5 Dec 2026): daily operations, then accounting. Margins moved to Statistiques. */}
+      {([['Opérations', [['PAYMENTS', `Paiements (${paid.length})`], ['INSTALLMENTS', `Échéances (${installments.length})`], ['PAYOUTS', `Virements (${payouts.length})`], ['DAMAGES', 'Cautions']]],
+        ['Comptabilité', [['MONTH', 'Le mois'], ['LEDGER', 'Registre'], ['CONTROL', 'Rapprochement Stripe'], ['INVOICES', 'Factures'], ['DAC7', 'DAC7']]]] as [string, [Section, string][]][]).map(([group, items]) => (
+        <div key={group} className="flex flex-wrap items-center gap-2">
+          <span className="w-28 text-xs font-bold uppercase tracking-wide text-gray-500">{group}</span>
+          {items.map(([id, label]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${section === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label}</button>)}
+        </div>
       ))}
     </nav>
 
@@ -196,9 +199,9 @@ export function AdminFinances({ bookings, listings, users, canGovern = false }: 
 
     {section === 'DAC7' && <AdminDac7 />}
     {section === 'DAMAGES' && <div className="space-y-4"><AdminCollectiveDamage listings={listings} onDone={() => setDamageRefresh(value => value + 1)} /><AdminDamageClaims key={damageRefresh} name={name} /></div>}
-    {['LEDGER', 'MARGINS', 'CONTROL', 'INVOICES'].includes(section) && (() => {
+    {['LEDGER', 'CONTROL', 'INVOICES'].includes(section) && (() => {
       const props = { bookings, payments: data.payments, settlements: data.settlements as never, payouts: data.payouts, includeTests, name, title };
-      return section === 'LEDGER' ? <AdminLedger {...props} /> : section === 'MARGINS' ? <AdminMargins {...props} /> : section === 'CONTROL' ? <AdminReconciliation {...props} /> : <AdminInvoices {...props} canGovern={canGovern} />;
+      return section === 'LEDGER' ? <AdminLedger {...props} /> : section === 'CONTROL' ? <AdminReconciliation {...props} /> : <AdminInvoices {...props} canGovern={canGovern} />;
     })()}
 
     {section === 'PAYOUTS' && <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100">

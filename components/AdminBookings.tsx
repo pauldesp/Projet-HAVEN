@@ -18,12 +18,11 @@ type SortKey = 'startDate' | 'endDate' | 'listing' | 'tenant' | 'owner' | 'amoun
 const VIEWS: [View, string][] = [['CURRENT', 'En cours'], ['UPCOMING', 'À venir'], ['PAST', 'Terminés'], ['CANCELLED', 'Annulés'], ['ALL', 'Tous']];
 
 /** Every stay: current, upcoming, past or cancelled, sortable, with the stay file and Haven's exceptional actions. */
-export function AdminBookings({ bookings, listings, users, onOpenCase }: { bookings: Booking[]; listings: Listing[]; users: User[]; onOpenCase: (bookingId: string) => void }) {
+export function AdminBookings({ bookings, listings, users, onOpenCase, includeTests = true }: { bookings: Booking[]; listings: Listing[]; users: User[]; onOpenCase: (bookingId: string) => void; includeTests?: boolean }) {
   // Filters kept while you open a stay file or another section, and come back.
   const [search, setSearch] = useKeptState('bookings-search', '');
   const [view, setView] = useKeptState<View>('bookings-view', 'CURRENT');
   const [listingFilter, setListingFilter] = useKeptState('bookings-listing', '');
-  const [includeTests, setIncludeTests] = useKeptState('bookings-tests', true);
   const [sort, setSort] = useKeptState<{ key: SortKey; ascending: boolean }>('bookings-sort', { key: 'startDate', ascending: true });
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [reason, setReason] = useState('');
@@ -147,7 +146,6 @@ export function AdminBookings({ bookings, listings, users, onOpenCase }: { booki
           <option value="tenant:asc">Locataire (A → Z)</option>
         </select>
       </label>
-      <label className="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} />Inclure les tests</label>
     </div>
 
     <div className="flex flex-wrap items-center justify-between gap-3">

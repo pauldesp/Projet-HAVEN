@@ -34,7 +34,7 @@ function Block({ icon, title, children }: { icon: ReactNode; title: string; chil
   return <section className="rounded-2xl border border-gray-200 p-4 sm:p-5"><h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-haven-ink">{icon}{title}</h3>{children}</section>;
 }
 
-export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBooking, onOpenMember }: { listingId: string; users: User[]; canWrite: boolean; onClose: () => void; onOpenBooking: (id: string) => void; onOpenMember: (id: string) => void }) {
+export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBooking, onOpenMember, onReview }: { listingId: string; users: User[]; canWrite: boolean; onClose: () => void; onOpenBooking: (id: string) => void; onOpenMember: (id: string) => void; onReview?: () => void }) {
   const [data, setData] = useState<FileData | null>(null);
   const [date, setDate] = useState(() => localDateKey(new Date()));
   const [occupants, setOccupants] = useState<{ bookingId: string; roomName: string; tenantName: string; tenantId: string; startDate: string; endDate: string; occupant: string | null }[] | null>(null);
@@ -61,6 +61,10 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
         <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
       </header>
       {!data || !listing ? <p className="flex items-center gap-2 p-5 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Rassemblement de la fiche…</p> : <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        {status === 'PENDING' && canWrite && onReview && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">
+          <span>Cette annonce attend votre examen : photos, textes et cahier des charges, puis validation ou refus.</span>
+          <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white">Examiner et décider</button>
+        </div>}
         <div className="flex flex-wrap gap-2 text-sm">
           <Link to={`/listing/${listing.id}`} target="_blank" className="min-h-9 rounded-lg border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Voir l’annonce</Link>
           <Link to={`/owner/edit/${listing.id}`} target="_blank" className="min-h-9 rounded-lg border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Modifier ou bloquer des dates</Link>

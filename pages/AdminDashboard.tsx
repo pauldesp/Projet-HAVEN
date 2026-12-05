@@ -7,6 +7,7 @@ import { AdminListingFile } from '../components/AdminListingFile';
 import { AdminMemberActions } from '../components/AdminMemberActions';
 import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
 import { AdminGrowth } from '../components/AdminGrowth';
+import { AdminMarginsPage } from '../components/AdminFinanceControl';
 import { AdminSettings } from '../components/AdminSettings';
 import { AdminPeriodStats } from '../components/AdminPeriodStats';
 import { ContactConversation } from '../components/ContactConversation';
@@ -27,12 +28,10 @@ import { AdminMonitoring } from '../components/AdminMonitoring';
 import { AdminMemberFile } from '../components/AdminMemberFile';
 import { AdminReportCase } from '../components/AdminReportCase';
 import { AdminModeration, ListingModerationActions } from '../components/AdminModeration';
-import { AdminKpis } from '../components/AdminKpis';
 import { AdminAudience } from '../components/AdminAudience';
 import { AdminArticles } from '../components/AdminArticles';
 import { AdminListingReview } from '../components/AdminListingReview';
-import { Logo } from '../components/Logo';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -48,7 +47,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -604,6 +603,8 @@ export const AdminDashboard: React.FC = () => {
   const myRole = adminRoleOf(currentUser);
   const environment = useEnvironment();
   const inbox = useAdminInbox();
+  // One switch for test data across Réservations, Finances and Statistiques.
+  const [includeTests, setIncludeTests] = useKeptState('include-tests', true);
   /** Opens a section from a tile, a task or a notification, with the filter that shows what is waiting. */
   const openSection = (section: string, fromInbox = false) => {
     if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' }));
@@ -635,12 +636,33 @@ export const AdminDashboard: React.FC = () => {
     { id: 'COMPLIANCE', label: 'Conformité', icon: Shield, group: 'Contenu' },
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
-    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
+    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
     LISTINGS: 'listings.read', USERS: 'members.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
   const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
-  const tabGroups = [...new Set(adminTabs.map(tab => tab.group))];
+  // Simplified menu (Paul, 5 Dec 2026): 12 entries; related screens become tabs inside one entry.
+  type Tab = typeof activeTab;
+  const MENU: { key: string; label: string; icon: typeof Home; group: string; tabs: { id: Tab; label: string }[]; count?: number }[] = [
+    { key: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage', tabs: [{ id: 'HOME', label: 'Vue d’ensemble' }] },
+    { key: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage', tabs: [{ id: 'BOOKINGS', label: 'Réservations' }] },
+    { key: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'FINANCES', label: 'Finances' }] },
+    { key: 'STATS', label: 'Statistiques', icon: BarChart3, group: 'Pilotage', tabs: [{ id: 'OVERVIEW', label: 'Chiffres' }, { id: 'AUDIENCE', label: 'Audience' }, { id: 'MARGINS', label: 'Prévisions et marges' }] },
+    { key: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'GROWTH', label: 'Croissance' }] },
+    { key: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue', tabs: [{ id: 'LISTINGS', label: 'Annonces' }], count: pendingListings.length },
+    { key: 'USERS', label: 'Membres', icon: Users, group: 'Catalogue', tabs: [{ id: 'USERS', label: 'Membres' }], count: pendingUsers.length },
+    { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'Dossiers' }, { id: 'REPORTS', label: 'Signalements' }, { id: 'CONTACTS', label: 'Contacts' }, { id: 'INCIDENTS', label: 'Incidents (suivi)' }], count: newReports + pendingContacts.length },
+    { key: 'MONITORING', label: 'Surveillance', icon: AlertCircle, group: 'À traiter', tabs: [{ id: 'MONITORING', label: 'Surveillance' }] },
+    { key: 'ARTICLES', label: 'Articles', icon: Newspaper, group: 'Contenu', tabs: [{ id: 'ARTICLES', label: 'Articles' }] },
+    { key: 'REVIEWS', label: 'Avis', icon: MessageSquare, group: 'Contenu', tabs: [{ id: 'MODERATION', label: 'Avis publiés' }, { id: 'PLATFORM_FEEDBACK', label: 'Avis sur Haven' }] },
+    { key: 'LEGAL', label: 'Légal et conformité', icon: FileText, group: 'Contenu', tabs: [{ id: 'LEGAL', label: 'Documents' }, { id: 'COMPLIANCE', label: 'Conformité' }] },
+    { key: 'SETTINGS', label: 'Paramètres', icon: Shield, group: 'Réglages', tabs: [{ id: 'SETTINGS', label: 'Paramètres' }] },
+  ];
+  const menu = MENU.map(entry => ({ ...entry, tabs: entry.tabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance')) })).filter(entry => entry.tabs.length);
+  const tabGroups = [...new Set(menu.map(entry => entry.group))];
+  const activeEntry = menu.find(entry => entry.tabs.some(tab => tab.id === activeTab)) || menu[0];
+  const openEntry = (key: string) => { const entry = menu.find(item => item.key === key); if (entry) { setActiveTab(entry.tabs[0].id); window.scrollTo({ top: 0 }); } };
+  void adminTabs;
 
   const detailUser = userDetailModal.user;
   const canApproveDetailUser = detailUser?.role === UserRole.ADMIN || Boolean(
@@ -656,58 +678,46 @@ export const AdminDashboard: React.FC = () => {
           <span className="flex-1"><span className="block font-heading text-lg leading-tight text-haven-ink">Back-office</span><span className="block text-xs text-haven-stone">Rôle : {myRole ? ADMIN_ROLE_LABELS[myRole].label : '—'}</span></span>
           <AdminNotificationsButton inbox={inbox} onOpen={section => openSection(section, true)} />
         </div>
-        {environment && <p className={`mb-5 rounded-xl px-3 py-2 text-xs font-semibold ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}</p>}
+        {environment && <div className={`mb-5 rounded-xl px-3 py-2 text-xs font-semibold ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}
+          <label className="mt-1.5 flex items-center gap-2 font-normal"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} />Afficher les données de test</label></div>}
         <nav aria-label="Sections du back-office" className="space-y-5">
           {tabGroups.map(group => <div key={group}>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-widest text-haven-stone/80">{group}</p>
             <ul className="mt-1.5 space-y-0.5">
-              {adminTabs.filter(tab => tab.group === group).map(tab => <li key={tab.id}>
-                <button type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? 'page' : undefined}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors ${activeTab === tab.id ? 'bg-haven-navy font-semibold text-white' : 'text-haven-ink hover:bg-gray-100'}`}>
-                  <tab.icon size={16} aria-hidden="true" className={activeTab === tab.id ? 'text-white' : 'text-haven-stone'} />
-                  <span className="flex-1 text-left">{tab.label}</span>
-                  {tab.count ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${activeTab === tab.id ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{tab.count}</span> : null}
+              {menu.filter(entry => entry.group === group).map(entry => { const current = entry.key === activeEntry?.key; return <li key={entry.key}>
+                <button type="button" onClick={() => openEntry(entry.key)} aria-current={current ? 'page' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors ${current ? 'bg-haven-navy font-semibold text-white' : 'text-haven-ink hover:bg-gray-100'}`}>
+                  <entry.icon size={16} aria-hidden="true" className={current ? 'text-white' : 'text-haven-stone'} />
+                  <span className="flex-1 text-left">{entry.label}</span>
+                  {entry.count ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${current ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{entry.count}</span> : null}
                 </button>
-              </li>)}
+              </li>; })}
             </ul>
           </div>)}
         </nav>
       </aside>
 
       <div className="min-w-0 flex-1">
-      <div className="bg-gray-900 pt-6 pb-24 md:pt-12 md:pb-32 px-4 sm:px-6 lg:hidden border-b-4 border-haven-red">
-        <div className="max-w-7xl mx-auto flex justify-between items-center">
-          <div className="flex items-center gap-8">
-            <Link to="/" className="hidden md:block">
-              <Logo className="h-10 w-auto opacity-80 hover:opacity-100 transition-opacity" white />
-            </Link>
-            <div className="h-10 w-px bg-white/10 hidden md:block"></div>
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <div className="p-1.5 bg-haven-red rounded shadow-lg">
-                  <Shield className="text-white" size={18} />
-                </div>
-                <h1 className="font-heading font-normal text-xl md:text-2xl text-white tracking-tight">Back-Office Admin</h1>
-              </div>
-              <p className="hidden md:block text-gray-500 text-xs font-medium uppercase tracking-widest">Console de Pilotage HAVEN</p>
-            </div>
-          </div>
-          <AdminNotificationsButton inbox={inbox} tone="dark" onOpen={section => openSection(section, true)} />
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-20 lg:mt-0 lg:py-8">
+      <div className="max-w-7xl mx-auto px-4 pt-4 sm:px-6 lg:px-8 lg:py-8">
         
-        {environment && <p className={`mb-3 rounded-xl px-3 py-2 text-xs font-semibold lg:hidden ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>{environment.label}</p>}
-        <label className="mb-6 block lg:hidden">
-          <span className="sr-only">Section du back-office</span>
-          <select value={activeTab} onChange={event => setActiveTab(event.target.value as typeof activeTab)}
-            className="w-full rounded-xl border border-gray-100 bg-white px-4 py-3 font-bold text-haven-ink shadow-xl shadow-black/5 outline-none">
-            {tabGroups.map(group => <optgroup key={group} label={group}>
-              {adminTabs.filter(tab => tab.group === group).map(tab => <option key={tab.id} value={tab.id}>{tab.label}{tab.count ? ` (${tab.count})` : ''}</option>)}
-            </optgroup>)}
-          </select>
-        </label>
+        {environment && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold lg:hidden ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}><span>{environment.label}</span>
+          <label className="flex items-center gap-2 font-normal"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} />Données de test</label></div>}
+        <div className="mb-4 flex items-center gap-2 lg:hidden">
+          <label className="block flex-1">
+            <span className="sr-only">Section du back-office</span>
+            <select value={activeEntry?.key} onChange={event => openEntry(event.target.value)}
+              className="w-full rounded-xl border border-gray-100 bg-white px-4 py-3 font-bold text-haven-ink shadow-xl shadow-black/5 outline-none">
+              {tabGroups.map(group => <optgroup key={group} label={group}>
+                {menu.filter(entry => entry.group === group).map(entry => <option key={entry.key} value={entry.key}>{entry.label}{entry.count ? ` (${entry.count})` : ''}</option>)}
+              </optgroup>)}
+            </select>
+          </label>
+          <AdminNotificationsButton inbox={inbox} onOpen={section => openSection(section, true)} />
+        </div>
+        {activeEntry && activeEntry.tabs.length > 1 && <nav aria-label={`Onglets ${activeEntry.label}`} className="mb-6 flex flex-wrap gap-2">
+          {activeEntry.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
+            className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${activeTab === tab.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink'}`}>{tab.label}</button>)}
+        </nav>}
 
         <div className="space-y-8 animate-fade-in-up">
           
@@ -884,14 +894,7 @@ export const AdminDashboard: React.FC = () => {
                           </td>
                           <td data-label="Actions" className="p-6">
                             <div className="flex flex-wrap items-center gap-2">
-                              <button 
-                                onClick={() => { setError(null); setListingReview(listing); }}
-                                className="p-2 text-gray-400 hover:text-haven-ink hover:bg-gray-100 rounded-lg transition-all"
-                                title="Examiner l’annonce"
-                              >
-                                <Eye size={16} />
-                              </button>
-                              <button type="button" onClick={() => setListingFileId(listing.id)} className="min-h-9 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche</button>
+                              <button type="button" onClick={() => setListingFileId(listing.id)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${listing.status === 'PENDING' && !listing.awaitingPayouts ? 'bg-haven-navy text-white' : 'border border-gray-200 text-haven-ink hover:bg-gray-50'}`}>{listing.status === 'PENDING' && !listing.awaitingPayouts ? 'Examiner' : 'Fiche'}</button>
                               <ListingModerationActions listing={listing} />
                             </div>
                           </td>
@@ -1345,13 +1348,13 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'BOOKINGS' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
-              <AdminBookings bookings={bookings} listings={listings} users={users} onOpenCase={setCaseBookingId} />
+              <AdminBookings bookings={bookings} listings={listings} users={users} onOpenCase={setCaseBookingId} includeTests={includeTests} />
             </div>
           )}
 
           {activeTab === 'FINANCES' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
-              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} />
+              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} />
             </div>
           )}
 
@@ -1518,297 +1521,8 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'AUDIENCE' && <AdminAudience listings={listings} />}
           {activeTab === 'ARTICLES' && <AdminArticles />}
-          {activeTab === 'OVERVIEW' && <AdminKpis bookings={bookings} listings={listings} />}
-          {activeTab === 'OVERVIEW' && <AdminPeriodStats />}
-          {activeTab === 'OVERVIEW' && (() => {
-            // Stats Calculations
-            const nonCancelledBookings = bookings.filter(b => b.status !== 'CANCELLED');
-            const totalProcessed = nonCancelledBookings.reduce((sum, b) => sum + (b.totalPrice || 0), 0);
-            const platformCommissions = nonCancelledBookings.reduce((sum, b) => sum + (b.platformFee || 0), 0);
-            
-            const totalRoomsCount = listings
-              .filter(l => l.status === 'APPROVED')
-              .reduce((sum, l) => sum + (l.rooms?.length || 0), 0);
-              
-            // Rooms occupied tonight (a paid stay covering today), not every booking ever confirmed.
-            const tonight = new Date().toISOString().slice(0, 10);
-            const occupiedRooms = new Set(bookings.filter(b => (b.status === 'CONFIRMED' || b.status === 'COMPLETED') && b.paymentStatus === 'PAID' && b.startDate <= tonight && b.endDate > tonight).map(b => `${b.listingId}_${b.roomId}`)).size;
-            const occupancyRate = totalRoomsCount > 0 
-              ? Math.round((occupiedRooms / totalRoomsCount) * 100) 
-              : 0;
-
-            const pendingCount = bookings.filter(b => b.status === 'PENDING').length;
-            const confirmedCount = bookings.filter(b => b.status === 'CONFIRMED').length;
-            const completedCount = bookings.filter(b => b.status === 'COMPLETED').length;
-            const cancelledCount = bookings.filter(b => b.status === 'CANCELLED').length;
-            
-            const cityMap: Record<string, number> = {};
-            listings.forEach(l => {
-              const bCount = bookings.filter(b => b.listingId === l.id && b.status !== 'CANCELLED').length;
-              if (bCount > 0) {
-                cityMap[l.city] = (cityMap[l.city] || 0) + bCount;
-              }
-            });
-            
-            const cityStats = Object.entries(cityMap)
-              .map(([name, count]) => ({ name, count }))
-              .sort((a, b) => b.count - a.count)
-              .slice(0, 5);
-
-            const monthNames = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
-            const monthlyStatsMap: Record<string, number> = {};
-            
-            const dStr = new Date();
-            for (let i = 5; i >= 0; i--) {
-              const mIdx = (dStr.getMonth() - i + 12) % 12;
-              monthlyStatsMap[monthNames[mIdx]] = 0;
-            }
-            
-            nonCancelledBookings.forEach(b => {
-              if (b.createdAt) {
-                const bDate = new Date(b.createdAt);
-                const bMonth = monthNames[bDate.getMonth()];
-                if (bMonth in monthlyStatsMap) {
-                  monthlyStatsMap[bMonth] += b.platformFee || 0;
-                }
-              }
-            });
-
-            const monthlyRevenueData = Object.entries(monthlyStatsMap).map(([month, amount]) => ({
-              month,
-              amount: Math.round(amount)
-            }));
-
-            const maxMonthlyAmount = Math.max(...monthlyRevenueData.map(v => v.amount), 100);
-
-            return (
-              <div className="space-y-10 animate-fade-in">
-                {/* 1. Bento Grid - Quantitative Stats */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-6">
-                  {/* Card 1: Users */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl">
-                        <Users size={20} />
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Utilisateurs</span>
-                    </div>
-                    <div className="text-4xl font-heading font-normal text-haven-ink">{users.length}</div>
-                    <div className="flex items-center gap-1.5 mt-2 text-xs text-haven-stone">
-                      <span className="font-bold text-green-600">{users.filter(u => u.status === 'APPROVED').length} active</span> • {pendingUsers.length} à examiner
-                    </div>
-                  </div>
-
-                  {/* Card 2: Listings */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="p-3 bg-haven-red/5 text-haven-red rounded-2xl">
-                        <Home size={20} />
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Chambres en Coloc</span>
-                    </div>
-                    <div className="text-4xl font-heading font-normal text-haven-ink">{totalRoomsCount}</div>
-                    <div className="flex items-center gap-1.5 mt-2 text-xs text-haven-stone">
-                      <span className="font-bold text-haven-red">{listings.length} propriétés</span> dans {new Set(listings.map(l => l.city)).size} villes
-                    </div>
-                  </div>
-
-                  {/* Card 3: Bookings */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
-                        <Calendar size={20} />
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Réservations</span>
-                    </div>
-                    <div className="text-4xl font-heading font-normal text-haven-ink">{bookings.length}</div>
-                    <div className="flex items-center gap-1.5 mt-2 text-xs text-haven-stone">
-                      <span className="font-bold text-green-600">{confirmedCount + completedCount} confirmées</span> • {pendingCount} en attente
-                    </div>
-                  </div>
-
-                  {/* Card 4: Occ Rate */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <div className="p-3 bg-teal-50 text-teal-600 rounded-2xl">
-                          <CheckCircle size={20} />
-                        </div>
-                        <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Taux d'occupation</span>
-                      </div>
-                      <span className="font-heading font-normal text-lg text-teal-600">{occupancyRate}%</span>
-                    </div>
-                    <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden mb-2">
-                      <div className="bg-teal-600 h-2.5 rounded-full transition-all duration-1000" style={{ width: `${occupancyRate}%` }}></div>
-                    </div>
-                    <p className="text-xs text-haven-stone">{occupiedRooms} chambre{occupiedRooms > 1 ? 's' : ''} occupée{occupiedRooms > 1 ? 's' : ''} ce soir / {totalRoomsCount} au total</p>
-                  </div>
-
-                  {/* Card 5: Finance Volume */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl">
-                        <TrendingUp size={20} />
-                      </div>
-                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Volume Financier</span>
-                    </div>
-                    <div className="text-4xl font-heading font-normal text-haven-ink">{totalProcessed.toLocaleString('fr-FR')} €</div>
-                    <p className="text-xs text-haven-stone mt-2">Transit sécurisé Stripe (cartes + comptes)</p>
-                  </div>
-
-                  {/* Card 6: Commission Revenues */}
-                  <div className="bg-white p-6 rounded-3xl shadow-card border border-gray-100 lg:col-span-2 bg-gradient-to-tr from-green-50 to-emerald-50/50 border-green-100">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="p-3 bg-green-600 text-white rounded-2xl shadow-md shadow-green-600/10">
-                        <TrendingUp size={20} />
-                      </div>
-                      <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-widest">Revenus commissions (15%)</span>
-                    </div>
-                    <div className="text-4xl font-heading font-normal text-emerald-950">{platformCommissions.toLocaleString('fr-FR')} €</div>
-                    <p className="text-xs text-emerald-700 mt-2 font-bold mb-1">Marge brute accumulée HAVEN</p>
-                  </div>
-                </div>
-
-                {/* 2. Visual Graphs & Charts */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                  {/* Left Graph: Commissions evolution */}
-                  <div className="bg-white p-5 sm:p-10 rounded-[2rem] border border-gray-100 shadow-premium lg:col-span-7 flex flex-col justify-between">
-                    <div>
-                      <h3 className="font-heading font-normal text-2xl text-haven-ink leading-none mb-1">Marges brutes récoltées (15%)</h3>
-                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-8">Évolution mensuelle des commissions</p>
-                    </div>
-
-                    <div className="flex items-end justify-between h-64 px-4 pt-6 pb-2 border-b border-gray-100">
-                      {monthlyRevenueData.map((data, idx) => {
-                        const heightPercent = Math.max(8, Math.round((data.amount / maxMonthlyAmount) * 100));
-                        return (
-                          <div key={idx} className="flex flex-col items-center flex-1 group relative">
-                            {/* Hover Tooltip */}
-                            <div className="absolute -top-12 bg-gray-900 text-white text-[11px] px-3 py-1.5 rounded-xl opacity-0 group-hover:opacity-100 transition-all pointer-events-none whitespace-nowrap shadow-xl z-20">
-                              <span className="font-bold">{data.amount.toLocaleString('fr-FR')} €</span> de frais
-                            </div>
-                            {/* Bar styling */}
-                            <div 
-                              className="w-12 bg-haven-navy rounded-t-xl group-hover:bg-haven-red transition-all cursor-pointer relative shadow-inner overflow-hidden"
-                              style={{ height: `${heightPercent}%` }}
-                            >
-                              <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent"></div>
-                            </div>
-                            <span className="text-xs text-haven-stone font-bold mt-4">{data.month}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Right Graphics: Distribution & Active regions */}
-                  <div className="lg:col-span-5 space-y-8">
-                    {/* Progress distribution */}
-                    <div className="bg-white p-4 sm:p-8 rounded-[2rem] border border-gray-100 shadow-premium space-y-6">
-                      <div>
-                        <h4 className="font-heading font-normal text-xl text-haven-ink leading-none mb-1">États des Réservations</h4>
-                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Répartition sectorielle globale</p>
-                      </div>
-
-                      <div className="space-y-4 pt-2">
-                        {[
-                          { label: 'Confirmées', count: confirmedCount, color: 'bg-green-600', text: 'text-green-600' },
-                          { label: 'Terminées', count: completedCount, color: 'bg-blue-600', text: 'text-blue-600' },
-                          { label: 'En attente', count: pendingCount, color: 'bg-amber-500', text: 'text-amber-500' },
-                          { label: 'Annulées', count: cancelledCount, color: 'bg-red-500', text: 'text-red-500' }
-                        ].map((item, idx) => {
-                          const percent = bookings.length > 0 ? Math.round((item.count / bookings.length) * 100) : 0;
-                          return (
-                            <div key={idx} className="space-y-1.5">
-                              <div className="flex justify-between text-xs font-bold text-haven-ink">
-                                <span>{item.label}</span>
-                                <span className={item.text}>{item.count} ({percent}%)</span>
-                              </div>
-                              <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                                <div className={`${item.color} h-2 rounded-full`} style={{ width: `${percent}%` }}></div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Active cities */}
-                    <div className="bg-white p-4 sm:p-8 rounded-[2rem] border border-gray-100 shadow-premium space-y-6">
-                      <div>
-                        <h4 className="font-heading font-normal text-xl text-haven-ink leading-none mb-1">Top villes</h4>
-                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">Activité locative par ville</p>
-                      </div>
-
-                      <div className="space-y-4">
-                        {cityStats.length > 0 ? (
-                          cityStats.map((city, idx) => {
-                            const totalCleanBookings = bookings.filter(b => b.status !== 'CANCELLED').length;
-                            const share = totalCleanBookings > 0 ? Math.round((city.count / totalCleanBookings) * 100) : 0;
-                            return (
-                              <div key={idx} className="flex justify-between items-center text-xs pb-3 border-b border-gray-50 last:border-0 last:pb-0">
-                                <span className="font-bold text-haven-ink">{city.name}</span>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-gray-400 font-medium">{city.count} réservation(s)</span>
-                                  <span className="bg-teal-50 text-teal-700 px-2 py-0.5 font-bold uppercase text-[11px] rounded">{share}%</span>
-                                </div>
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="text-center py-6 text-xs text-gray-400 font-bold">
-                            Aucune réservation active pour le moment
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Session Debug block */}
-                <div className="bg-gray-950 rounded-[2rem] p-5 sm:p-10 text-white shadow-premium relative overflow-hidden">
-                  <div className="absolute top-0 right-0 p-5 sm:p-12 opacity-10">
-                    <Shield size={200} />
-                  </div>
-                  <div className="relative z-10">
-                    <h3 className="font-heading font-normal text-2xl mb-8 flex items-center gap-3">
-                      <Shield className="text-haven-red" /> Informations administrateur et mode de réservation
-                    </h3>
-                    <div className="grid md:grid-cols-2 gap-12">
-                      <div className="space-y-6">
-                        <div className="flex justify-between items-center py-3 border-b border-white/10 text-sm">
-                          <span className="text-gray-400">UID Super-Admin</span>
-                          <span className="font-mono text-xs">{currentUser?.id}</span>
-                        </div>
-                        <div className="flex justify-between items-center py-3 border-b border-white/10 text-sm">
-                          <span className="text-gray-400">Rôle de Session</span>
-                          <span className="bg-haven-red px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-widest">{currentUser?.role}</span>
-                        </div>
-                        <div className="flex justify-between items-center py-3 border-b border-white/10 text-sm">
-                          <span className="text-gray-400">Email</span>
-                          <span className="text-sm">{currentUser?.email}</span>
-                        </div>
-                      </div>
-                      <div className="space-y-6 text-sm">
-                        <div className="flex justify-between items-center py-3 border-b border-white/10">
-                          <span className="text-gray-400">Session Firebase</span>
-                          <span className="text-green-400 font-bold">ACTIVE (TEMPS RÉEL)</span>
-                        </div>
-                        <div className="flex justify-between items-center py-3 border-b border-white/10">
-                          <span className="text-gray-400">Règles Firestore</span>
-                          <span className="text-green-400 font-bold">SÉCURISÉES (ABAC)</span>
-                        </div>
-                        <div className="flex justify-between items-center py-3 border-b border-white/10">
-                          <span className="text-gray-400">Horloge du serveur</span>
-                          <span>{new Date().toLocaleTimeString('fr-FR')}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {activeTab === 'OVERVIEW' && <AdminPeriodStats bookings={bookings} listings={listings} includeTests={includeTests} />}
+          {activeTab === 'MARGINS' && <AdminMarginsPage bookings={bookings} listings={listings} users={users} includeTests={includeTests} />}
         </div>
       </div>
 
@@ -1887,7 +1601,7 @@ export const AdminDashboard: React.FC = () => {
       {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onStatus={async (status, note) => { await apiService.reports.updateStatus(caseReportId, status, note || undefined); }}
         onOpenFinances={() => { setCaseReportId(null); setActiveTab('FINANCES'); }} />}
-      {listingFileId && <AdminListingFile listingId={listingFileId} users={users} canWrite={roleCan(myRole, 'listings.write')} onClose={() => setListingFileId(null)} onOpenBooking={id => { setListingFileId(null); setCaseBookingId(id); }} onOpenMember={userId => void openUserDetailModal(userId)} />}
+      {listingFileId && <AdminListingFile listingId={listingFileId} users={users} canWrite={roleCan(myRole, 'listings.write')} onReview={() => { const listing = listings.find(item => item.id === listingFileId); if (listing) { setListingFileId(null); setError(null); setListingReview(listing); } }} onClose={() => setListingFileId(null)} onOpenBooking={id => { setListingFileId(null); setCaseBookingId(id); }} onOpenMember={userId => void openUserDetailModal(userId)} />}
       {caseBookingId && <AdminReportCase key={caseBookingId} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={setCaseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onOpenFinances={() => { setCaseBookingId(null); setActiveTab('FINANCES'); }} />}
       {userDetailModal.isOpen && (

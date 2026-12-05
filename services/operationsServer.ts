@@ -148,10 +148,10 @@ export function createOperations(deps: {
   async function runs() { return (await db.collection('automation_runs').orderBy('at', 'desc').limit(30).get()).docs.map(doc => doc.data()); }
 
   // ---- Statistics and price advice ----
-  async function stats(from: string, to: string) {
+  async function stats(from: string, to: string, includeTests = true) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to <= from || Date.parse(to) - Date.parse(from) > 400 * 86_400_000) throw new OperationsError('Période invalide (13 mois au plus).');
     const [bookings, listings] = await Promise.all([db.collection('bookings').get(), db.collection('listings').get()]);
-    return periodStats(bookings.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Booking), listings.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Listing), from, to);
+    return periodStats(bookings.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Booking).filter(item => includeTests || !(item.paymentIsTest || item.paymentProvider === 'SIMULATION')), listings.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Listing), from, to);
   }
   async function advice(listingId: string) {
     const [listingSnap, all, bookings] = await Promise.all([db.collection('listings').doc(listingId).get(), db.collection('listings').get(), db.collection('bookings').where('listingId', '==', listingId).get()]);

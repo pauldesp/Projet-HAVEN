@@ -68,12 +68,12 @@ export function PhotoLightbox({ photos, initialIndex, onClose }: PhotoLightboxPr
       role="dialog"
       aria-modal="true"
       aria-label="Photos du logement"
-      className="fixed inset-0 z-[120] flex flex-col bg-haven-navy/95 text-white touch-pinch-zoom"
+      className="fixed inset-0 z-[120] flex flex-col bg-neutral-950 text-white touch-pinch-zoom"
       onKeyDown={handleKeyDown}
       onClick={onClose}
     >
       <div className="flex shrink-0 items-center justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:p-5">
-        <p className="pl-2 text-sm font-bold" aria-live="polite">{index + 1} / {photos.length}</p>
+        <p className="pl-2 text-sm font-medium text-white/70" aria-live="polite">{index + 1} / {photos.length}</p>
         <button ref={closeRef} type="button" aria-label="Fermer les photos" className={controlClass} onClick={onClose}><X size={22} aria-hidden="true" /></button>
       </div>
 
@@ -90,7 +90,7 @@ export function PhotoLightbox({ photos, initialIndex, onClose }: PhotoLightboxPr
               alt={`Photo ${position + 1} sur ${photos.length} du logement`}
               draggable={false}
               loading={Math.abs(position - index) <= 1 ? 'eager' : 'lazy'}
-              className="max-h-full max-w-full rounded-xl object-contain"
+              className="max-h-full max-w-full rounded-md object-contain"
               onClick={event => event.stopPropagation()}
             />
           </div>)}

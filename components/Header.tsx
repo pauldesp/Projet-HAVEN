@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { UserRole } from '../types';
 import { Button } from './Button';
 import { Globe, LayoutDashboard, ChevronDown, ArrowRight, LogOut, User as UserIcon, Settings, Shield, MessageSquare, UserRoundCog, ArrowRightLeft } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Logo } from './Logo';
 import { useLanguage } from '../contexts/LanguageContext';
 import { Language } from '../services/translations';
@@ -29,6 +29,8 @@ export const Header: React.FC = () => {
     return () => window.removeEventListener('scroll', update);
   }, []);
   
+  // In the back office the language choice and the link to it are of no use (Paul, 5 Dec 2026).
+  const inBackOffice = useLocation().pathname.startsWith('/admin');
   const langRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -94,7 +96,7 @@ export const Header: React.FC = () => {
           </Link>
 
           <nav className="flex items-center gap-2 md:gap-8">
-            <div className="relative" ref={langRef}>
+            {!inBackOffice && <div className="relative" ref={langRef}>
               <Button 
                 variant="ghost" 
                 size="sm" 
@@ -110,7 +112,7 @@ export const Header: React.FC = () => {
                    <button onClick={() => handleLangChange('en')} className={`w-full text-left px-4 py-2 hover:bg-gray-50 text-sm ${language === 'en' ? 'font-bold text-haven-ink' : 'text-gray-600'}`}>English</button>
                 </div>
               )}
-            </div>
+            </div>}
             
             {currentUser && (
               <div className="flex items-center gap-2 md:gap-6 md:pl-6 md:border-l border-haven-gray">
@@ -131,7 +133,7 @@ export const Header: React.FC = () => {
                   </button>
                  )}
 
-                 {isAdmin && (
+                 {isAdmin && !inBackOffice && (
                    <Link 
                     to="/admin/dashboard"
                     className="hidden md:flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-full transition-all text-haven-red bg-haven-red/5 hover:bg-haven-red/10"

@@ -1849,7 +1849,7 @@ async function startServer() {
   app.post('/api/admin/operations/banner', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => operations.setBanner(admin, req.body || {})));
   app.post('/api/admin/operations/help', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => operations.saveHelp(admin, req.body?.questions)));
   app.post('/api/admin/operations/alerts', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.write', async (admin, req) => req.body?.test === true ? operations.testAlerts(req.body?.rules) : { alerts: await operations.setAlert(admin, req.body?.rule, req.body?.enabled) }));
-  app.get('/api/admin/operations/stats', sensitiveApiLimiter, requireAuth, financeRoute('stats.read', (_admin, req) => operations.stats(String(req.query.from || ''), String(req.query.to || ''))));
+  app.get('/api/admin/operations/stats', sensitiveApiLimiter, requireAuth, financeRoute('stats.read', (_admin, req) => operations.stats(String(req.query.from || ''), String(req.query.to || ''), req.query.tests !== '0')));
   app.get('/api/admin/listings/:id/price-advice', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', (_admin, req) => operations.advice(String(req.params.id))));
   // Lot 7: legal versions and acceptances, contract of each booking, retention, registers, DAC7.
   app.get('/api/admin/legal/versions', sensitiveApiLimiter, requireAuth, financeRoute('content.read', async () => ({ versions: await compliance.versions(), stats: await compliance.acceptanceStats() })));
