@@ -126,8 +126,10 @@ export const EditListing: React.FC = () => {
     }
     const saved = savedListing.current;
     // Only an owner's own changes go back to review; an administrator's correction does not.
-    const reviewAgain = Boolean(saved && needsNewReview(saved, listing)) && listing.ownerId === currentUser?.id;
-    if (reviewAgain && !await askConfirm({ title: 'Nouvelle vérification de l’annonce', message: 'Vous modifiez les textes, les photos ou l’adresse : Haven vérifiera de nouveau l’annonce. Elle sera masquée des recherches jusqu’à validation. Les réservations existantes ne sont pas concernées.', confirmLabel: 'Enregistrer' })) return;
+    // A refused listing corrected by its owner goes back to Haven's review on save.
+    const resubmit = saved?.status === 'REJECTED' && listing.ownerId === currentUser?.id;
+    const reviewAgain = (resubmit || Boolean(saved && needsNewReview(saved, listing))) && listing.ownerId === currentUser?.id;
+    if (reviewAgain && !resubmit && !await askConfirm({ title: 'Nouvelle vérification de l’annonce', message: 'Vous modifiez les textes, les photos ou l’adresse : Haven vérifiera de nouveau l’annonce. Elle sera masquée des recherches jusqu’à validation. Les réservations existantes ne sont pas concernées.', confirmLabel: 'Enregistrer' })) return;
     setIsSaving(true);
     try {
       const optimizedListing = await optimizeListingImages(normalizeListingPhotos(listing));
@@ -135,7 +137,7 @@ export const EditListing: React.FC = () => {
       const next: Listing = reviewAgain ? { ...optimizedListing, status: 'PENDING' } : optimizedListing;
       setListing(next);
       savedListing.current = next;
-      toast.success(reviewAgain ? 'Modifications envoyées : l’annonce sera remise en ligne après vérification par Haven.' : 'Annonce mise à jour avec succès !');
+      toast.success(resubmit ? 'Annonce corrigée et renvoyée à Haven pour une nouvelle vérification.' : reviewAgain ? 'Modifications envoyées : l’annonce sera remise en ligne après vérification par Haven.' : 'Annonce mise à jour avec succès !');
       guideSection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       console.error(e);
@@ -249,7 +251,7 @@ export const EditListing: React.FC = () => {
       <div className="max-w-4xl mx-auto px-4 md:px-0">
         
         {/* Header Section */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12">
+        <div className="flex flex-col md:flex-row md:flex-wrap justify-between items-start md:items-center gap-6 mb-12">
           <div className="flex items-center gap-4">
             <button 
               onClick={() => navigate(homePath)}
@@ -262,6 +264,10 @@ export const EditListing: React.FC = () => {
               <p className="text-haven-stone text-sm">Gestion rapide de votre bien : {listing.title}</p>
             </div>
           </div>
+          {listing.status === 'REJECTED' && listing.ownerId === currentUser?.id && <div role="status" className="w-full rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-800 md:order-last">
+            <p className="font-bold">Annonce refusée par Haven{listing.rejectionReason ? ` : ${listing.rejectionReason}` : ''}</p>
+            <p className="mt-1">Corrigez votre annonce puis enregistrez : elle sera renvoyée à Haven pour une nouvelle vérification.</p>
+          </div>}
           <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
              <Button variant="ghost" onClick={() => navigate(`/listing/${listing.id}`)} className="flex-1 md:flex-none">Aperçu</Button>
              <Button 

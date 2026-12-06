@@ -370,7 +370,8 @@ export const apiService = {
           bookingMode: 'INSTANT',
           ownerId: existingListing.ownerId,
           // Modified texts, photos or address of a published listing go back to Haven's review.
-          status: !isAdminEditor && needsNewReview(existingListing, listing) ? 'PENDING' : existingListing.status
+          // A refused listing saved again by its owner is sent back to review too.
+          status: !isAdminEditor && (needsNewReview(existingListing, listing) || existingListing.status === 'REJECTED') ? 'PENDING' : existingListing.status
         }));
         await setDoc(doc(db, 'listings', listing.id), normalizedListing);
         return normalizedListing;

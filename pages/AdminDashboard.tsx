@@ -35,7 +35,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
-import { LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Ban, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip } from '../components/AdminMemberHeader';
+import { AdminMemberDossier } from '../components/AdminMemberDossier';
+import { formatEuros } from '../services/money';
+import { LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -84,7 +87,7 @@ export const AdminDashboard: React.FC = () => {
     phone: '',
     city: '',
     role: 'ALL' as UserRole | 'ALL',
-    status: 'ALL' as UserStatus | 'ALL'
+    status: 'ALL' as UserStatus | 'ALL' | 'INCOMPLETE'
   });
   const [waitingReport, setWaitingReport] = useState<Report | null>(null);
   const [reportFilter, setReportFilter] = useKeptState<ReportStatus | 'ALL'>('reports-filter', 'NEW');
@@ -322,7 +325,11 @@ export const AdminDashboard: React.FC = () => {
   // Sorting logic for users
   const sortedUsers = [...users]
     .filter(u => {
-      const matchesStatus = userFilters.status === 'ALL' || (u.status || 'PENDING') === userFilters.status;
+      // "À examiner" holds only complete files sent for review; accounts still being filled in wait apart, like drafts.
+      const matchesStatus = userFilters.status === 'ALL'
+        || (userFilters.status === 'PENDING' ? isVerificationPending(u)
+          : userFilters.status === 'INCOMPLETE' ? u.role !== UserRole.ADMIN && (u.status || 'PENDING') === 'PENDING' && !isVerificationPending(u)
+          : (u.status || 'PENDING') === userFilters.status);
       const matchesRole = userFilters.role === 'ALL' || u.role === userFilters.role;
       const matchesFirstName = u.firstName.toLowerCase().includes(userFilters.firstName.toLowerCase());
       const matchesLastName = u.lastName.toLowerCase().includes(userFilters.lastName.toLowerCase());
@@ -538,9 +545,9 @@ export const AdminDashboard: React.FC = () => {
     setIsEditingLegal(true);
   };
 
-  const [residenceDocumentOpened, setResidenceDocumentOpened] = useState(false);
+  const [, setResidenceDocumentOpened] = useState(false);
   const [residenceLabel, setResidenceLabel] = useState('');
-  const [identityDocumentOpened, setIdentityDocumentOpened] = useState(false);
+  const [, setIdentityDocumentOpened] = useState(false);
   const [identityReviewConfirmed, setIdentityReviewConfirmed] = useState(false);
 
   const openUserDetailModal = async (userId: string) => {
@@ -926,7 +933,7 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-4 md:gap-6">
                       <div className="flex flex-wrap items-center gap-2 md:gap-4">
                         <div className="flex flex-wrap items-center gap-1 md:gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
-                          {(['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'BANNED'] as const).map(status => (
+                          {(['ALL', 'PENDING', 'INCOMPLETE', 'APPROVED', 'REJECTED', 'BANNED'] as const).map(status => (
                             <button
                               key={status}
                               onClick={() => setUserFilters(prev => ({ ...prev, status }))}
@@ -936,7 +943,7 @@ export const AdminDashboard: React.FC = () => {
                                 : 'text-gray-400 hover:text-gray-600'
                               }`}
                             >
-                              {status === 'ALL' ? 'Tous' : status === 'PENDING' ? 'En attente' : status === 'APPROVED' ? 'Approuvés' : status === 'REJECTED' ? 'Refusés' : 'Bannis'}
+                              {status === 'ALL' ? 'Tous' : status === 'PENDING' ? `À examiner${pendingUsers.length ? ` (${pendingUsers.length})` : ''}` : status === 'INCOMPLETE' ? 'Inscriptions incomplètes' : status === 'APPROVED' ? 'Approuvés' : status === 'REJECTED' ? 'Refusés' : 'Bannis'}
                             </button>
                           ))}
                         </div>
@@ -1539,10 +1546,11 @@ export const AdminDashboard: React.FC = () => {
         }} />}
       {waitingReport && <ReportOwnerWaitDialog key={waitingReport.id} report={waitingReport} onClose={() => setWaitingReport(null)} />}
       {listingReview && <AdminListingReview key={listingReview.id} listing={listingReview}
-        ownerName={getUserName(listingReview.ownerId)} processing={processingId === listingReview.id} error={error}
+        owner={users.find(member => member.id === listingReview.ownerId)} ownerName={getUserName(listingReview.ownerId)} processing={processingId === listingReview.id} error={error}
         onClose={() => setListingReview(null)}
         onApprove={() => void handleUpdateStatus(listingReview.id, 'APPROVED')}
-        onReject={() => openRejectionModal('LISTING', listingReview.id)}
+        onReject={reason => void handleUpdateStatus(listingReview.id, 'REJECTED', reason)}
+        onOpenOwner={() => void openUserDetailModal(listingReview.ownerId)}
         onEdit={() => navigate(`/owner/edit/${listingReview.id}`)}
         onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'LISTING', id: listingReview.id, label: listingReview.title, revoke: Boolean(listingReview.verificationException) }) : undefined} />}
 
@@ -1607,23 +1615,11 @@ export const AdminDashboard: React.FC = () => {
       {userDetailModal.isOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-haven-navy/60 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-4xl max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in">
+            {userDetailModal.user && !userDetailModal.isLoading ? <AdminMemberHeader user={userDetailModal.user} onClose={() => setUserDetailModal({ ...userDetailModal, isOpen: false })} /> : (
             <div className="p-4 sm:p-8 border-b border-gray-100 bg-gray-50 flex justify-between items-center shrink-0">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-haven-navy text-white rounded-2xl">
-                  <Users size={24} />
-                </div>
-                <div>
-                  <h3 className="text-2xl font-heading font-normal text-haven-ink">Fiche Utilisateur</h3>
-                  <p className="text-gray-500 text-sm">Détails complets, locations et demandes.</p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setUserDetailModal({ ...userDetailModal, isOpen: false })}
-                className="p-2 hover:bg-gray-200 rounded-full transition-colors"
-              >
-                <XCircle size={24} className="text-gray-400" />
-              </button>
-            </div>
+              <h3 className="text-2xl font-heading font-normal text-haven-ink">Fiche membre</h3>
+              <button onClick={() => setUserDetailModal({ ...userDetailModal, isOpen: false })} aria-label="Fermer la fiche" className="p-2 hover:bg-gray-200 rounded-full transition-colors"><XCircle size={24} className="text-gray-400" /></button>
+            </div>)}
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-8 custom-scrollbar">
               {error && <p role="alert" className="mb-6 rounded-xl bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
@@ -1633,171 +1629,25 @@ export const AdminDashboard: React.FC = () => {
                   <p className="text-gray-500 font-medium">Chargement des données...</p>
                 </div>
               ) : userDetailModal.user ? (
-                <div className="space-y-10">
-                  {/* Basic Info */}
-                  <div className="grid md:grid-cols-3 gap-8">
-                    <div className="flex flex-col items-center text-center p-6 bg-gray-50 rounded-3xl border border-gray-100">
-                      <img 
-                        src={userDetailModal.user.avatarUrl} 
-                        alt="" 
-                        className="w-32 h-32 rounded-full object-cover border-4 border-white shadow-lg mb-4"
-                      />
-                      <h4 className="font-bold text-xl text-haven-ink mb-1">
-                        {userDetailModal.user.firstName} {userDetailModal.user.lastName}
-                      </h4>
-                      <p className="text-sm text-gray-500 mb-4">{userDetailModal.user.email}</p>
-                      <div className="flex flex-wrap justify-center gap-2 mb-6">
-                        <span className="text-sm text-gray-600 self-center">
-                          {userDetailModal.user.role === UserRole.ADMIN ? 'Admin' : userDetailModal.user.role === UserRole.OWNER ? 'Propriétaire' : 'Locataire'}
-                        </span>
-                        <span className={`inline-flex whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-widest border ${
-                          (userDetailModal.user.status || 'PENDING') === 'APPROVED' ? 'bg-green-50 text-green-600 border-green-100' :
-                          (userDetailModal.user.status || 'PENDING') === 'PENDING' ? (userDetailModal.user.verificationSubmittedAt ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100') :
-                          'bg-red-50 text-red-600 border-red-100'
-                        }`}>
-                          {(userDetailModal.user.status || 'PENDING') === 'PENDING' && userDetailModal.user.role !== UserRole.ADMIN
-                            ? userDetailModal.user.verificationSubmittedAt ? 'À examiner' : 'À compléter'
-                            : userDetailModal.user.status === 'BANNED' ? 'Banni' : userDetailModal.user.status === 'SUSPENDED' ? 'Suspendu' : userDetailModal.user.status === 'REJECTED' ? 'Refusé' : userDetailModal.user.status === 'APPROVED' ? 'Validé' : 'En attente'}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col gap-2 w-full">
-                        {userDetailModal.user.verificationException && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Dérogation de test : {userDetailModal.user.verificationException.reason}</p>}
-                        {isPrimaryAdmin && userDetailModal.user.role !== UserRole.ADMIN && <Button variant="outline" className="text-xs text-amber-700" onClick={() => setExceptionTarget({ type: 'USER', id: userDetailModal.user!.id, label: `${userDetailModal.user!.firstName} ${userDetailModal.user!.lastName}`, revoke: Boolean(userDetailModal.user!.verificationException) })}>{userDetailModal.user.verificationException ? 'Retirer la dérogation de test' : 'Validation exceptionnelle (test)'}</Button>}
-                        {(userDetailModal.user.status || 'PENDING') !== 'APPROVED' && (
-                          <Button 
-                            className="bg-green-600 hover:bg-green-700 text-white text-xs py-2"
-                            onClick={() => handleUpdateUserStatus(userDetailModal.user!.id, 'APPROVED')}
-                            disabled={processingId === userDetailModal.user.id || !canApproveDetailUser}
-                          >
-                            {processingId === userDetailModal.user.id ? <Loader2 className="animate-spin" size={14}/> : <UserCheck size={14} className="mr-2"/>}
-                            Valider le profil
-                          </Button>
-                        )}
-                        {!canApproveDetailUser && userDetailModal.user.role !== UserRole.ADMIN && (
-                          <p className="text-xs leading-relaxed text-amber-700 bg-amber-50 rounded-xl p-3">
-                            Vérifiez le dossier transmis et contrôlez la pièce d’identité avant de valider le profil.
-                          </p>
-                        )}
-                        {userDetailModal.user.status === 'PENDING' && (
-                          <Button variant="outline" className="text-orange-700 border-orange-100 text-xs py-2"
-                            onClick={() => openRejectionModal('USER', userDetailModal.user!.id)} disabled={processingId === userDetailModal.user.id}>
-                            Refuser le dossier
-                          </Button>
-                        )}
-                        {(userDetailModal.user.status || 'PENDING') !== 'BANNED' && (
-                          <Button 
-                            variant="outline"
-                            className="text-red-600 border-red-100 text-xs py-2"
-                            onClick={() => openRejectionModal('BAN', userDetailModal.user!.id)}
-                            disabled={processingId === userDetailModal.user.id}
-                          >
-                            <Ban size={14} className="mr-2"/> Bannir
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="md:col-span-2 space-y-6">
-                      <div className="grid grid-cols-2 xl:grid-cols-3 gap-4">
-                        <div className="p-4 bg-white border border-gray-100 rounded-2xl">
-                          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Membre depuis</span>
-                          <span className="font-bold text-haven-ink">
-                            {userDetailModal.user.createdAt ? new Date(userDetailModal.user.createdAt).toLocaleDateString() : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="p-4 bg-white border border-gray-100 rounded-2xl">
-                          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Date de naissance</span>
-                          <span className="font-bold text-haven-ink">
-                            {userDetailModal.user.birthDate ? new Date(`${userDetailModal.user.birthDate}T00:00:00`).toLocaleDateString('fr-FR') : 'Non renseignée'}
-                          </span>
-                        </div>
-                        <div className="p-4 bg-white border border-gray-100 rounded-2xl">
-                          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Adresse e-mail</span>
-                          <span className="font-bold text-haven-ink break-all">{userDetailModal.user.email || 'Non renseignée'}</span>
-                          <span className={`block mt-1 text-xs font-bold ${userDetailModal.user.emailVerified ? 'text-green-600' : 'text-amber-600'}`}>
-                            {userDetailModal.user.emailVerified ? 'Confirmée' : 'À confirmer'}
-                          </span>
-                        </div>
-                        <div className="p-4 bg-white border border-gray-100 rounded-2xl">
-                          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Téléphone</span>
-                          <span className="font-bold text-haven-ink">{userDetailModal.user.phone || 'Non renseigné'}</span>
-                          <span className={`block mt-1 text-xs font-bold ${userDetailModal.user.phone ? 'text-gray-500' : 'text-amber-600'}`}>
-                            {userDetailModal.user.phone ? 'Numéro renseigné' : 'Numéro manquant'}
-                          </span>
-                        </div>
-                        <div className="p-4 bg-white border border-gray-100 rounded-2xl xl:col-span-2">
-                          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Vérification d’identité</span>
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <span className={`font-bold ${userDetailModal.user.identityVerified ? 'text-green-600' : 'text-amber-600'}`}>
-                              {userDetailModal.user.identityVerified ? `Validée${userDetailModal.user.idVerifiedAt ? ` le ${new Date(userDetailModal.user.idVerifiedAt).toLocaleDateString('fr-FR')}` : ''}` : 'En attente de contrôle'}
-                            </span>
-
-                          </div>
-                          {userDetailModal.user.status !== 'APPROVED' && userDetailModal.user.role !== UserRole.ADMIN && (
-                            <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
-                              <input type="checkbox" className="mt-1" checked={identityReviewConfirmed} disabled={!identityDocumentOpened || !residenceDocumentOpened}
-                                onChange={event => setIdentityReviewConfirmed(event.target.checked)} />
-                              J’ai contrôlé la pièce d’identité et le justificatif de domicile : identité, date de naissance et adresse concordent.
-                            </label>
-                          )}
-                          <p className="mt-2 text-xs text-gray-500">Ouvrez les deux justificatifs ci-dessous et comparez-les aux informations déclarées avant validation.</p>
-                          {userDetailModal.user.role !== UserRole.ADMIN && (
-                            <p className="mt-2 text-xs font-semibold text-gray-600">
-                              {userDetailModal.user.verificationSubmittedAt
-                                ? `Dossier transmis le ${new Date(userDetailModal.user.verificationSubmittedAt).toLocaleDateString('fr-FR')}`
-                                : 'Dossier pas encore transmis par le membre'}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="p-6 bg-white border border-gray-100 rounded-2xl">
-                        <h5 className="font-bold text-haven-ink mb-2">Bio</h5>
-                        <p className="text-sm text-gray-600 italic">
-                          {userDetailModal.user.bio || "Aucune bio renseignée."}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-gray-100 bg-white p-5"><h4 className="font-bold text-haven-ink">Domicile déclaré</h4><p className="mt-2 text-sm text-gray-600">{residenceLabel || 'Non renseigné'}</p></div>
-                  {/* Documents Section */}
-                  <div className="space-y-4">
-                    <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                      <Shield size={20} className="text-haven-red" /> Justificatifs du dossier
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-                      {[
-                        { key: 'idCard', label: `${({ ID_CARD: 'Carte d’identité', RESIDENCE_PERMIT: 'Titre de séjour', PASSPORT: 'Passeport' } as Record<string, string>)[userDetailModal.user?.documents?.idDocumentType || ''] || 'Pièce d\'identité'}${userDetailModal.user?.documents?.idDocumentType === 'PASSPORT' ? '' : ' · recto'}` },
-                        ...(userDetailModal.user?.documents?.idDocumentType && userDetailModal.user.documents.idDocumentType !== 'PASSPORT' ? [{ key: 'idCardBack', label: 'Verso' }] : []),
-                        { key: 'proofOfAddress', label: 'Justificatif de domicile' },
-                      ].map(doc => {
-                        const url = canIdentity ? userDetailModal.user?.documents?.[doc.key as keyof typeof userDetailModal.user.documents] : undefined;
-                        return (
-                          <div key={doc.key} className="p-4 bg-gray-50 rounded-2xl border border-gray-100 flex flex-col items-center justify-center text-center">
-                            <FileText size={24} className={url ? "text-haven-ink mb-2" : "text-gray-300 mb-2"} />
-                            <p className="text-xs font-bold text-haven-ink mb-2">{doc.label}</p>
-                            {url ? (
-                              <Button variant="outline" size="sm" onClick={() => {
-                                if (doc.key === 'idCardBack') {
-                                  void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/identity-document-back`).then(async response => { if (!response.ok) throw new Error('Verso indisponible.'); const data = await response.json(); setDocPreviewModal({ isOpen: true, title: 'Pièce d’identité · verso', url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger le verso.'));
-                                } else if (doc.key === 'proofOfAddress') {
-                                  void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/proof-of-address`).then(async response => { if (!response.ok) throw new Error('Justificatif indisponible.'); const data = await response.json(); setResidenceDocumentOpened(true); setDocPreviewModal({ isOpen: true, title: doc.label, url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger le justificatif de domicile.'));
-                                } else {
-                                  // The front is served by the server, which checks the role and logs the opening.
-                                  void authenticatedFetch(`/api/users/${userDetailModal.user!.id}/identity-document`).then(async response => { if (!response.ok) throw new Error('Pièce indisponible.'); const data = await response.json(); setIdentityDocumentOpened(true); setDocPreviewModal({ isOpen: true, title: doc.label, url: data.dataUrl }); }).catch(() => toast.error('Impossible de charger la pièce d’identité.'));
-                                }
-                              }}>
-                                Voir
-                              </Button>
-                            ) : (
-                              <span className="text-[11px] text-gray-400 uppercase font-bold tracking-widest italic">{!canIdentity && userDetailModal.user?.documents?.[doc.key as keyof typeof userDetailModal.user.documents] ? 'Réservé aux rôles Principal et Opérations' : 'Non fourni'}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                <div className="space-y-8">
+                  <AdminVerificationSteps user={userDetailModal.user} residenceLabel={residenceLabel} />
+                  <AdminMemberDossier key={userDetailModal.user.id} user={userDetailModal.user} residenceLabel={residenceLabel} canIdentity={canIdentity}
+                    loadDocument={async kind => {
+                      // The server checks the role and logs each opening of an identity document.
+                      const path = kind === 'FRONT' ? 'identity-document' : kind === 'BACK' ? 'identity-document-back' : 'proof-of-address';
+                      const response = await authenticatedFetch(`/api/users/${userDetailModal.user!.id}/${path}`);
+                      if (!response.ok) throw new Error('Document indisponible.');
+                      const data = await response.json();
+                      if (kind === 'FRONT') setIdentityDocumentOpened(true);
+                      if (kind === 'ADDRESS') setResidenceDocumentOpened(true);
+                      return data.dataUrl as string;
+                    }}
+                    reviewConfirmed={identityReviewConfirmed} onReviewConfirmed={setIdentityReviewConfirmed}
+                    canApprove={canApproveDetailUser} processing={processingId === userDetailModal.user.id}
+                    onApprove={() => handleUpdateUserStatus(userDetailModal.user!.id, 'APPROVED')}
+                    onRefuse={() => openRejectionModal('USER', userDetailModal.user!.id)}
+                    onBan={() => openRejectionModal('BAN', userDetailModal.user!.id)}
+                    onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'USER', id: userDetailModal.user!.id, label: `${userDetailModal.user!.firstName} ${userDetailModal.user!.lastName}`, revoke: Boolean(userDetailModal.user!.verificationException) }) : undefined} />
 
                   {/* Listings (if owner) */}
                   {userDetailModal.user.role === UserRole.OWNER && (
@@ -1829,7 +1679,7 @@ export const AdminDashboard: React.FC = () => {
                   {/* Bookings as Tenant */}
                   <div className="space-y-4">
                     <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                      <Calendar size={20} className="text-haven-red" /> Demandes de location ({userDetailModal.bookings.length})
+                      <Calendar size={20} className="text-haven-red" /> Séjours réservés ({userDetailModal.bookings.length})
                     </h4>
                     {userDetailModal.bookings.length > 0 ? (
                       <div className="space-y-3">
@@ -1840,22 +1690,16 @@ export const AdminDashboard: React.FC = () => {
                                 <FileText size={18} className="text-haven-ink" />
                               </div>
                               <div>
-                                <p className="font-bold text-haven-ink text-sm">Réservation #{booking.id.slice(-6)}</p>
-                                <p className="text-xs text-gray-400">Du {new Date(booking.startDate).toLocaleDateString()} au {new Date(booking.endDate).toLocaleDateString()}</p>
+                                <p className="font-bold text-haven-ink text-sm">{listings.find(listing => listing.id === booking.listingId)?.title || `Réservation #${booking.id.slice(-6)}`}</p>
+                                <p className="text-xs text-gray-500">Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
                               </div>
                             </div>
-                            <span className={`inline-flex whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-widest border ${
-                              booking.status === 'CONFIRMED' ? 'bg-green-50 text-green-600 border-green-100' :
-                              booking.status === 'PENDING' ? 'bg-amber-50 text-amber-600 border-amber-100' :
-                              'bg-red-50 text-red-600 border-red-100'
-                            }`}>
-                              {booking.status}
-                            </span>
+                            {bookingStatusChip(booking.status)}
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-gray-400 italic">Aucune demande effectuée.</p>
+                      <p className="text-sm text-gray-400 italic">Aucun séjour réservé.</p>
                     )}
                   </div>
 
@@ -1863,7 +1707,7 @@ export const AdminDashboard: React.FC = () => {
                   {userDetailModal.user.role === UserRole.OWNER && (
                     <div className="space-y-4">
                       <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                        <MessageSquare size={20} className="text-haven-red" /> Demandes reçues ({userDetailModal.ownerBookings.length})
+                        <MessageSquare size={20} className="text-haven-red" /> Séjours dans ses logements ({userDetailModal.ownerBookings.length})
                       </h4>
                       {userDetailModal.ownerBookings.length > 0 ? (
                         <div className="space-y-3">
@@ -1874,22 +1718,16 @@ export const AdminDashboard: React.FC = () => {
                                   <UserCheck size={18} className="text-haven-ink" />
                                 </div>
                                 <div>
-                                  <p className="font-bold text-haven-ink text-sm">Tenant ID: {booking.tenantId.slice(-6)}</p>
-                                  <p className="text-xs text-gray-400">Total: {booking.totalPrice}€</p>
+                                  <p className="font-bold text-haven-ink text-sm">{(() => { const tenant = users.find(member => member.id === booking.tenantId); return tenant ? `${tenant.firstName} ${tenant.lastName}` : `Locataire #${booking.tenantId.slice(-6)}`; })()}</p>
+                                  <p className="text-xs text-gray-500">Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
                                 </div>
                               </div>
-                              <span className={`inline-flex whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-widest border ${
-                                booking.status === 'CONFIRMED' ? 'bg-green-50 text-green-600 border-green-100' :
-                                booking.status === 'PENDING' ? 'bg-amber-50 text-amber-600 border-amber-100' :
-                                'bg-red-50 text-red-600 border-red-100'
-                              }`}>
-                                {booking.status}
-                              </span>
+                              {bookingStatusChip(booking.status)}
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-sm text-gray-400 italic">Aucune demande reçue.</p>
+                        <p className="text-sm text-gray-400 italic">Aucun séjour pour l’instant.</p>
                       )}
                     </div>
                   )}

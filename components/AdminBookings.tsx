@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarDays, ClipboardCheck, List, Loader2, Plus, Search } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, List, Loader2, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, Listing, User } from '../types';
 import { apiService } from '../services/api';
@@ -11,6 +11,8 @@ import { ExportButton, Pager, ResultCount, useKeptState, usePages } from './Admi
 import { AdminBookingChange, changeOptions } from './AdminBookingChange';
 import { AdminBookingsCalendar } from './AdminBookingsCalendar';
 
+const dayMonth = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to.slice(0, 10)}T12:00:00Z`) - Date.parse(`${from.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
 const shortDate = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 type View = 'CURRENT' | 'UPCOMING' | 'PAST' | 'CANCELLED' | 'ALL';
@@ -61,12 +63,6 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
   [bookings, search, today, users, listings, view, listingFilter, includeTests, sort]);
   const pages = usePages(shown);
   const chooseView = (value: View) => { setView(value); setSort({ key: 'startDate', ascending: value === 'UPCOMING' || value === 'CURRENT' }); };
-  const sortBy = (key: SortKey) => setSort(current => ({ key, ascending: current.key === key ? !current.ascending : key !== 'amount' }));
-  const SortHeader = ({ label, sortKey }: { label: string; sortKey: SortKey }) => <th className="p-3 text-left">
-    <button type="button" onClick={() => sortBy(sortKey)} className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gray-500 hover:text-haven-ink">
-      {label}{sort.key === sortKey && (sort.ascending ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
-    </button>
-  </th>;
   const stayState = (booking: Booking) => {
     if (booking.status === 'CANCELLED') return { label: 'Annulé', tone: 'bg-gray-100 text-gray-600' };
     if (booking.status === 'PENDING') return { label: 'Prélèvement à venir', tone: 'bg-amber-50 text-amber-700' };
@@ -77,6 +73,18 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
     if (value === 'CURRENT') return booking.checkInReportId ? { label: 'En cours', tone: 'bg-blue-50 text-blue-700' } : { label: 'Entrée non faite', tone: 'bg-amber-50 text-amber-700' };
     return { label: 'Confirmé', tone: 'bg-green-50 text-green-700' };
   };
+  // "Arrive dans 3 jours", "Part demain"…: when the stay happens, relative to today.
+  const timing = (booking: Booking) => {
+    if (booking.status === 'CANCELLED') return '';
+    const toStart = daysBetween(today, booking.startDate), toEnd = daysBetween(today, booking.endDate);
+    const inDays = (n: number) => n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} jours`;
+    if (toStart >= 0) return `Arrive ${inDays(toStart)}`;
+    if (toEnd >= 0) return `Part ${inDays(toEnd)}`;
+    const ago = -toEnd; return ago === 1 ? 'Parti hier' : `Parti il y a ${ago} jours`;
+  };
+  const [menu, setMenu] = useState<string | null>(null);
+  const photoOf = (booking: Booking) => listings.find(item => item.id === booking.listingId)?.mainPhotoUrl;
+  const initials = (id?: string) => { const user = users.find(item => item.id === id); return user ? `${user.firstName?.[0] || ''}${user.lastName?.[0] || ''}`.toUpperCase() : '?'; };
   const ownedListings = useMemo(() => [...listings].sort((a, b) => a.title.localeCompare(b.title, 'fr')), [listings]);
   // Calendar: a few letters of the home, its city or its owner are enough (simpler than a list of every home).
   const [calendarSearch, setCalendarSearch] = useKeptState('bookings-calendar-search', '');
@@ -102,7 +110,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
         <h2 className="text-xl font-bold text-haven-ink">Réservations</h2>
-        <p className="mt-1 text-sm text-gray-500">Cliquez sur un séjour pour ouvrir son dossier : personnes, états des lieux, séjour précédent dans la chambre, signalements et versement. « Modifier » permet de déplacer, raccourcir, prolonger, reloger ou déclarer une non-présentation, toujours après une simulation ; Haven peut aussi annuler un séjour jusqu’au jour d’arrivée (locataire remboursé intégralement).</p>
+        <p className="mt-1 text-sm text-gray-500">Cliquez sur un séjour pour ouvrir son dossier. Le menu ⋯ permet de le modifier (après simulation) ou de l’annuler au nom de Haven.</p>
       </div>
       <button type="button" onClick={() => setChanging({})} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-haven-ink hover:bg-gray-50"><Plus size={16} aria-hidden="true" />Créer une réservation</button>
     </div>
@@ -134,9 +142,8 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
           {ownedListings.map(listing => <option key={listing.id} value={listing.id}>{listing.title}</option>)}
         </select>
       </label>
-      {/* On phones the column headers are hidden: sorting goes through this list. */}
-      <label className="text-sm md:hidden"><span className="sr-only">Trier</span>
-        <select value={`${sort.key}:${sort.ascending ? 'asc' : 'desc'}`} onChange={event => { const [key, direction] = event.target.value.split(':'); setSort({ key: key as SortKey, ascending: direction === 'asc' }); }} className="h-11 w-full rounded-xl border border-gray-200 px-3">
+      <label className="text-sm"><span className="sr-only">Trier</span>
+        <select value={`${sort.key}:${sort.ascending ? 'asc' : 'desc'}`} onChange={event => { const [key, direction] = event.target.value.split(':'); setSort({ key: key as SortKey, ascending: direction === 'asc' }); }} className="h-11 w-full rounded-xl border border-gray-200 px-3 lg:w-64">
           <option value="startDate:asc">Arrivée, la plus proche d’abord</option>
           <option value="startDate:desc">Arrivée, la plus récente d’abord</option>
           <option value="endDate:asc">Départ, le plus proche d’abord</option>
@@ -144,6 +151,8 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
           <option value="amount:desc">Montant décroissant</option>
           <option value="listing:asc">Logement (A → Z)</option>
           <option value="tenant:asc">Locataire (A → Z)</option>
+          <option value="owner:asc">Propriétaire (A → Z)</option>
+          <option value="nights:desc">Séjours les plus longs</option>
         </select>
       </label>
     </div>
@@ -154,49 +163,51 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
         rows={shown.map(booking => [booking.id, title(booking), booking.roomName, booking.startDate.slice(0, 10), booking.endDate.slice(0, 10), countNights(booking.startDate, booking.endDate), name(booking.tenantId), name(booking.ownerId), booking.totalPrice.toFixed(2), booking.status, booking.paymentIsTest ? 'oui' : 'non'])} />
     </div>
 
-    <div className="overflow-x-auto rounded-2xl border border-gray-100">
-      <table className="haven-table w-full text-sm">
-        <thead className="bg-gray-50">
-          <tr>
-            <SortHeader label="Logement" sortKey="listing" />
-            <SortHeader label="Arrivée" sortKey="startDate" />
-            <SortHeader label="Départ" sortKey="endDate" />
-            <SortHeader label="Nuits" sortKey="nights" />
-            <SortHeader label="Locataire" sortKey="tenant" />
-            <SortHeader label="Propriétaire" sortKey="owner" />
-            <SortHeader label="Montant" sortKey="amount" />
-            <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wide text-gray-500">État</th>
-            <th className="p-3"><span className="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {pages.visible.map(booking => {
-            const state = stayState(booking);
-            const upcoming = booking.status !== 'CANCELLED' && booking.endDate.slice(0, 10) >= today && booking.status !== 'COMPLETED';
-            return <tr key={booking.id} onClick={() => onOpenCase(booking.id)} className="cursor-pointer align-top hover:bg-gray-50">
-              <td data-label="Logement" className="p-3"><p className="font-semibold text-haven-ink">{title(booking)}</p><p className="text-xs text-gray-500">{booking.roomName || 'Chambre'}{booking.seriesId ? ` · série ${(booking.seriesIndex ?? 0) + 1}/${booking.seriesCount}` : ''}{booking.paymentIsTest ? ' · test' : ''}</p></td>
-              <td data-label="Arrivée" className="whitespace-nowrap p-3">{shortDate(booking.startDate)}</td>
-              <td data-label="Départ" className="whitespace-nowrap p-3">{shortDate(booking.endDate)}</td>
-              <td data-label="Nuits" className="p-3">{countNights(booking.startDate, booking.endDate)}</td>
-              <td data-label="Locataire" className="p-3">{name(booking.tenantId)}</td>
-              <td data-label="Propriétaire" className="p-3">{name(booking.ownerId)}</td>
-              <td data-label="Montant" className="whitespace-nowrap p-3 font-semibold">{formatEuros(booking.totalPrice)}</td>
-              <td data-label="État" className="p-3">
-                <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${state.tone}`}>{state.label}</span>
-                {booking.status !== 'CANCELLED' && <p className="mt-1 flex items-center gap-1 text-[11px] text-gray-500"><ClipboardCheck size={12} />Entrée {booking.checkInReportId ? '✓' : '—'} · Sortie {booking.checkOutReportId ? '✓' : '—'}</p>}
-              </td>
-              <td data-label="Actions" className="p-3" onClick={event => event.stopPropagation()}>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <button type="button" onClick={() => onOpenCase(booking.id)} className="min-h-9 whitespace-nowrap rounded-lg bg-haven-navy px-3 text-xs font-bold text-white">Dossier</button>
-                  {changeOptions(booking).length > 0 && <button type="button" onClick={() => setChanging({ booking })} className="min-h-9 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-haven-ink">Modifier</button>}
-                  {upcoming && <button type="button" onClick={() => { setCancelling(booking); setReason(''); }} className="min-h-9 whitespace-nowrap rounded-lg border border-red-100 px-3 text-xs font-semibold text-haven-red hover:bg-red-50">Annuler</button>}
-                </div>
-              </td>
-            </tr>;
-          })}
-          {!shown.length && <tr><td colSpan={9} className="p-8 text-center text-sm text-gray-500">Aucun séjour dans cette catégorie{search || listingFilter ? ' pour ces filtres' : ''}.</td></tr>}
-        </tbody>
-      </table>
+    <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
+      <ul className="divide-y divide-gray-100">
+        {pages.visible.map(booking => {
+          const state = stayState(booking);
+          const upcoming = booking.status !== 'CANCELLED' && booking.endDate.slice(0, 10) >= today && booking.status !== 'COMPLETED';
+          const canChange = changeOptions(booking).length > 0;
+          const photo = photoOf(booking);
+          const when = timing(booking);
+          return <li key={booking.id} className="relative">
+            <button type="button" onClick={() => onOpenCase(booking.id)} className="grid w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-4 pr-14 text-left transition-colors hover:bg-gray-50 sm:grid-cols-[64px_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+              {photo ? <img src={photo} alt="" className="h-14 w-14 rounded-xl object-cover sm:h-16 sm:w-16" /> : <span className="h-14 w-14 rounded-xl bg-gray-100 sm:h-16 sm:w-16" />}
+              <span className="min-w-0">
+                <span className="block truncate font-semibold text-haven-ink">{title(booking)}</span>
+                <span className="block truncate text-xs text-gray-500">{[listings.find(item => item.id === booking.listingId)?.city, booking.roomName || 'Chambre'].filter(Boolean).join(' · ')}{booking.seriesId ? ` · série ${(booking.seriesIndex ?? 0) + 1}/${booking.seriesCount}` : ''}{booking.paymentIsTest ? ' · test' : ''}</span>
+                <span className="mt-1 block text-sm text-haven-ink sm:hidden">{dayMonth(booking.startDate)} → {shortDate(booking.endDate)}</span>
+              </span>
+              <span className="hidden min-w-0 sm:block">
+                <span className="block font-semibold text-haven-ink">{dayMonth(booking.startDate)} → {shortDate(booking.endDate)}</span>
+                <span className="block text-xs text-gray-500">{countNights(booking.startDate, booking.endDate)} nuits{when ? ` · ${when}` : ''}</span>
+              </span>
+              <span className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 sm:col-span-1 sm:col-start-auto">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-haven-navy text-[11px] font-bold text-white">{initials(booking.tenantId)}</span>
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-haven-ink">{name(booking.tenantId)}</span><span className="block truncate text-xs text-gray-500">chez {name(booking.ownerId)}</span></span>
+              </span>
+              <span className="col-start-3 row-start-1 text-right sm:col-start-auto sm:row-start-auto">
+                <span className="block font-bold text-haven-ink">{formatEuros(booking.totalPrice)}</span>
+                <span className={`mt-1 inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${state.tone}`}>{state.label}</span>
+                {booking.status !== 'CANCELLED' && <span className="mt-1 flex justify-end gap-1.5 text-[11px]">
+                  {([['Entrée', booking.checkInReportId], ['Sortie', booking.checkOutReportId]] as const).map(([label, done]) => <span key={label} className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 ${done ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{done && <Check size={10} strokeWidth={3} />}{label}</span>)}
+                </span>}
+              </span>
+            </button>
+            <div className="absolute right-3 top-4 flex flex-col items-center gap-1">
+              {(canChange || upcoming) ? <button type="button" aria-label="Actions" aria-expanded={menu === booking.id} onClick={() => setMenu(menu === booking.id ? null : booking.id)} className="rounded-full p-2 text-gray-500 hover:bg-gray-100"><MoreHorizontal size={18} /></button>
+                : <ChevronRight size={18} className="m-2 text-gray-300" aria-hidden="true" />}
+              {menu === booking.id && <div className="absolute right-0 top-10 z-10 w-48 overflow-hidden rounded-xl border border-gray-100 bg-white py-1 text-sm shadow-lg" onMouseLeave={() => setMenu(null)}>
+                <button type="button" onClick={() => { setMenu(null); onOpenCase(booking.id); }} className="block w-full px-4 py-2 text-left hover:bg-gray-50">Ouvrir le dossier</button>
+                {canChange && <button type="button" onClick={() => { setMenu(null); setChanging({ booking }); }} className="block w-full px-4 py-2 text-left hover:bg-gray-50">Modifier le séjour</button>}
+                {upcoming && <button type="button" onClick={() => { setMenu(null); setCancelling(booking); setReason(''); }} className="block w-full px-4 py-2 text-left text-haven-red hover:bg-red-50">Annuler le séjour</button>}
+              </div>}
+            </div>
+          </li>;
+        })}
+        {!shown.length && <li className="p-8 text-center text-sm text-gray-500">Aucun séjour dans cette catégorie{search || listingFilter ? ' pour ces filtres' : ''}.</li>}
+      </ul>
       <Pager {...pages} />
     </div>
     </>}

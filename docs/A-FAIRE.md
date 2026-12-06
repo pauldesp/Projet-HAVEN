@@ -1,6 +1,6 @@
 # Ce qu'il reste à faire pour un Haven opérationnel et professionnel
 
-Liste établie le 6 novembre 2026, mise à jour le 17 novembre, à partir d'une revue du code, de la configuration et de [la checklist de mise en ligne](AVANT-MISE-EN-LIGNE.md), qu'elle reprend et complète. Cocher au fur et à mesure.
+Liste établie le 6 novembre 2026, mise à jour le 17 novembre puis le 6 décembre (back-office livré), à partir d'une revue du code, de la configuration et de [la checklist de mise en ligne](AVANT-MISE-EN-LIGNE.md), qu'elle reprend et complète. Cocher au fur et à mesure.
 
 Légende : **[Paul]** à faire par toi (comptes, contrats, décisions), **[Code]** développement, **[Test]** vérification à la main.
 
@@ -44,11 +44,12 @@ Constat du 17 novembre : le développement local travaille sur la vraie base Fir
 ### Paiements Stripe
 
 - [ ] **[Paul] Faire valider le compte Stripe et la plateforme Connect** en mode réel (informations de l'entreprise, compte bancaire de Haven).
-- [ ] **[Paul] Créer les deux webhooks live** (paiements et Connect) avec leurs secrets. Événements nécessaires : `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded` (récurrence), `refund.created`, `refund.updated`, `refund.failed`, et ceux de Connect (comptes, transferts, virements).
+- [ ] **[Paul] Créer les deux webhooks live** (paiements et Connect) avec leurs secrets. Événements nécessaires : `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded` (récurrence), `refund.created`, `refund.updated`, `refund.failed`, `payment_intent.payment_failed` et `charge.dispute.created` (ajoutés avec le back-office, décembre), et ceux de Connect (comptes, transferts, virements).
 - [ ] **[Paul] Remplacer les clés de test par les clés live** sur l'hébergement uniquement.
 - [ ] **[Test] Faire un parcours complet en mode test** avec le paiement au nom du propriétaire (25 novembre) : activation des cartes chez un propriétaire test, paiement d'un séjour (15 % pour Haven), état des lieux d'entrée, virement manuel le lendemain, annulations à plus de 14 jours, de 14 à 8 jours et à moins de 8 jours, contestation (`4000 0000 0000 0259`), caution.
 - [ ] **[Test] Conformité des conditions (25-26 novembre)** : séjour de plus de 90 nuits refusé, case de résidence principale, inscription d'un mineur refusée, réservation pour un occupant mineur et son espace séjour par lien, annonce à une chambre refusée, statut fiscal demandé après le premier paiement.
 - [ ] **[Test] Tester la récurrence en mode test** : série réservée, carte enregistrée, séjour prélevé juste après (arrivée à moins d'un mois), carte refusée (`4000 0000 0000 0341`), authentification demandée (`4000 0027 6000 3184`), relance, annulation après 5 jours.
+- [ ] **[Test] Parcours du back-office en mode test Stripe** (décembre) : remboursement partiel, déplacement ou prolongation d'un séjour avec complément à payer, création d'une réservation à la main, code promo et parrainage appliqués au paiement, contrat PDF joint à la confirmation, caution collective. Vérifiés jusqu'ici par les tests et des lectures de la base, pas encore par un vrai paiement test.
 - [ ] **[Test] Faire un premier paiement réel de faible montant**, puis le rembourser.
 - [x] **[Code] Calculer « aujourd'hui » à l'heure de Paris pour les annulations** (22 novembre : `parisDateKey` dans `services/stay.ts`, utilisé pour l'annulation, la caution, la date de naissance et la suppression de compte ; les jours avant l'arrivée sont aussi comptés sans erreur au passage à l'heure d'été) : `getCancellationTerms` (`services/cancellationPolicy.ts`) prend par défaut la date UTC (`toISOString().slice(0, 10)`). Entre minuit et 1 h (2 h en été), la veille est utilisée : un jour de plus avant l'arrivée, donc parfois le mauvais palier de remboursement (100 %, 50 % ou 0 %). Ajouter une fonction commune « date du jour à Paris » (`Intl.DateTimeFormat` avec `timeZone: 'Europe/Paris'`), l'utiliser ici, côté serveur comme navigateur, avec un test à 00 h 30 ; vérifier au passage `services/profileVerification.ts` et `server.ts` (ligne de `today` vers la suppression de compte). Les autres calculs de dates utilisent déjà midi UTC et sont corrects.
 
@@ -71,16 +72,22 @@ Constat du 17 novembre : le développement local travaille sur la vraie base Fir
 - [x] **[Code] Jeu juridique complet rédigé** (12 nov.) dans `docs/juridique/` : conditions générales d'utilisation, conditions de réservation, conditions propriétaires, cahier des charges révisé, confidentialité, mentions légales. Vérification et publication : `node scripts/legal-documents.mjs check | preview | publish` (la publication est refusée tant qu'il reste des crochets à compléter).
 - [ ] **[Paul] Trancher avec le juriste** les points encadrés « À valider » : qualification du contrat (location meublée, bail mobilité), loi Hoguet, mandat d'encaissement, TVA sur les frais de service, taxe de séjour, obligations DSA, pénalités d'annulation du propriétaire.
 - [x] **[Paul] Décider** de la part reversée au propriétaire en cas d'annulation tardive du locataire : avec le paiement au nom du propriétaire (25 novembre), il conserve la part non remboursée.
+- [x] **[Code] Faire accepter les nouvelles versions des documents** (lot 7, 5 décembre) : une version « importante » doit être acceptée avant de réserver ou de publier (`components/LegalUpdateGate.tsx`), une version « mineure » est seulement signalée ; publication par `node scripts/legal-documents.mjs publish --resume "…"` ou `--mineur`. Contrat figé en PDF à chaque réservation payée, joint à la confirmation.
 - [ ] **[Code] Faire accepter les Conditions propriétaires** à la publication d'une annonce, et le lien vers la politique de confidentialité à l'inscription, une fois publiées.
 - [x] **[Code] Statut particulier ou professionnel du propriétaire** (affiché aux locataires) et collecte des informations fiscales DAC7, demandées après la première réservation payée (26 novembre).
-- [ ] **[Code] Déclaration DAC7 annuelle** (avant le 31 janvier) : générer le fichier pour l'administration et le relevé envoyé à chaque propriétaire ; ajouter l'IBAN et le numéro de TVA après avis du comptable.
+- [x] **[Code] Déclaration DAC7 annuelle** (lot 7) : export par propriétaire et par trimestre, relevé envoyé à chaque propriétaire (Légal et conformité › DAC7).
+- [ ] **[Paul + comptable] DAC7** : confirmer le trimestre retenu (celui du paiement aujourd'hui), puis **[Code]** ajouter l'IBAN et le numéro de TVA si le comptable le demande. Première déclaration avant le 31 janvier suivant l'ouverture.
 - [ ] **[Paul] Compléter ces brouillons** (société, SIREN, adresses, médiateur, région Firebase), les faire valider, puis les publier dans le back office (onglet Légal) ; **[Code]** ajouter alors le lien vers la politique sur l'inscription et en pied de page.
 - [ ] **[Paul] RGPD** : registre des traitements, durées de conservation à arbitrer (propositions dans le brouillon), contrats de sous-traitance (Firebase, Stripe, Resend, hébergeur).
-- [ ] **[Code] Supprimer automatiquement les données** au terme des durées de conservation retenues.
+- [x] **[Code] Durées de conservation** (lot 7) : règles du brouillon de politique de confidentialité, d'abord simulées (ce qui serait supprimé), puis activables par un administrateur Principal.
+- [ ] **[Paul] Activer la suppression automatique** une fois les durées validées par le juriste (aujourd'hui en simulation seulement).
 - [x] **[Code] Polices servies par le site** (11 nov.) : plus aucune adresse IP de visiteur envoyée à Google Fonts.
 - [x] **[Code] Page Cookies fidèle** (11 nov.) : liste réelle de ce qui est stocké, refus de la mesure d'audience en un clic, « Do Not Track » respecté.
 - [ ] **[Code] Bandeau cookies conforme** (refus aussi simple que l'acceptation) **seulement** si des cookies non essentiels sont ajoutés un jour ; inutile aujourd'hui.
 - [ ] **[Paul] Statut et fiscalité de Haven** : TVA sur les frais de service, factures aux locataires, obligations de déclaration des revenus des propriétaires par la plateforme.
+- [ ] **[Paul + comptable] Régime de TVA** : tant qu'il n'est pas fixé, le back-office ne produit **aucune facture numérotée** (Finances › Factures prépare seulement les éléments). À trancher avant l'ouverture.
+- [ ] **[Paul] Conditions de réservation : ajouter la règle de la caution collective** (dégât commun partagé entre les locataires présents, lot 6) ; le mail correspondant n'y fait pas encore référence.
+- [ ] **[Paul] Page Aide : corriger « pas de durée maximale »** (Paramètres › Aide) : le site limite un séjour à 90 nuits.
 
 ### Fichiers et photos : passer sur Firebase Storage
 
@@ -147,7 +154,7 @@ Constat du 16 novembre : il n'y a aucun stockage de fichiers. Photos et document
 - [ ] **[Code] Recherche par adresse complète** (aujourd'hui, seulement par ville).
 - [ ] **[Code] Page « Mon séjour »** qui regroupe consignes, état des lieux, messages et paiements.
 - [ ] **[Code] Historique des paiements d'une série** et remplacement de la carte sans payer un séjour.
-- [ ] **[Code] Modification des dates** après réservation (aujourd'hui : annuler puis réserver à nouveau).
+- [ ] **[Code] Modification des dates par le locataire lui-même** (depuis le lot 3, l'équipe Haven peut déplacer ou prolonger un séjour dans le back-office ; le locataire doit encore passer par le support).
 - [x] **Caution** (13 novembre) : carte gardée par Stripe, rien de bloqué ni débité ; le propriétaire déclare une dégradation dans les 7 jours suivant le départ, le locataire répond, Haven décide dans Finances › Cautions et prélève au plus 300 €, reversés au propriétaire (`services/damageDeposit*.ts`, `components/DamageClaims.tsx`, `AdminDamageClaims.tsx`). Montant modifiable dans `DAMAGE_DEPOSIT_POLICY`.
 - [x] **[Code] Mails de la caution** : prévenir le locataire d'une déclaration (pour qu'il réponde), les deux parties de la décision, et l'équipe d'une nouvelle déclaration. Aujourd'hui, c'est visible dans les espaces et le back office seulement.
 - [ ] **[Test] Tester la caution en mode test** : réservation, carte gardée, déclaration, réponse, prélèvement, versement au propriétaire, carte refusée (`4000 0000 0000 0341`).
@@ -172,7 +179,7 @@ Constat du 16 novembre : il n'y a aucun stockage de fichiers. Photos et document
 ### Comptes et connexion
 
 - [ ] **[Code] Connexion avec Google** (une documentation existe dans `docs/GOOGLE-SIGN-IN.md`).
-- [ ] **[Code] Double authentification pour les administrateurs.**
+- [x] **[Code] Double authentification pour les administrateurs** (2 décembre) : code d'application obligatoire pour le back-office, rôles Principal, Opérations, Finances, Contenu, Lecture seule.
 - [x] **[Code] Export et effacement des données d'un membre** depuis le back office (fiche du membre : export JSON, anonymisation avec conservation des données comptables, refusée s'il reste un séjour à venir ou une annonce en ligne, 11 novembre).
 - [x] **[Code] Export et suppression du compte par le membre lui-même** (11 nov.) : « Mon compte › Mes données personnelles » ; suppression avec connexion récente, justificatifs effacés, données comptables conservées sans nom.
 
@@ -182,7 +189,7 @@ Constat du 16 novembre : il n'y a aucun stockage de fichiers. Photos et document
 - [x] **[Code] Prévenir le propriétaire par mail** à chaque nouveau signalement.
 - [x] **[Code] Prévenir l'équipe Haven par mail** de chaque nouveau signalement d'annonce, problème de séjour transmis et demande d'intervention (modèle Resend 21, 11 novembre).
 - [ ] **[Paul] Choisir l'adresse de l'équipe Haven** (`HAVEN_TEAM_EMAIL`) ; en attendant, les alertes partent vers l'adresse de réponse ou ton adresse de test Resend.
-- [ ] **[Paul] Définir les délais de réponse** attendus du propriétaire et de Haven, et les afficher.
+- [x] **[Paul] Définir les délais de réponse** (lot 5, 4 décembre) : 1 h pour une urgence, 12 h pour un problème de séjour, 24 h sinon ; suivis dans le Support du back-office.
 
 ### Back office
 
@@ -193,7 +200,19 @@ Constat du 16 novembre : il n'y a aucun stockage de fichiers. Photos et document
 - [x] **[Code] Suivi des mails envoyés** (onglet Surveillance : statut, destinataire, erreur, renvoi). Les rebonds signalés par Resend restent à intégrer.
 - [ ] **[Paul] Rédiger les procédures internes** : litige, dégradation, annulation par le propriétaire, fraude.
 - [x] **[Code] Fiche 360° d'un membre** (chiffres, chronologie complète, notes internes de l'équipe) et **modération** (suspendre ou corriger une annonce, masquer un avis avec recalcul de la note, déplacer un séjour à nombre de nuits égal), **indicateurs clés** dans Stats (11 novembre).
-- [ ] **[Code] Back office, suite** : réglages modifiables sans code (commission, seuils d'annulation, minimum de nuits, délai de la récurrence), consultation encadrée d'une conversation en cas de litige, signaux de fraude, codes promo et avoirs, création d'une réservation à la main, mail au propriétaire quand son annonce est suspendue, rebonds des mails signalés par Resend.
+- [x] **[Code] Back-office, cahier des charges du 2 décembre (8 lots, livrés du 2 au 6 décembre)** :
+  - lot 1 sécurité : rôles, second facteur, pièces d'identité à part avec journal des consultations, sessions révoquées ;
+  - lot 2 : accueil « À traiter » et cloche de notifications (les incidents restent visibles sans notification : ils appartiennent au propriétaire tant qu'ils ne deviennent pas un signalement) ;
+  - lot 3 réservations : calendrier avec recherche de logement, déplacement, prolongation, création à la main, remboursement partiel, historique des changements ;
+  - lot 4 finances : opérations (paiements, échéances, virements, cautions) et comptabilité (le mois, registre, rapprochement Stripe, factures en préparation, DAC7), marges dans Statistiques ;
+  - lot 5 support : dossiers uniques (signalements, contacts, fraude, sanctions, alertes), délais de réponse, pièces jointes, conversations au style messagerie, « Mes demandes » côté membre ;
+  - lot 6 colocation : dossier d'annonce, conseil de prix, corrections demandées par mail, avertissements et sanctions graduées, caution collective ;
+  - lot 7 légal et conformité : versions des documents, contrat PDF, durées de conservation, DAC7 ;
+  - lot 8 : règles commerciales datées (chaque réservation garde les siennes), codes promo et parrainage, villes ouvertes et liste d'attente « Prévenez-moi », bandeau du site, aide modifiable, statistiques par période ;
+  - simplifications du 5-6 décembre : menu en 5 groupes et sous-onglets, un seul interrupteur « données de test », erreurs expliquées en français, visionneuse de photos sobre.
+- [ ] **[Code] Rebonds des mails signalés par Resend** (adresse invalide, boîte pleine) dans Surveillance.
+- [ ] **[Test] Fiche d'un membre** dans le back-office : actions, avertissements, sanctions, export et effacement, sur un compte de test.
+- [ ] **[Code] Aperçu des mails transactionnels** depuis le back-office (voir un modèle avec des données d'exemple sans l'envoyer).
 
 ### Automatisations
 
@@ -248,9 +267,9 @@ Choix retenu (11 nov.) : **Capacitor**, qui emballe le site mobile actuel (même
 ## 5. Pour faire grandir le site
 
 - [ ] **[Code] Pages par ville** (« Colocation à Lyon », « Colocation à Bordeaux »…), générées automatiquement à partir des annonces en ligne, rendues par le serveur comme les articles et ajoutées au plan du site : levier n°1 du référencement local.
-- [ ] **[Code] Alerte « Prévenez-moi »** : un locataire qui ne trouve rien reçoit un e-mail dès qu'une chambre se libère dans sa ville à ses dates.
+- [x] **[Code] Alerte « Prévenez-moi »** (lot 8) : liste d'attente par ville, mail quand un logement correspondant se libère ; villes ouvertes gérées dans le back-office.
 - [ ] **[Code] Avis des locataires sur l'accueil**, dès les premiers séjours, pour rassurer les nouveaux visiteurs.
-- [ ] **[Paul] Décider d'un parrainage** (locataires ou propriétaires), puis **[Code]** le mettre en place avec un lien personnel et son suivi dans le back office.
+- [x] **[Code] Parrainage et codes promo** (lot 8) : code personnel dans « Mon compte », remise prise sur les frais Haven, suivi dans le back-office (Croissance).
 - [ ] **[Code] Découper les fichiers géants, au fil de l'eau** : `server.ts` (2 700 lignes) et `pages/AdminDashboard.tsx` (2 300 lignes) concentrent une grande partie du site ; plus ils grossissent, plus chaque modification risque d'en casser une autre, y compris pour les assistants de code. Pas avant l'ouverture : à chaque évolution d'un domaine (paiements, e-mails, back office…), le sortir dans son propre fichier, tests compris.
 - [ ] **[Paul] Écrire les premiers articles** (au moins 600 mots, deux ou trois intertitres, un mot-clé précis dans le titre) depuis l'onglet Articles du back office.
 

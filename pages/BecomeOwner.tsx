@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BadgeCheck, CalendarRange, Check, ChevronRight, Home, KeyRound, ShieldCheck, SlidersHorizontal, Wallet } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { UserRole } from '../types';
 
 /** Reasons to join, all true today: shown first, before the details. */
 const REASONS = [
@@ -43,8 +44,13 @@ const STANDARDS = [
 
 export const BecomeOwner: React.FC = () => {
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
-  const startPublishing = () => navigate(currentUser ? '/owner/publish' : '/login?redirect=/owner/publish&role=OWNER');
+  const { currentUser, updateUserRole } = useAuth();
+  // A signed-in tenant switches to owner mode first: the publishing page is reserved to owners and would send them home.
+  const startPublishing = async () => {
+    if (!currentUser) return navigate('/login?redirect=/owner/publish&role=OWNER');
+    if (currentUser.role === UserRole.TENANT) await updateUserRole(UserRole.OWNER);
+    navigate('/owner/publish');
+  };
 
   return (
     <div className="bg-haven-cream min-h-screen py-8 sm:py-16 px-4 sm:px-6 lg:px-8 mt-4 sm:mt-12 animate-fade-in">

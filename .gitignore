@@ -37,3 +37,6 @@ docs/juridique/apercu/
 
 # Dated screenshots proving the home page price comparison (kept private)
 preuves-comparaison/
+
+# Test personas of the role-play tests (accounts and passwords, never published)
+scripts/test-personas.local.json

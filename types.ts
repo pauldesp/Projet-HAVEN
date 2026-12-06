@@ -132,6 +132,8 @@ export interface Listing {
   type: 'HOUSE' | 'APARTMENT';
   status: ListingStatus;
   rejectionReason?: string;
+  /** Date of Haven's last decision on the listing (validation or refusal). */
+  reviewedAt?: string;
   totalRooms: number;
   availableRooms: number;
   surface: number;
