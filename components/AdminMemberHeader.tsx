@@ -1,5 +1,6 @@
 import { Check, Clock, Mail, Phone, IdCard, House, Send, XCircle } from 'lucide-react';
 import { UserRole, type User } from '../types';
+import { AdminMessageMember } from './AdminMessageMember';
 
 /**
  * Visual top of a member file in the back office: who the person is at a glance (photo or initials, role, status),
@@ -48,6 +49,7 @@ export function AdminMemberHeader({ user, onClose }: { user: User; onClose: () =
           {age !== null && <span className="text-white/70">{age} ans</span>}
           {user.createdAt && <span className="text-white/70">· membre depuis le {frenchDate(user.createdAt)}</span>}
         </div>
+        {user.role !== UserRole.ADMIN && <div className="mt-3"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} /></div>}
       </div>
     </div>
     <button type="button" onClick={onClose} aria-label="Fermer la fiche" className="absolute right-3 top-3 rounded-full p-2 text-white/70 transition-colors hover:bg-white/10 hover:text-white sm:right-5 sm:top-5"><XCircle size={24} /></button>

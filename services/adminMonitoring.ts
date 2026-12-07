@@ -22,6 +22,9 @@ const STATUS: Record<string, string> = {
   WAITING_DOMAIN: 'Bloqué : domaine Resend à valider', CANCELLED: 'Annulé (événement plus valable)', EXPIRED: 'Expiré',
 };
 export const mailStatusLabel = (status: string) => STATUS[status] || status;
+export const MAIL_STATUSES = Object.keys(STATUS);
+/** Statuses an administrator should look at (the « À vérifier » list). */
+export const MAIL_PROBLEM_STATUSES = ['RETRY', 'REVIEW_REQUIRED', 'WAITING_DOMAIN', 'EXPIRED', 'CANCELLED'];
 
 const KINDS: Record<string, string> = {
   CONFIRMATION: 'Réservation confirmée', ARRIVAL: 'Préparer mon arrivée', CHECKIN: 'Entrée enregistrée', DEPARTURE_REMINDER: 'Préparer mon départ', CHECKOUT: 'Départ enregistré',

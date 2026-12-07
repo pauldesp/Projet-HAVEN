@@ -1,3 +1,4 @@
+import { AdminViewerHost } from './components/AdminViewer';
 import React, { Component, ReactNode, useEffect, lazy, Suspense } from 'react';
 import { AnalyticsTracker } from './components/AnalyticsTracker';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
@@ -84,6 +85,8 @@ const AppContent: React.FC = () => {
   const isPublishFlow = location.pathname === '/owner/publish';
   const isChatPage = location.pathname.startsWith('/messages/');
   const isPaymentPage = location.pathname.startsWith('/payment/');
+  // Shown inside the back-office viewer (a pop-up over the dashboard): the page alone, without the site's header and menus.
+  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
 
   useEffect(() => {
     const checkHealth = async (retries = 3) => {
@@ -136,7 +139,7 @@ const AppContent: React.FC = () => {
     <div className="haven-content flex min-h-screen min-w-0 flex-col bg-haven-cream font-body text-haven-ink">
       <ResponsiveToaster />
       <HavenDialogHost />
-      {!isAdminLogin && !isPaymentPage && <Header />}
+      {!isAdminLogin && !isPaymentPage && !isEmbedded && <Header />}
       {!isAdminLogin && <LegalUpdateGate />}
       {!isAdminLogin && !isPaymentPage && <SiteBanner />}
       
@@ -181,8 +184,9 @@ const AppContent: React.FC = () => {
         </Suspense>
       </main>
 
-      {!isAdminLogin && !isPaymentPage && !isChatPage && !isPublishFlow && <Footer />}
-      <MobileNavigation />
+      {!isAdminLogin && !isPaymentPage && !isChatPage && !isPublishFlow && !isEmbedded && <Footer />}
+      {!isEmbedded && <MobileNavigation />}
+      <AdminViewerHost />
     </div>
   );
 };

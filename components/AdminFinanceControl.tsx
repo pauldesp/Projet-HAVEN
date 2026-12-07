@@ -1,3 +1,4 @@
+import { htmlTitle, openInViewer } from './AdminViewer';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ExternalLink, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,7 +25,8 @@ const get = async (path: string, body?: unknown) => {
 const euros = (cents: number) => formatEuros(cents / 100);
 const day = (value?: string | null) => value ? new Date(value.length === 10 ? `${value}T12:00:00Z` : value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const monthLabel = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-const openHtml = (html: string) => { const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
+// Generated documents (invoices, statements) open in the back-office viewer, not in a new window.
+const openHtml = (html: string) => openInViewer({ kind: 'HTML', title: htmlTitle(html), html });
 
 type Props = { bookings: Booking[]; payments: Payment[]; settlements: SettlementLike[]; payouts: OwnerPayout[]; includeTests: boolean; name: (id?: string) => string; title: (booking: Booking) => string };
 

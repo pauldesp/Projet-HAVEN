@@ -1,3 +1,4 @@
+import { openInViewer } from './AdminViewer';
 import { askConfirm } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -56,7 +57,7 @@ export function AdminDamageClaims({ name }: { name: (uid: string) => string }) {
         </div>
         <p className="text-xs text-gray-500">Propriétaire : {name(claim.ownerId)} · Locataire : {name(claim.tenantId)} · départ le {shortDate(claim.stayEndDate)} · déclarée le {shortDate(claim.createdAt)} · {claim.bookingId}</p>
         <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3 text-gray-700">{claim.description}</p>
-        <div className="flex flex-wrap gap-2">{claim.photos.map((photo, index) => <a key={index} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Pièce ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" /></a>)}</div>
+        <div className="flex flex-wrap gap-2">{claim.photos.map((photo, index) => <button key={index} type="button" onClick={() => openInViewer({ kind: 'FILE', title: `Pièce ${index + 1}`, url: photo })}><img src={photo} alt={`Pièce ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" /></button>)}</div>
         <p className="text-gray-700"><span className="font-semibold text-haven-ink">Réponse du locataire : </span>{claim.tenantResponse ? claim.tenantResponse.text : `pas encore de réponse (délai jusqu’au ${new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(damageResponseDeadline(claim)))}).`}</p>
         {claim.decision && <p className="text-gray-700"><span className="font-semibold text-haven-ink">Décision ({claim.decision.adminName}, {shortDate(claim.decision.at)}) : </span>{claim.status === 'REJECTED' ? 'refusée' : `${formatEuros(claim.decision.amountCents / 100)} retenus`} · {claim.decision.note}</p>}
         {claim.charge?.error && claim.status === 'CHARGE_FAILED' && <p className="text-haven-red">{claim.charge.error} ({claim.charge.attempts} tentative{claim.charge.attempts > 1 ? 's' : ''})</p>}

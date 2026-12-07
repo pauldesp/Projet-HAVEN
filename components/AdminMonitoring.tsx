@@ -8,7 +8,7 @@ import { mailKindLabel, mailStatusLabel, taskStatus } from '../services/adminMon
 import { AdminErrors } from './AdminErrors';
 
 type Mail = { id: string; kind: string; status: string; attempts: number; lastError: string; occurredAt: string; nextAttemptAt: string; sentAt: string; to: string };
-type SystemData = { tasks: TaskHealth[]; counts: Record<string, number>; mails: Mail[]; mailConfigured: boolean; emailFrom: string; teamRecipient: boolean };
+type SystemData = { tasks: TaskHealth[]; counts: Record<string, number>; mails: Mail[]; hasMore?: boolean; mailConfigured: boolean; emailFrom: string; teamRecipient: boolean };
 
 const when = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -18,18 +18,20 @@ export function AdminMonitoring() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<'PROBLEMS' | 'ALL'>('PROBLEMS');
   const [busy, setBusy] = useState('');
+  // The latest 10 e-mails only; « Afficher 10 de plus » asks the server for more.
+  const [limit, setLimit] = useState(10);
   const load = useCallback(async () => {
     setError('');
     try {
-      const response = await authenticatedFetch('/api/admin/system');
+      const response = await authenticatedFetch(`/api/admin/system?filter=${filter}&limit=${limit}`);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Surveillance indisponible.');
       setData(payload);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Surveillance indisponible.'); }
-  }, []);
+  }, [filter, limit]);
   useEffect(() => { void load(); return pollWhileVisible(load, 60_000); }, [load]);
 
-  const mails = useMemo(() => (data?.mails || []).filter(mail => filter === 'ALL' || !['SENT', 'PENDING', 'SENDING'].includes(mail.status)), [data, filter]);
+  const mails = useMemo(() => data?.mails || [], [data]);
   const retry = async (id: string) => {
     setBusy(id);
     try {
@@ -76,7 +78,7 @@ export function AdminMonitoring() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="font-bold text-haven-ink">E-mails</h3>
         <div className="flex gap-2">
-          {(['PROBLEMS', 'ALL'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${filter === value ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{value === 'PROBLEMS' ? 'À vérifier' : 'Tous les récents'}</button>)}
+          {(['PROBLEMS', 'ALL'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { setFilter(value); setLimit(10); }} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${filter === value ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{value === 'PROBLEMS' ? 'À vérifier' : 'Tous les récents'}</button>)}
         </div>
       </div>
       <p className="text-sm text-gray-600">{data.mailConfigured ? `Expéditeur : ${data.emailFrom}` : 'Fournisseur d’e-mails non configuré : aucun message ne part.'}{data.emailFrom.includes('resend.dev') ? ' · domaine de démonstration : seuls les envois vers l’adresse du titulaire Resend sont possibles.' : ''}{!data.teamRecipient ? ' · aucune adresse d’équipe pour les alertes.' : ''}</p>
@@ -92,6 +94,7 @@ export function AdminMonitoring() {
         </li>)}
         {!mails.length && <li className="p-8 text-center text-sm text-gray-500">{filter === 'PROBLEMS' ? 'Aucun e-mail en difficulté.' : 'Aucun e-mail récent.'}</li>}
       </ul>
+      {data.hasMore && <button type="button" onClick={() => setLimit(value => value + 10)} className="min-h-11 w-full rounded-xl border border-gray-200 text-sm font-semibold text-haven-ink hover:bg-gray-50">Afficher 10 de plus</button>}
     </section>
   </section>;
 }

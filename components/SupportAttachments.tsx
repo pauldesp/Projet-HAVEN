@@ -1,3 +1,4 @@
+import { openInViewer } from './AdminViewer';
 import { useRef, useState } from 'react';
 import { FileText, Paperclip, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -52,7 +53,8 @@ export function AttachmentLinks({ items, path }: { items: { id: string; name: st
       const [head, base64] = String(data.dataUrl).split(',');
       const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
       const blob = new Blob([bytes], { type: head.slice(5, head.indexOf(';')) });
-      const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const url = URL.createObjectURL(blob);
+      openInViewer({ kind: 'FILE', title: 'Pièce jointe', url, mime: blob.type, revoke: true });
     } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Pièce jointe indisponible.'); }
   };
   return <ul className="mt-2 flex flex-wrap gap-2">{items.map(item => <li key={item.id}>

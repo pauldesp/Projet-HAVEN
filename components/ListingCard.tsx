@@ -65,8 +65,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({ listing, stayOverride,
             {listing.title}
           </h3>
           <div className="flex items-center gap-1 text-sm font-bold text-haven-ink">
-            <Star size={14} className="fill-haven-navy text-haven-ink" />
-            <span>{listing.rating}</span>
+            {listing.reviewsCount ? <><Star size={14} className="fill-haven-navy text-haven-ink" /><span>{listing.rating}</span></> : <span className="text-xs font-semibold text-gray-500">Nouveau</span>}
           </div>
         </div>
 
@@ -118,7 +117,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({ listing, stayOverride,
       {completions.map(candidate => candidate && <Link key={`${candidate.listing.id}-${candidate.stay.start}`} to={recurringListingLink(candidate.listing.id, candidate.stay, requestedPeriods, flexibleDates)} className="block rounded-xl border border-blue-100 bg-blue-50 px-3 py-3 text-xs leading-relaxed text-blue-800">
         Pour compléter : {formatDate(candidate.stay.start)} → {formatDate(candidate.stay.end)} disponible à {candidate.listing.title}{candidate.distance !== undefined ? ` · ${candidate.distance < 1 ? `${Math.round(candidate.distance * 1000)} m` : `${candidate.distance.toFixed(1)} km`} à vol d’oiseau` : ''}.
       </Link>)}
-      {recurrence.availableCount < recurrence.periods.length && completions.filter(Boolean).length < recurrence.periods.length - recurrence.availableCount && <p className="text-xs text-gray-500">Certaines périodes manquantes n’ont pas de complément disponible dans les logements correspondant à tes filtres.</p>}
+      {recurrence.availableCount < recurrence.periods.length && completions.filter(Boolean).length < recurrence.periods.length - recurrence.availableCount && <p className="text-xs text-gray-500">Certaines périodes manquantes n’ont pas de complément disponible dans les logements correspondant à vos filtres.</p>}
     </div>}
     </div>
   );

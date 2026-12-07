@@ -1,7 +1,8 @@
+import { openInViewer } from './AdminViewer';
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Loader2, Search, Star } from 'lucide-react';
+import { Loader2, MoreHorizontal, Search, Star } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { collection, getDocs } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { db } from '../firebase';
@@ -66,22 +67,35 @@ export function AdminModeration({ listings, users }: { listings: Listing[]; user
   </section>;
 }
 
-/** Listings tab: view, correct, suspend or restore a published listing. */
+/** Listings tab: view, correct, suspend or restore a published listing — grouped in a ⋯ menu so a row stays on one line. */
 export function ListingModerationActions({ listing }: { listing: Listing }) {
   const [busy, setBusy] = useState(false);
-  if (listing.status !== 'APPROVED' && !listing.suspendedByHaven) return null;
+  const [menu, setMenu] = useState<{ top: number; right: number } | null>(null);
   const act = async (body: unknown, success: string) => {
     setBusy(true);
     try { await post(`/api/admin/listings/${listing.id}/suspend`, body); toast.success(success); }
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
     finally { setBusy(false); }
   };
-  const buttonClass = 'flex min-h-9 items-center whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold';
+  const suspend = async () => {
+    setMenu(null);
+    const reason = await askText({ title: 'Suspendre cette annonce', consequences: ['L’annonce disparaît des recherches et ne peut plus être réservée.', 'Les séjours déjà réservés ne sont pas annulés.', 'Le propriétaire voit le motif dans son espace.', 'Vous pourrez la remettre en ligne à tout moment.'], label: 'Motif (visible par le propriétaire)', minLength: 3, multiline: true, confirmLabel: 'Suspendre', danger: true });
+    if (reason) void act({ suspend: true, reason }, 'Annonce suspendue.');
+  };
+  const moderable = listing.status === 'APPROVED' || listing.suspendedByHaven;
+  const item = 'block w-full px-4 py-2 text-left text-sm hover:bg-gray-50';
   return <>
-    <Link to={`/listing/${listing.id}`} className={`${buttonClass} border-gray-200 text-haven-ink`}>Voir</Link>
-    <Link to={`/owner/edit/${listing.id}`} className={`${buttonClass} border-gray-200 text-haven-ink`}>Corriger</Link>
-    {listing.suspendedByHaven
-      ? <button type="button" disabled={busy} onClick={() => void act({ suspend: false }, 'Annonce remise en ligne.')} className={`${buttonClass} border-green-200 text-green-700`}>Remettre en ligne</button>
-      : <button type="button" disabled={busy} onClick={async () => { const reason = await askText({ title: 'Suspendre cette annonce', consequences: ['L’annonce disparaît des recherches et ne peut plus être réservée.', 'Les séjours déjà réservés ne sont pas annulés.', 'Le propriétaire voit le motif dans son espace.', 'Vous pourrez la remettre en ligne à tout moment.'], label: 'Motif (visible par le propriétaire)', minLength: 3, multiline: true, confirmLabel: 'Suspendre', danger: true }); if (reason) void act({ suspend: true, reason }, 'Annonce suspendue.'); }} className={`${buttonClass} border-red-100 text-haven-red`}>Suspendre</button>}
+    <button type="button" aria-label="Autres actions" aria-expanded={Boolean(menu)} disabled={busy}
+      onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { top: rect.bottom + 4, right: window.innerWidth - rect.right }); }}
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-haven-ink hover:bg-gray-50">{busy ? <Loader2 size={14} className="animate-spin" /> : <MoreHorizontal size={16} />}</button>
+    {menu && createPortal(<div className="fixed inset-0 z-[95]" onClick={() => setMenu(null)}>
+      <div role="menu" style={{ top: menu.top, right: menu.right }} className="fixed w-52 overflow-hidden rounded-xl border border-gray-100 bg-white py-1 shadow-lg" onClick={event => event.stopPropagation()}>
+        <button role="menuitem" type="button" className={item} onClick={() => { setMenu(null); openInViewer({ kind: 'PAGE', title: listing.title, path: `/listing/${listing.id}` }); }}>Voir l’annonce</button>
+        <button role="menuitem" type="button" className={item} onClick={() => { setMenu(null); openInViewer({ kind: 'PAGE', title: `Corriger · ${listing.title}`, path: `/owner/edit/${listing.id}` }); }}>Corriger l’annonce</button>
+        {moderable && (listing.suspendedByHaven
+          ? <button role="menuitem" type="button" className={`${item} text-green-700`} onClick={() => { setMenu(null); void act({ suspend: false }, 'Annonce remise en ligne.'); }}>Remettre en ligne</button>
+          : <button role="menuitem" type="button" className={`${item} text-haven-red hover:bg-red-50`} onClick={() => void suspend()}>Suspendre l’annonce</button>)}
+      </div>
+    </div>, document.body)}
   </>;
 }

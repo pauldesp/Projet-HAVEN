@@ -1,3 +1,4 @@
+import { openInViewer } from './AdminViewer';
 import { useLanguage } from '../contexts/LanguageContext';
 import { authenticatedFetch } from '../services/serverApi';
 import { useEffect, useState } from 'react';
@@ -11,11 +12,9 @@ import { ReservationInformation, downloadPaymentReceipt } from './ReservationInf
 import { toast } from 'sonner';
 import { isTwoSidedIdentityDocument } from '../services/profileVerification';
 
-/** Browsers refuse to open a data: address in a new tab: open the file through a temporary blob address. */
+/** The document opens in a pop-up over the page (no new window). */
 async function openDataUrl(dataUrl: string) {
-  const url = URL.createObjectURL(await (await fetch(dataUrl)).blob());
-  window.open(url, '_blank', 'noopener');
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  openInViewer({ kind: 'FILE', title: 'Document', url: dataUrl });
 }
 
 export function AccountDocuments({ onManageIdentity }: { onManageIdentity: () => void }) {

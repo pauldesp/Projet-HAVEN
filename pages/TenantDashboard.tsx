@@ -313,8 +313,6 @@ export const TenantDashboard: React.FC = () => {
       link.click();
       setTimeout(() => document.body.removeChild(link), 100);
 
-      // Method 2: window.open as fallback
-      window.open(doc.url, '_blank');
 
       toast.success(`Action déclenchée pour "${doc.title}".`);
     } catch (error) {
@@ -400,7 +398,7 @@ export const TenantDashboard: React.FC = () => {
             {activeTab === 'INCIDENTS' && <IncidentMonitor tenant incidents={tenantIncidents} listings={allListings} error={incidentError} />}
             {activeTab === 'UPCOMING' && (
               <>
-                {upcoming.map(booking => (
+                {upcoming.map((booking, index) => (
                   <div key={booking.id} className="group overflow-hidden rounded-[2rem] border border-gray-100 bg-white shadow-sm transition-all duration-500 hover:border-haven-navy/15 hover:shadow-xl lg:grid lg:grid-cols-[minmax(220px,.8fr)_minmax(0,1.45fr)_280px]">
                     <div className="relative h-56 w-full overflow-hidden lg:h-full lg:min-h-[285px]">
                       <img src={booking.listing?.mainPhotoUrl} className="h-full w-full object-cover transition-transform duration-1000 group-hover:scale-105" alt="" />
@@ -416,7 +414,7 @@ export const TenantDashboard: React.FC = () => {
                     </div>
 
                     <div className="flex min-w-0 flex-col justify-center p-6 text-left sm:p-8">
-                      <p className="mb-3 text-[11px] font-bold text-haven-red">{bookingCategory(booking, clockNow) === 'CURRENT' ? 'Votre séjour en cours' : 'Votre prochain séjour'}</p>
+                      <p className="mb-3 text-[11px] font-bold text-haven-red">{bookingCategory(booking, clockNow) === 'CURRENT' ? 'Votre séjour en cours' : index === 0 || bookingCategory(upcoming[index - 1], clockNow) === 'CURRENT' ? 'Votre prochain séjour' : booking.seriesId ? `Séjour ${(booking.seriesIndex ?? 0) + 1} sur ${booking.seriesCount}` : 'Séjour à venir'}</p>
                       <div>
                         <h3 className="mb-2 font-heading text-2xl font-normal text-haven-ink transition-colors group-hover:text-haven-red sm:text-3xl">{booking.listing?.title}</h3>
                         <p className="flex items-center gap-1.5 text-[11px] font-bold text-gray-400"><MapPin size={13} className="text-haven-red"/> {booking.listing?.city}</p>

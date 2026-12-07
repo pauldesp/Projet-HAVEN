@@ -7,7 +7,7 @@
  * - Fraud signals: card or phone shared by several accounts, 3 refused payments or more within 24 h, a bank
  *   dispute, a message proposing to pay outside Haven. Reaction: an alert only, nothing is blocked automatically.
  */
-export type SupportSource = 'REPORT' | 'INCIDENT' | 'CONTACT' | 'FRAUD' | 'SANCTION' | 'ALERT';
+export type SupportSource = 'REPORT' | 'INCIDENT' | 'CONTACT' | 'FRAUD' | 'SANCTION' | 'ALERT' | 'MESSAGE';
 export type SupportLevel = 'URGENT' | 'STAY' | 'STANDARD';
 export type SupportStatus = 'OPEN' | 'IN_PROGRESS' | 'WAITING_MEMBER' | 'CLOSED';
 export type FraudSignal = 'SHARED_CARD' | 'SHARED_PHONE' | 'DECLINES' | 'DISPUTE' | 'OFF_PLATFORM';
@@ -15,7 +15,7 @@ export type FraudSignal = 'SHARED_CARD' | 'SHARED_PHONE' | 'DECLINES' | 'DISPUTE
 export const TARGET_HOURS: Record<SupportLevel, number> = { URGENT: 1, STAY: 12, STANDARD: 24 };
 export const LEVEL_LABELS: Record<SupportLevel, string> = { URGENT: 'Urgent · 1 h', STAY: 'Séjour en cours · 12 h', STANDARD: 'Standard · 24 h' };
 export const STATUS_LABELS: Record<SupportStatus, string> = { OPEN: 'À prendre en charge', IN_PROGRESS: 'En cours', WAITING_MEMBER: 'En attente du membre', CLOSED: 'Clos' };
-export const SOURCE_LABELS: Record<SupportSource, string> = { REPORT: 'Signalement', INCIDENT: 'Incident de séjour', CONTACT: 'Contact', FRAUD: 'Alerte fraude', SANCTION: 'Sanction et recours', ALERT: 'Alerte automatique' };
+export const SOURCE_LABELS: Record<SupportSource, string> = { REPORT: 'Signalement', INCIDENT: 'Incident de séjour', CONTACT: 'Contact', FRAUD: 'Alerte fraude', SANCTION: 'Sanction et recours', ALERT: 'Alerte automatique', MESSAGE: 'Message de Haven' };
 export const FRAUD_LABELS: Record<FraudSignal, string> = {
   SHARED_CARD: 'Même carte bancaire sur plusieurs comptes',
   SHARED_PHONE: 'Même numéro de téléphone sur plusieurs comptes',

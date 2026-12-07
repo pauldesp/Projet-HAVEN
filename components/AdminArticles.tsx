@@ -1,6 +1,7 @@
+import { openInViewer } from './AdminViewer';
 import { askConfirm, askText } from './HavenDialogs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bold, CheckCircle2, CircleAlert, ExternalLink, Eye, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListOrdered, Loader2, Pencil, Plus, Quote, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, CheckCircle2, CircleAlert, Eye, Heading2, Heading3, ImagePlus, Italic, Link2, List, ListOrdered, Loader2, Pencil, Plus, Quote, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 import { ARTICLE_CATEGORIES, metaDescription, metaTitle, readingMinutes, seoChecklist, wordCount, type Article, type ArticleInput } from '../services/articles';
@@ -152,7 +153,7 @@ export function AdminArticles() {
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h2 className="text-xl font-bold text-haven-ink">Articles</h2>
-        <p className="mt-1 max-w-2xl text-sm text-gray-500">Rédigez des articles de conseils : publiés sur <a href="/articles" target="_blank" rel="noopener" className="font-semibold underline">/articles</a>, ils sont lisibles par Google, ajoutés au plan du site et au flux RSS automatiquement.</p>
+        <p className="mt-1 max-w-2xl text-sm text-gray-500">Rédigez des articles de conseils : publiés sur <button type="button" onClick={() => openInViewer({ kind: 'FILE', title: 'Articles publiés', url: '/articles' })} className="font-semibold underline">/articles</button>, ils sont lisibles par Google, ajoutés au plan du site et au flux RSS automatiquement.</p>
       </div>
       <button type="button" onClick={() => edit()} className="flex min-h-11 items-center gap-2 self-start rounded-xl bg-haven-navy px-4 text-sm font-bold text-white"><Plus size={16} /> Nouvel article</button>
     </div>
@@ -163,7 +164,7 @@ export function AdminArticles() {
           <p className="mt-1 text-xs text-gray-500">{article.category} · {wordCount(article.content)} mots · modifié le {when(article.updatedAt)}{article.publishedAt ? ` · publié le ${when(article.publishedAt)}` : ''}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          {article.status === 'PUBLISHED' && <a href={`/articles/${article.slug}`} target="_blank" rel="noopener" className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><ExternalLink size={15} /> Voir</a>}
+          {article.status === 'PUBLISHED' && <button type="button" onClick={() => openInViewer({ kind: 'FILE', title: article.title, url: `/articles/${article.slug}` })} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Voir</button>}
           <button type="button" onClick={() => edit(article)} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><Pencil size={15} /> Modifier</button>
           <button type="button" onClick={() => void remove(article)} aria-label={`Supprimer ${article.title}`} className="flex min-h-11 items-center rounded-xl border border-red-100 px-3 text-haven-red"><Trash2 size={15} /></button>
         </div>
@@ -184,7 +185,7 @@ export function AdminArticles() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" onClick={() => { setDraft(null); void load(); }} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-gray-600"><ArrowLeft size={16} /> Tous les articles</button>
       <div className="flex flex-wrap gap-2">
-        {draft.status === 'PUBLISHED' && draft.id && <a href={`/articles/${draft.slug}`} target="_blank" rel="noopener" className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink"><ExternalLink size={15} /> Voir en ligne</a>}
+        {draft.status === 'PUBLISHED' && draft.id && <button type="button" onClick={() => openInViewer({ kind: 'FILE', title: draft.title || 'Article', url: `/articles/${draft.slug}` })} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Voir en ligne</button>}
         {draft.status === 'PUBLISHED'
           ? <button type="button" disabled={saving} onClick={() => void save('DRAFT')} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Retirer du site</button>
           : <button type="button" disabled={saving} onClick={() => void save('DRAFT')} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Enregistrer le brouillon</button>}

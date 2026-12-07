@@ -1,3 +1,4 @@
+import { openInViewer } from '../components/AdminViewer';
 import { AdminHome } from '../components/AdminHome';
 import { ExportButton, Pager, ResultCount, useKeptState, usePages } from '../components/AdminListKit';
 import { useEnvironment } from '../services/useEnvironment';
@@ -38,7 +39,7 @@ import { db } from '../firebase';
 import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
-import { LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { ExternalLink, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -900,8 +901,8 @@ export const AdminDashboard: React.FC = () => {
                             {listing.suspendedByHaven && <span className="mt-1 block text-[11px] font-semibold text-haven-red">Suspendue par Haven</span>}
                           </td>
                           <td data-label="Actions" className="p-6">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button type="button" onClick={() => setListingFileId(listing.id)} className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${listing.status === 'PENDING' && !listing.awaitingPayouts ? 'bg-haven-navy text-white' : 'border border-gray-200 text-haven-ink hover:bg-gray-50'}`}>{listing.status === 'PENDING' && !listing.awaitingPayouts ? 'Examiner' : 'Fiche'}</button>
+                            <div className="flex flex-nowrap items-center gap-2">
+                              <button type="button" onClick={() => setListingFileId(listing.id)} className={`min-h-9 whitespace-nowrap rounded-lg px-3 text-xs font-semibold ${listing.status === 'PENDING' && !listing.awaitingPayouts ? 'bg-haven-navy text-white' : 'border border-gray-200 text-haven-ink hover:bg-gray-50'}`}>{listing.status === 'PENDING' && !listing.awaitingPayouts ? 'Examiner' : 'Fiche'}</button>
                               <ListingModerationActions listing={listing} />
                             </div>
                           </td>
@@ -1202,7 +1203,7 @@ export const AdminDashboard: React.FC = () => {
                             <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 mb-4">
                               <p className="text-sm text-gray-600 italic">"{report.description}"</p>
                               {report.photos?.map((photo, index) => <img key={index} src={photo} alt={`Pièce jointe du signalement ${index + 1}`} className="mt-3 max-h-64 rounded-xl object-contain"/>)}
-                              {report.listingId && <button className="mt-3 text-sm font-bold text-haven-red" onClick={() => navigate(`/listing/${report.listingId}`)}>Voir le logement concerné</button>}
+                              {report.listingId && <button className="mt-3 text-sm font-bold text-haven-red" onClick={() => openInViewer({ kind: 'PAGE', title: 'Logement concerné', path: `/listing/${report.listingId}` })}>Voir le logement concerné</button>}
                               {report.ownerMessage && <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-4"><p className="text-sm text-gray-700">{report.ownerMessage}</p>{report.waitingOwnerSince && <p className="mt-2 text-xs text-gray-500">Mis en attente le {new Date(report.waitingOwnerSince).toLocaleString('fr-FR')}</p>}{report.ownerReviewDate && <p className="mt-1 text-xs text-gray-500">Réexamen prévu le {new Date(`${report.ownerReviewDate}T12:00:00`).toLocaleDateString('fr-FR')} · suivi manuel</p>}</div>}
                               {report.incidentId && <p className="mt-2 text-xs font-semibold text-haven-ink">Incident lié : {report.incidentId}</p>}
                               {report.bookingId && <p className="mt-2 text-xs text-gray-500">Réservation : {report.bookingId}</p>}
@@ -1250,8 +1251,8 @@ export const AdminDashboard: React.FC = () => {
                               size="sm" 
                               variant="outline"
                               onClick={() => {
-                                if (report.targetType === 'LISTING') navigate(`/listing/${report.targetId}`);
-                                else if (report.targetType === 'USER') navigate(`/profile/${report.targetId}`);
+                                if (report.targetType === 'LISTING') openInViewer({ kind: 'PAGE', title: 'Annonce signalée', path: `/listing/${report.targetId}` });
+                                else if (report.targetType === 'USER') openInViewer({ kind: 'PAGE', title: 'Profil signalé', path: `/profile/${report.targetId}` });
                               }}
                             >
                               <Eye size={14} className="mr-2"/> Voir la cible
@@ -1437,7 +1438,7 @@ export const AdminDashboard: React.FC = () => {
                         <Button 
                           variant="outline" 
                           size="sm"
-                          onClick={() => window.open(`/#/legal/${doc.id}`, '_blank')}
+                          onClick={() => openInViewer({ kind: 'PAGE', title: doc.title || 'Document', path: `/legal/${doc.id}` })}
                         >
                           <Eye size={16} />
                         </Button>
@@ -1551,7 +1552,7 @@ export const AdminDashboard: React.FC = () => {
         onApprove={() => void handleUpdateStatus(listingReview.id, 'APPROVED')}
         onReject={reason => void handleUpdateStatus(listingReview.id, 'REJECTED', reason)}
         onOpenOwner={() => void openUserDetailModal(listingReview.ownerId)}
-        onEdit={() => navigate(`/owner/edit/${listingReview.id}`)}
+        onEdit={() => openInViewer({ kind: 'PAGE', title: `Modifier · ${listingReview.title}`, path: `/owner/edit/${listingReview.id}` })}
         onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'LISTING', id: listingReview.id, label: listingReview.title, revoke: Boolean(listingReview.verificationException) }) : undefined} />}
 
       {/* Rejection Modal */}
@@ -1664,7 +1665,7 @@ export const AdminDashboard: React.FC = () => {
                                 <p className="font-bold text-haven-ink truncate text-sm">{listing.title}</p>
                                 <p className="text-xs text-gray-400">{listing.city} • {listing.rooms[0]?.pricePerDay || 0}€/nuit</p>
                               </div>
-                              <Button variant="outline" size="sm" onClick={() => window.open(`/#/listing/${listing.id}`, '_blank')}>
+                              <Button variant="outline" size="sm" onClick={() => openInViewer({ kind: 'PAGE', title: listing.title, path: `/listing/${listing.id}` })}>
                                 <Eye size={14} />
                               </Button>
                             </div>
@@ -1799,7 +1800,7 @@ export const AdminDashboard: React.FC = () => {
                     <p className="text-xs text-gray-500">Le document n'est pas au format image ou PDF standard de manière brute, vous pouvez le télécharger.</p>
                   </div>
                   <Button variant="outline" size="sm" onClick={() => window.open(docPreviewModal.url, '_blank')}>
-                    Ouvrir dans un nouvel onglet
+                    Ouvrir dans un nouvel onglet <ExternalLink size={14} className="ml-1.5" aria-hidden="true" />
                   </Button>
                 </div>
               )}

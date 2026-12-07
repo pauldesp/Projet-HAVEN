@@ -1,3 +1,4 @@
+import { openInViewer } from './AdminViewer';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -119,7 +120,7 @@ export function LegalVersions() {
   const [data, setData] = useState<{ versions: { documentId: string; version: string; title: string; important: boolean; summary: string; publishedBy: string }[]; stats: { documentId: string; version: string; accepted: number; members: number }[] } | null>(null);
   useEffect(() => { void call('/api/admin/legal/versions').then(setData).catch(() => setData({ versions: [], stats: [] })); }, []);
   const open = async (documentId: string, version: string) => {
-    try { const doc = await call(`/api/admin/legal/versions/${documentId}__${version.replace(/[^0-9]/g, '')}`); const url = URL.createObjectURL(new Blob([`<!doctype html><meta charset="utf-8"><title>${doc.title}</title><body style="font-family:Arial;max-width:760px;margin:40px auto">${doc.content}</body>`], { type: 'text/html' })); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+    try { const doc = await call(`/api/admin/legal/versions/${documentId}__${version.replace(/[^0-9]/g, '')}`); openInViewer({ kind: 'HTML', title: `${doc.title} · version ${version}`, html: `<!doctype html><meta charset="utf-8"><title>${doc.title}</title><body style="font-family:Arial;max-width:760px;margin:40px auto">${doc.content}</body>` }); }
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Version indisponible.'); }
   };
   if (!data) return null;

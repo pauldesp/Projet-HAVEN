@@ -11,7 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiService } from '../services/api';
 
 export const Header: React.FC = () => {
-  const { currentUser, logout, updateUserRole } = useAuth();
+  const { currentUser, logout, updateUserRole, isLoading } = useAuth();
   const navigate = useNavigate();
   const isOwnerMode = currentUser?.role === UserRole.OWNER;
   const isAdmin = currentUser?.role === UserRole.ADMIN;
@@ -242,7 +242,8 @@ export const Header: React.FC = () => {
               </div>
             )}
 
-            {!currentUser && (
+            {/* While the saved session is being restored, show nothing rather than a misleading « Connexion ». */}
+            {!currentUser && !isLoading && (
               <div className="flex items-center gap-4">
                  <Link to="/login">
                    <Button variant="primary" size="md" className="px-4 md:px-6 gap-2">

@@ -378,7 +378,7 @@ export const SearchPage: React.FC = () => {
             </div>
             <div>
               <h3 className="text-sm font-bold leading-snug text-orange-900 md:text-lg">Aucun logement libre à {cityParam.split(',')[0]} pour ces dates</h3>
-              <p className="mt-1 text-xs leading-relaxed text-orange-800/70 md:hidden">{nearbyDateMatches.length > 0 ? 'D’autres dates et logements à proximité sont proposés ci-dessous.' : 'Découvre les logements à proximité ci-dessous.'}</p>
+              <p className="mt-1 text-xs leading-relaxed text-orange-800/70 md:hidden">{nearbyDateMatches.length > 0 ? 'D’autres dates et logements à proximité sont proposés ci-dessous.' : 'Découvrez les logements à proximité ci-dessous.'}</p>
               <p className="hidden text-orange-800/70 text-sm mt-1 max-w-2xl md:block">
                 Découvrez d’abord les disponibilités à des dates proches dans cette ville, puis les logements des villes voisines aux dates demandées.
               </p>

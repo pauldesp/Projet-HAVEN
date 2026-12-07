@@ -1,5 +1,6 @@
+import { openInViewer } from './AdminViewer';
+import { AdminMessageMember } from './AdminMessageMember';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { Archive, BarChart3, CalendarDays, Copy, History, Home, Images, Loader2, Star, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, Listing, User } from '../types';
@@ -66,9 +67,10 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
           <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white">Examiner et décider</button>
         </div>}
         <div className="flex flex-wrap gap-2 text-sm">
-          <Link to={`/listing/${listing.id}`} target="_blank" className="min-h-9 rounded-lg border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Voir l’annonce</Link>
-          <Link to={`/owner/edit/${listing.id}`} target="_blank" className="min-h-9 rounded-lg border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Modifier ou bloquer des dates</Link>
+          <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: listing.title, path: `/listing/${listing.id}` })} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Voir l’annonce</button>
+          <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: `Modifier · ${listing.title}`, path: `/owner/edit/${listing.id}` })} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Modifier ou bloquer des dates</button>
           {data.owner && <button type="button" onClick={() => onOpenMember(data.owner!.id)} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Fiche du propriétaire</button>}
+          {data.owner && <AdminMessageMember compact memberId={data.owner.id} memberName={data.owner.name} subject={`Votre logement ${listing.title}`} />}
           {canWrite && status === 'PENDING' && <button type="button" disabled={!!busy} onClick={async () => { const message = await askText({ title: 'Demander des corrections', label: 'Ce qu’il faut corriger (envoyé au propriétaire)', multiline: true, minLength: 10, confirmLabel: 'Envoyer', consequences: ['L’annonce revient au propriétaire avec votre message, par e-mail et dans son espace.', 'Il la corrige puis la renvoie : elle repasse en examen.'] }); if (message) void run('corrections', () => call(`/api/admin/listings/${listing.id}/corrections`, { message }), 'Corrections demandées au propriétaire.'); }} className="min-h-9 rounded-lg bg-haven-navy px-3 font-semibold text-white">Demander des corrections</button>}
           {canWrite && status !== 'ARCHIVED' && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Archiver cette annonce ?', label: 'Motif (journal)', confirmLabel: 'Archiver', consequences: ['L’annonce disparaît de la recherche ; elle reste consultable ici avec tout son historique.', 'Impossible tant qu’un séjour est en cours ou à venir.'] }); if (reason) void run('archive', () => call(`/api/admin/listings/${listing.id}/archive`, { archived: true, reason }), 'Annonce archivée.'); }} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink"><Archive size={14} />Archiver</button>}
           {canWrite && status === 'ARCHIVED' && <button type="button" disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Désarchiver ?', confirmLabel: 'Désarchiver', consequences: ['L’annonce repasse « à examiner » : elle ne revient en ligne qu’après validation.'] })) void run('unarchive', () => call(`/api/admin/listings/${listing.id}/archive`, { archived: false }), 'Annonce à réexaminer.'); }} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Désarchiver</button>}

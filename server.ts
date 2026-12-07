@@ -50,6 +50,7 @@ import { normalizeAccountIdentifier, resolveAccountEntry } from './services/acco
 import { assertAccountTermsConsent, selectAccountTerms } from './services/accountTerms';
 import { normalizePhoneForVerification } from './services/phoneVerification';
 import { createApiRequestBodyParser } from './services/apiRequestBody';
+import { MAIL_PROBLEM_STATUSES, MAIL_STATUSES } from './services/adminMonitoring';
 import { routeStayIssue, bindStayIssueToBooking } from './services/stayIssueRouting';
 import { buildAuditTargetSnapshot } from './services/auditPresentation';
 import { ReportFollowUpError, prepareReportFollowUp } from './services/reportFollowUp';
@@ -105,7 +106,11 @@ const adminAuth = getAuth(adminApp);
 const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 const normalizeEmail = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const verificationLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
-const sensitiveApiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+// Back-office routes have their own, wider limit (below): an administrator opening a few tabs easily makes 30 calls a
+// minute, and every one of these routes also requires an administrator session with its second factor.
+const isAdminApi = (req: Request) => req.originalUrl.startsWith('/api/admin/');
+const sensitiveApiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, skip: isAdminApi });
+const adminApiLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false });
 const emailFrom = process.env.EMAIL_FROM?.trim() || "Haven <onboarding@resend.dev>";
 const emailReplyTo = process.env.EMAIL_REPLY_TO?.trim() || undefined;
 const isProduction = process.env.NODE_ENV === "production";
@@ -958,6 +963,7 @@ async function startServer() {
   }
 
   app.use(createApiRequestBodyParser());
+  app.use('/api/admin', adminApiLimiter);
 
   app.post('/api/auth/identify', verificationLimiter, async (req, res) => {
     try {
@@ -1903,6 +1909,7 @@ async function startServer() {
   app.get('/api/admin/support/attachments/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.attachment(String(req.params.id), { uid: '', admin: true })));
   app.get('/api/admin/support/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.detail(String(req.params.id))));
   app.post('/api/admin/support/:id/action', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.change(admin, String(req.params.id), req.body || {})));
+  app.post('/api/admin/members/:id/message', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.messageMember(admin, String(req.params.id), req.body || {})));
   app.post('/api/admin/support/:id/reply', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.reply(admin, String(req.params.id), req.body || {})));
   // The member's side: their requests to Haven, without internal notes.
   const memberSupport = (handler: (uid: string, req: AuthenticatedRequest) => Promise<unknown>) => async (req: AuthenticatedRequest, res: Response) => {
@@ -1935,16 +1942,26 @@ async function startServer() {
   app.post('/api/admin/installments/:bookingId', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => adminFinances.installment(admin, String(req.params.bookingId), req.body?.action, req.body?.dueDate)));
 
   // Monitoring: background tasks, mail queue (with recipients) and manual re-sending.
-  app.get('/api/admin/system', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.read', async () => {
-    const [health, outbox] = await Promise.all([adminDb.collection('system_health').get(), adminDb.collection('reservation_mail_outbox').get()]);
-    const jobs = outbox.docs.map(doc => ({ id: doc.id, ...doc.data() } as Record<string, any>))
-      .sort((a, b) => String(b.sentAt || b.nextAttemptAt || b.occurredAt || '').localeCompare(String(a.sentAt || a.nextAttemptAt || a.occurredAt || ''))).slice(0, 200);
-    const payloads = jobs.length ? await adminDb.getAll(...jobs.map(job => adminDb.collection('reservation_mail_payloads').doc(job.id))) : [];
+  app.get('/api/admin/system', sensitiveApiLimiter, requireAuth, financeRoute('monitoring.read', async (_admin, req) => {
+    // Only what is shown: counts per status (aggregations, not one read per e-mail) and the latest e-mails, 10 by default.
+    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
+    const problemsOnly = req.query.filter !== 'ALL';
+    const outbox = adminDb.collection('reservation_mail_outbox');
+    const [health, countSnaps, listSnap] = await Promise.all([
+      adminDb.collection('system_health').get(),
+      Promise.all(MAIL_STATUSES.map(status => outbox.where('status', '==', status).count().get())),
+      problemsOnly ? outbox.where('status', 'in', MAIL_PROBLEM_STATUSES).get() : outbox.orderBy('occurredAt', 'desc').limit(limit + 1).get(),
+    ]);
     const counts: Record<string, number> = {};
-    for (const doc of outbox.docs) counts[doc.data().status || 'INCONNU'] = (counts[doc.data().status || 'INCONNU'] || 0) + 1;
+    MAIL_STATUSES.forEach((status, index) => { const count = countSnaps[index].data().count; if (count) counts[status] = count; });
+    const sorted = listSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Record<string, any>))
+      .sort((a, b) => String(b.sentAt || b.nextAttemptAt || b.occurredAt || '').localeCompare(String(a.sentAt || a.nextAttemptAt || a.occurredAt || '')));
+    const jobs = sorted.slice(0, limit);
+    const payloads = jobs.length ? await adminDb.getAll(...jobs.map(job => adminDb.collection('reservation_mail_payloads').doc(job.id))) : [];
     return {
       tasks: health.docs.map(doc => doc.data()),
       counts,
+      hasMore: sorted.length > limit,
       mails: jobs.map((job, index) => ({ id: job.id, kind: job.kind, status: job.status, attempts: job.attempts || 0, lastError: job.lastError || '', occurredAt: job.occurredAt || '',
         nextAttemptAt: job.nextAttemptAt || '', sentAt: job.sentAt || '', to: payloads[index]?.data()?.to ? String(payloads[index].data()!.to) : '' })),
       mailConfigured: !('error' in getEmailProvider()), emailFrom, teamRecipient: Boolean(teamMailRecipient(process.env)),

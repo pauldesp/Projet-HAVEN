@@ -1,3 +1,4 @@
+import { openInViewer } from './AdminViewer';
 import { useSheet } from './useSheet';
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -32,7 +33,7 @@ function ClaimSummary({ claim, viewer }: { claim: DamageClaim; viewer: 'OWNER' |
   return <div className="space-y-3 text-sm text-gray-700">
     <p><span className="font-bold text-haven-ink">{DAMAGE_STATUS_LABELS[claim.status]}</span> · demandé : {formatEuros(claim.requestedCents / 100)}{claim.decision && claim.status !== 'REJECTED' ? ` · retenu : ${formatEuros(claim.decision.amountCents / 100)}` : ''}</p>
     <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3">{claim.description}</p>
-    <div className="flex flex-wrap gap-2">{claim.photos.map((photo, index) => <a key={index} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Pièce jointe ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" /></a>)}</div>
+    <div className="flex flex-wrap gap-2">{claim.photos.map((photo, index) => <button key={index} type="button" onClick={() => openInViewer({ kind: 'FILE', title: `Pièce jointe ${index + 1}`, url: photo })}><img src={photo} alt={`Pièce jointe ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" /></button>)}</div>
     {claim.tenantResponse && <div><p className="font-bold text-haven-ink">{viewer === 'TENANT' ? 'Votre réponse' : 'Réponse du locataire'}</p><p className="mt-1 whitespace-pre-line">{claim.tenantResponse.text}</p></div>}
     {claim.decision && <div><p className="font-bold text-haven-ink">Décision de Haven</p><p className="mt-1 whitespace-pre-line">{claim.decision.note}</p></div>}
   </div>;

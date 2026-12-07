@@ -1,6 +1,7 @@
+import { htmlTitle, openInViewer } from './AdminViewer';
+import { AdminMessageMember } from './AdminMessageMember';
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { AlertTriangle, ClipboardCheck, History, Home, Info, Loader2, Mail, Phone, Repeat, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, InventoryReport, Listing, ReportStatus, User } from '../types';
@@ -36,24 +37,23 @@ function Section({ icon, title, children }: { icon: ReactNode; title: string; ch
   </section>;
 }
 
-function Person({ label, member, onOpen }: { label: string; member: CaseMember | null; onOpen: (id: string) => void }) {
+function Person({ label, member, onOpen, subject, bookingId, muted = false }: { label: string; member: CaseMember | null; onOpen: (id: string) => void; subject?: string; bookingId?: string; muted?: boolean }) {
   if (!member) return <div className="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">{label} : inconnu</div>;
-  return <div className="rounded-xl bg-gray-50 p-3 text-sm">
+  return <div className={`rounded-xl p-3 text-sm ${muted ? 'border border-dashed border-gray-200 bg-white' : 'bg-gray-50'}`}>
     <p className="text-xs text-gray-500">{label}</p>
     <p className="mt-0.5 font-bold text-haven-ink">{member.firstName} {member.lastName}</p>
     <div className="mt-2 flex flex-wrap gap-2">
       {member.email && <a href={`mailto:${member.email}`} className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Mail size={12} />{member.email}</a>}
       {member.phone && <a href={`tel:${member.phone}`} className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Phone size={12} />{member.phone}</a>}
       <button type="button" onClick={() => onOpen(member.id)} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink">Fiche 360°</button>
+      <AdminMessageMember compact memberId={member.id} memberName={`${member.firstName} ${member.lastName}`.trim()} subject={subject} bookingId={bookingId} />
     </div>
   </div>;
 }
 
 function openInventory(report: InventoryReport, stay: CaseStay, title: string) {
   const html = inventoryDocumentHtml(report, title, { booking: stay.booking, tenant: stay.tenant ? { id: stay.tenant.id, firstName: stay.tenant.firstName, lastName: stay.tenant.lastName, email: stay.tenant.email, phone: stay.tenant.phone } : undefined });
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-  window.open(url, '_blank', 'noopener');
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  openInViewer({ kind: 'HTML', title: htmlTitle(html, title), html });
 }
 
 function StayBlock({ stay, label }: { stay: CaseStay; label: string }) {
@@ -143,29 +143,32 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
           {report && <Section icon={<AlertTriangle size={16} />} title={`Signalement · ${STATUS[report.status] || report.status}`}>
             <p className="text-xs text-gray-500">Le {new Date(report.timestamp).toLocaleString('fr-FR')}</p>
             <p className="mt-2 whitespace-pre-line rounded-xl bg-gray-50 p-3 text-sm text-gray-700">{report.description}</p>
-            {!!report.photos?.length && <div className="mt-3 flex flex-wrap gap-2">{report.photos.map((photo, index) => <a key={index} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Photo ${index + 1} du signalement`} className="h-28 w-28 rounded-xl object-cover" /></a>)}</div>}
+            {!!report.photos?.length && <div className="mt-3 flex flex-wrap gap-2">{report.photos.map((photo, index) => <button key={index} type="button" onClick={() => openInViewer({ kind: 'FILE', title: `Photo ${index + 1} du signalement`, url: photo })}><img src={photo} alt={`Photo ${index + 1} du signalement`} className="h-28 w-28 rounded-xl object-cover" /></button>)}</div>}
             {report.adminNotes && <p className="mt-3 text-sm text-gray-600"><span className="font-semibold text-haven-ink">Note Haven : </span>{report.adminNotes}</p>}
           </Section>}
           {!!file.related.length && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{report ? 'Aussi sur ce séjour' : 'Sur ce séjour'} : {file.related.map(item => `${item.kind === 'INCIDENT' ? 'incident' : 'signalement'} « ${item.title} » (${STATUS[item.status] || item.status})`).join(' · ')}</p>}
 
-          {!!file.guidance.length && <Section icon={<Zap size={16} />} title="Lecture du dossier">
-            <ul className="space-y-2 text-sm">{file.guidance.map((item, index) => <li key={index} className={`flex gap-2 rounded-xl p-3 ${item.tone === 'ACTION' ? 'bg-blue-50 text-blue-900' : item.tone === 'WARNING' ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'}`}><Info size={16} className="mt-0.5 shrink-0" />{item.text}</li>)}</ul>
-          </Section>}
-
           <Section icon={<UserRound size={16} />} title="Personnes">
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-gray-400">{report ? 'Concernés par le signalement' : 'Ce séjour'}</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              {report ? <Person label="Locataire qui signale" member={file.reporter} onOpen={onOpenMember} /> : <Person label="Locataire" member={file.stay?.tenant || null} onOpen={onOpenMember} />}
-              <Person label="Propriétaire" member={file.owner} onOpen={onOpenMember} />
-              {file.previousStay && <Person label={`Locataire précédent (parti le ${day(file.previousStay.booking.endDate)})`} member={file.previousStay.tenant} onOpen={onOpenMember} />}
+              {report ? <Person label="Locataire qui signale" member={file.reporter} onOpen={onOpenMember} subject="Votre signalement" bookingId={file.stay?.booking.id} />
+                : <Person label="Locataire" member={file.stay?.tenant || null} onOpen={onOpenMember} subject={file.listing ? `Votre séjour à ${file.listing.title}` : 'Votre séjour'} bookingId={file.stay?.booking.id} />}
+              <Person label="Propriétaire" member={file.owner} onOpen={onOpenMember} subject={file.listing ? `Votre logement ${file.listing.title}` : 'Votre logement'} bookingId={file.stay?.booking.id} />
             </div>
+            {file.previousStay && <>
+              <p className="mb-2 mt-5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-gray-400"><History size={12} aria-hidden="true" />Avant ce séjour, dans la même chambre</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Person muted label={`Locataire précédent · parti le ${day(file.previousStay.booking.endDate)}`} member={file.previousStay.tenant} onOpen={onOpenMember} subject={file.listing ? `Votre séjour à ${file.listing.title}` : 'Votre séjour précédent'} bookingId={file.previousStay.booking.id} />
+              </div>
+            </>}
           </Section>
 
           {file.listing && <Section icon={<Home size={16} />} title="Logement">
             <p className="text-sm font-semibold text-haven-ink">{file.listing.title}{file.listing.roomName ? ` · ${file.listing.roomName}` : ''}</p>
             <p className="text-xs text-gray-500">{file.listing.address || file.listing.city}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Link to={`/listing/${file.listing.id}`} target="_blank" className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Voir l’annonce</Link>
-              <Link to={`/owner/edit/${file.listing.id}`} target="_blank" className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Corriger l’annonce</Link>
+              <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: file.listing!.title, path: `/listing/${file.listing!.id}` })} className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Voir l’annonce</button>
+              <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: `Corriger · ${file.listing!.title}`, path: `/owner/edit/${file.listing!.id}` })} className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Corriger l’annonce</button>
             </div>
           </Section>}
 
@@ -186,6 +189,10 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
             <BookingChangeHistory bookingId={file.stay.booking.id} refresh={historyRefresh} />
           </Section>}
 
+          {/* Hints come after the facts: people, home, stays come first. */}
+          {!!file.guidance.length && <Section icon={<Zap size={16} />} title="Lecture du dossier">
+            <ul className="space-y-2 text-sm">{file.guidance.map((item, index) => <li key={index} className={`flex gap-2 rounded-xl p-3 ${item.tone === 'ACTION' ? 'bg-blue-50 text-blue-900' : item.tone === 'WARNING' ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'}`}><Info size={16} className="mt-0.5 shrink-0" />{item.text}</li>)}</ul>
+          </Section>}
           <Section icon={<Zap size={16} />} title="Agir">
             <div className="flex flex-wrap gap-2">
               {file.stay && changeOptions(file.stay.booking).length > 0 && listings.length > 0 &&

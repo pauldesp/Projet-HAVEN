@@ -53,6 +53,8 @@ export function IncidentMonitor({ incidents, listings, users = [], tenant = fals
     const tone = (incident: Incident) => incident.status === 'RESOLVED' ? 'bg-green-500' : incident.status === 'DISMISSED' ? 'bg-gray-400' : incident.status === 'INVESTIGATING' ? 'bg-blue-500' : 'bg-orange-500';
     return <section className="space-y-4">
       <p className="text-sm text-gray-500">Suivez la réponse du propriétaire. Si le problème persiste, vous pouvez demander l’intervention de Haven.</p>
+      {/* Reports sent to Haven are followed as conversations in « Mes demandes », not here. */}
+      <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">Vos signalements envoyés à Haven et nos réponses se trouvent dans <Link to="/support" className="font-semibold text-haven-ink underline">Mes demandes</Link>.</p>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{error}</p>}
       {!ordered.length && !error && <p className="rounded-2xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500">Aucun signalement pour le moment.</p>}
       <ul className="divide-y divide-gray-100 border-y border-gray-100">

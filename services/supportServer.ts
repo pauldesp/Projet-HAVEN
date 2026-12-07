@@ -364,15 +364,32 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
    * A file opened by Haven with a first message to the member (a sanction, whose appeal goes through this file).
    * Taken in charge by its author; the member answers from their space.
    */
-  async function openWithMessage(admin: AdminActorRef, input: { id: string; source: SupportSource; title: string; memberId: string; text: string }) {
+  async function openWithMessage(admin: AdminActorRef, input: { id: string; source: SupportSource; title: string; memberId: string; text: string; bookingId?: string }) {
     const at = new Date().toISOString();
-    await open({ id: input.id, source: input.source, sourceId: input.id, title: input.title, level: 'STANDARD', openedAt: at, takenAt: at, assigneeId: admin.uid, assigneeName: admin.name, memberIds: [input.memberId], status: 'WAITING_MEMBER' }, []);
+    await open({ id: input.id, source: input.source, sourceId: input.id, title: input.title, level: 'STANDARD', openedAt: at, takenAt: at, assigneeId: admin.uid, assigneeName: admin.name, memberIds: [input.memberId], status: 'WAITING_MEMBER', ...(input.bookingId ? { bookingId: input.bookingId } : {}) }, []);
     await db.runTransaction(async transaction => {
       const eventId = event(transaction, { caseId: input.id, kind: 'MESSAGE_OUT', text: input.text, authorId: admin.uid, authorName: admin.name, at });
       transaction.update(cases.doc(input.id), { lastActivityAt: at, status: 'WAITING_MEMBER' });
       mailJob(transaction, { caseId: input.id, eventId, audience: 'MEMBER', userId: input.memberId }, at);
     });
     deps.notifyMail();
+  }
+
+  /**
+   * Haven writes to a member from any file of the back office (stay, report, listing, member). The message opens a
+   * conversation the member finds in « Mes demandes », with an e-mail; their answers come back to the support.
+   */
+  async function messageMember(admin: AdminActorRef, memberId: string, body: { subject?: unknown; text?: unknown; bookingId?: unknown }) {
+    if (!ID.test(memberId)) throw new SupportError('Membre invalide.', 422);
+    const member = await db.collection('users').doc(memberId).get();
+    if (!member.exists) throw new SupportError('Membre introuvable.', 404);
+    const text = String(body.text ?? '').trim();
+    if (text.length < 2 || text.length > 4000) throw new SupportError('Le message doit faire entre 2 et 4 000 caractères.', 422);
+    const subject = String(body.subject ?? '').trim().slice(0, 120) || 'Message de Haven';
+    const bookingId = typeof body.bookingId === 'string' && ID.test(body.bookingId) ? body.bookingId : undefined;
+    const id = `MESSAGE_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    await openWithMessage(admin, { id, source: 'MESSAGE', title: subject, memberId, text, bookingId });
+    return { caseId: id };
   }
 
   /** Lot 8: an automatic alert opens one file (never twice for the same key) and warns the team by e-mail. */
@@ -382,5 +399,5 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     return Boolean(made);
   }
 
-  return { openWithMessage, openAlert, sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
+  return { openWithMessage, messageMember, openAlert, sync, sweep, list, detail, change, reply, templates, saveTemplate, memberCases, memberCase, memberReply, attachment, mailFor, recordFailure, recordCard, recordDispute, escalateLate, scanFraud };
 }

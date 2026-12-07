@@ -1,3 +1,4 @@
+import { openInViewer } from '../components/AdminViewer';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { pollWhileVisible } from '../services/visiblePolling';
 import { OwnerPayoutSettings } from '../components/OwnerPayoutSettings';
@@ -496,7 +497,7 @@ export const OwnerDashboard: React.FC = () => {
                             </div>
                           </div>
                           <div className="mt-5 flex gap-3">
-                            {url && <Button variant="outline" size="sm" onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>Visualiser</Button>}
+                            {url && <Button variant="outline" size="sm" onClick={() => openInViewer({ kind: 'FILE', title: document.label, url })}>Visualiser</Button>}
                             <Button variant="ghost" size="sm" className="text-haven-ink" onClick={() => setIsVerificationModalOpen(true)}>{url ? 'Remplacer' : 'Télécharger'}</Button>
                           </div>
                         </div>

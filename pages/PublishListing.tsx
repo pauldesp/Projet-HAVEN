@@ -369,7 +369,8 @@ export const PublishListing: React.FC = () => {
   const handlePlaceSelect = React.useCallback((place: PlaceData) => {
     setFormData(prev => ({
       ...prev,
-      address: place.fullAddress, // Use full address for Step 2 display
+      // The street alone: postcode and city have their own fields (otherwise they appear twice).
+      address: place.address || place.fullAddress,
       city: place.city,
       zipCode: place.zipCode,
       country: place.country

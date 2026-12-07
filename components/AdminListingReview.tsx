@@ -3,6 +3,7 @@ import { XCircle, Loader2, Check, X, Images, BedDouble, Ruler, Bath, Moon, Spark
 import ReactMarkdown from 'react-markdown';
 import type { Listing, User } from '../types';
 import { Button } from './Button';
+import { AdminMessageMember } from './AdminMessageMember';
 import { PhotoLightbox } from './PhotoLightbox';
 import { getListingPhotoUrls, hasMissingRoomPhoto } from '../services/media';
 import { AMENITIES_LIST } from '../services/amenities';
@@ -102,6 +103,7 @@ export function AdminListingReview({ listing, owner, ownerName, processing, erro
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${statusChip[1]}`}>{statusChip[0]}</span>
             <span className="inline-flex items-center gap-1"><MapPin size={14} />{listing.neighborhood ? `${listing.neighborhood}, ` : ''}{listing.city}</span>
             <button type="button" onClick={onOpenOwner} disabled={!onOpenOwner} className="inline-flex items-center gap-1 font-semibold text-haven-ink underline-offset-2 enabled:hover:underline"><UserRound size={14} />{ownerName}</button>
+            {owner && <AdminMessageMember compact memberId={owner.id} memberName={ownerName} subject={`Votre annonce ${listing.title}`} />}
           </div>
         </div>
         <button aria-label="Fermer" onClick={onClose} disabled={processing} className="rounded-full p-2 text-gray-400 hover:bg-gray-100"><XCircle size={24} /></button>

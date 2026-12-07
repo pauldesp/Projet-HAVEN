@@ -13,7 +13,7 @@ import { Button } from '../components/Button';
 import { BookingModal } from '../components/BookingModal';
 import { ListingCalendar } from '../components/ListingCalendar';
 import ReactMarkdown from 'react-markdown';
-import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, ShieldCheck, AlertCircle, Loader2, ChevronDown } from 'lucide-react';
+import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, Archive, ShieldCheck, AlertCircle, Loader2, ChevronDown } from 'lucide-react';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
 import { BookingAvailability, HousematePreview, Room, User } from '../types';
@@ -308,7 +308,7 @@ export const ListingDetails: React.FC = () => {
   const selectedRecurringIndex = recurringMatch?.periods.findIndex(period => period.stay?.start === startDate && period.stay?.end === endDate) ?? -1;
   const selectedRecurringPeriod = selectedRecurringIndex >= 0 ? recurringMatch?.periods[selectedRecurringIndex] : undefined;
   const selectedRecurringPrice = selectedRecurringPeriod && activeRoomIsAvailable
-    ? activeRoom.pricePerDay * nights + (listing.cleaningFee || 0) + Math.round(activeRoom.pricePerDay * nights * .15) : null;
+    ? activeRoom.pricePerDay * nights + (listing.cleaningFee || 0) + serviceFee(activeRoom.pricePerDay * nights) : null;
   // Each available period keeps the room being viewed when it is free, otherwise its cheapest free room.
   const seriesStays = recurringMatch?.periods.flatMap(period => {
     if (!period.stay) return [];
@@ -317,9 +317,19 @@ export const ListingDetails: React.FC = () => {
     return chosen ? [{ room: chosen, startDate: period.stay.start, endDate: period.stay.end }] : [];
   }) ?? [];
   const canBookSeries = seriesStays.length > 1 && availabilityReady && !availabilityError;
-  const paymentSchedule = recurringMatch ? recurringPaymentSchedule(recurringMatch.periods.flatMap((period, index) =>
-    period.stay && period.total !== null ? [{ index, ...period.stay, amount: index === selectedRecurringIndex && selectedRecurringPrice !== null ? selectedRecurringPrice : period.total }] : []
-  )) : null;
+  // Every stay is estimated with the room the series will book (same rule as the booking summary), so the amounts
+  // shown here are the ones the tenant will pay.
+  const seriesRoomByStart = new Map(seriesStays.map(stay => [stay.startDate, stay.room]));
+  const seriesStayPrice = (room: { pricePerDay: number }, start: string, end: string) => {
+    const base = room.pricePerDay * countNights(start, end);
+    return base + (listing.cleaningFee || 0) + serviceFee(base);
+  };
+  const paymentSchedule = recurringMatch ? recurringPaymentSchedule(recurringMatch.periods.flatMap((period, index) => {
+    if (!period.stay || period.total === null) return [];
+    const room = seriesRoomByStart.get(period.stay.start);
+    const amount = index === selectedRecurringIndex && selectedRecurringPrice !== null ? selectedRecurringPrice : room ? seriesStayPrice(room, period.stay.start, period.stay.end) : period.total;
+    return [{ index, ...period.stay, amount }];
+  })) : null;
 
   return (
     <>
@@ -361,7 +371,7 @@ export const ListingDetails: React.FC = () => {
                   <h1 className="font-heading font-normal text-2xl sm:text-3xl md:text-4xl text-haven-ink mb-2">{listing.title}</h1>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600">
                     <span className="flex items-center gap-1"><MapPin size={16}/> {listing.city}{listing.neighborhood?.trim() ? ` · ${listing.neighborhood.trim()}` : ''}</span>
-                    <span className="flex items-center gap-1"><Star size={16} className="text-haven-red fill-haven-red"/> {listing.rating} ({listing.reviewsCount} avis)</span>
+                    <span className="flex items-center gap-1"><Star size={16} className="text-haven-red fill-haven-red"/> {listing.reviewsCount ? `${listing.rating} (${listing.reviewsCount} avis)` : 'Nouveau'}</span>
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -453,9 +463,8 @@ export const ListingDetails: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-sm text-gray-500 mb-3 line-clamp-2">
-                      {owner.bio || "Propriétaire passionné par l'accueil et le partage d'expériences."}
-                    </p>
+                    {/* Only the owner's own words: no invented introduction when they wrote none. */}
+                    {owner.bio && <p className="text-sm text-gray-500 mb-3 line-clamp-2">{owner.bio}</p>}
                     <Link to={`/profile/${owner.id}`}>
                       <Button variant="outline" size="sm">Voir le profil</Button>
                     </Link>
@@ -508,10 +517,11 @@ export const ListingDetails: React.FC = () => {
                         </div>
                         <div className="flex flex-wrap gap-3 text-[11px] text-gray-500 mb-3">
                            <span className="flex items-center gap-1 font-bold bg-gray-100 px-2 py-0.5 rounded-full"><Layout size={12}/> {room.size}m²</span>
-                           <span className="flex items-center gap-1 font-bold bg-gray-100 px-2 py-0.5 rounded-full"><Users size={12}/> Lit {room.bedSize}</span>
+                           <span className="flex items-center gap-1 font-bold bg-gray-100 px-2 py-0.5 rounded-full"><Users size={12}/> {room.bedSize === 'Single' ? 'Lit simple' : room.bedSize === 'Queen' ? 'Lit queen' : room.bedSize === 'King' ? 'Lit king' : 'Lit double'}</span>
                            <span className="flex items-center gap-1 font-bold bg-gray-100 px-2 py-0.5 rounded-full">{room.hasPrivateBath ? 'SDB Privée' : 'SDB Partagée'}</span>
                            {room.hasDesk && <span className="flex items-center gap-1 font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full"><Maximize2 size={12}/> Bureau</span>}
                            {room.hasLock && <span className="flex items-center gap-1 font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full"><Lock size={12}/> Verrou porte</span>}
+                           {room.hasWardrobe && <span className="flex items-center gap-1 font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full"><Archive size={12}/> Armoire / dressing</span>}
                         </div>
                         <div className="flex justify-between items-center mt-2">
                           <div>
@@ -723,7 +733,7 @@ export const ListingDetails: React.FC = () => {
             {!isListingOwner && (
               <div className="lg:col-span-1">
                 <div className="sticky top-24 bg-white p-6 rounded-3xl shadow-card border border-gray-100">
-                  <h3 className="font-heading font-normal text-xl mb-4">{recurringPeriods.length > 1 ? 'Préparer tes séjours' : <>Réserver <span className="text-haven-red">{activeRoom.name}</span></>}</h3>
+                  <h3 className="font-heading font-normal text-xl mb-4">{recurringPeriods.length > 1 ? 'Préparer vos séjours' : <>Réserver <span className="text-haven-red">{activeRoom.name}</span></>}</h3>
                   {recurringPeriods.length > 1 && <p className="mb-4 text-sm text-gray-500">{activeRoom.name} · {selectedRecurringIndex >= 0 ? `séjour ${selectedRecurringIndex + 1} sélectionné` : 'dates sélectionnées'}</p>}
 
                   {recurringPeriods.length < 2 && <><div
@@ -765,8 +775,8 @@ export const ListingDetails: React.FC = () => {
                   </div></>}
 
                   {paymentSchedule && <section className="mb-5" aria-label="Échéancier prévisionnel des séjours">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-bold">Tes séjours et paiements</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">Prévisionnel</span></div>
-                    <p className="mt-2 text-xs leading-relaxed text-gray-500">Clique sur un séjour pour le sélectionner et dérouler son détail. Premier séjour à la réservation ; suivants un mois avant l’arrivée. Si l’échéance est déjà passée, le règlement est immédiat.</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-bold">Vos séjours et paiements</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">Prévisionnel</span></div>
+                    <p className="mt-2 text-xs leading-relaxed text-gray-500">Cliquez sur un séjour pour le sélectionner et dérouler son détail. Premier séjour à la réservation ; suivants un mois avant l’arrivée. Si l’échéance est déjà passée, le règlement est immédiat.</p>
                     <ol className="mt-4 max-h-72 space-y-3 overflow-y-auto pr-1">
                       {paymentSchedule.entries.map(entry => <li key={entry.start}>
                         <button type="button" aria-pressed={entry.index === selectedRecurringIndex}
@@ -781,7 +791,7 @@ export const ListingDetails: React.FC = () => {
                         <div className="flex items-start justify-between gap-3"><span className="font-semibold">Séjour {entry.index + 1}</span><span className="flex shrink-0 items-center gap-2 font-bold">{recurringMoney(entry.amount)}<ChevronDown size={14} aria-hidden="true" className={`transition-transform ${entry.index === selectedRecurringIndex && expandedRecurringStay === entry.index ? 'rotate-180' : ''}`} /></span></div>
                         <p className="mt-1 text-gray-500">{recurringDate(entry.start)} → {recurringDate(entry.end)}</p>
                         <p className={`mt-2 font-medium ${entry.dueNow ? 'text-haven-ink' : 'text-gray-600'}`}>{entry.dueNow ? 'Prévu à la réservation' : `Prévu le ${recurringDate(entry.dueDate)}`}</p>
-                        <p className="mt-1 text-[11px] text-gray-500">{entry.index === selectedRecurringIndex && selectedRecurringPrice !== null ? activeRoom.name : 'Tarif dès · chambre à choisir'}</p>
+                        <p className="mt-1 text-[11px] text-gray-500">{entry.index === selectedRecurringIndex && selectedRecurringPrice !== null ? activeRoom.name : seriesRoomByStart.get(entry.start)?.name || 'Tarif dès · chambre à choisir'}</p>
                         </button>
                         <div id={`recurring-stay-detail-${entry.index}`} hidden={entry.index !== selectedRecurringIndex || expandedRecurringStay !== entry.index} className="mt-1 space-y-3 rounded-xl border border-gray-100 bg-gray-50 p-3 text-xs" role="region" aria-label={`Détail du séjour ${entry.index + 1}`}>
                           <div className="flex justify-between gap-3"><span>Arrivée</span><span>{recurringDate(entry.start)}</span></div>
@@ -802,7 +812,7 @@ export const ListingDetails: React.FC = () => {
                       <div className="flex justify-between gap-3 text-gray-500"><dt>Prélevé ensuite, avant chaque arrivée</dt><dd>{recurringMoney(paymentSchedule.later)}</dd></div>
                       <div className="flex justify-between gap-3 border-t border-gray-200 pt-2 font-bold"><dt>Total estimé</dt><dd>{recurringMoney(paymentSchedule.total)}</dd></div>
                     </dl>
-                    <p className="mt-3 text-xs leading-relaxed text-gray-500">Frais inclus. Les autres séjours sont estimés au tarif le plus bas disponible ; le récapitulatif donne le prix exact. Toutes vos dates sont bloquées dès le premier paiement. Les séjours suivants sont prélevés automatiquement un mois avant leur arrivée.</p>
+                    <p className="mt-3 text-xs leading-relaxed text-gray-500">Frais inclus. Chaque séjour est chiffré avec la chambre indiquée (la même que celle que vous consultez quand elle est libre). Toutes vos dates sont bloquées dès le premier paiement. Les séjours suivants sont prélevés automatiquement un mois avant leur arrivée.</p>
                     <Link to="/reservation-recurrente" className="mt-2 inline-flex min-h-11 items-center text-xs text-haven-red underline underline-offset-4">Paiement, annulation et modification</Link>
                   </section>}
 
