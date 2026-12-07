@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Eye, Expand, FileText, Loader2, Lock, UserCheck, Ban, Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, Expand, FileText, Loader2, Lock, UserCheck, Ban, Check, X } from 'lucide-react';
 import { UserRole, type User } from '../types';
 import { Button } from './Button';
 import { PhotoLightbox } from './PhotoLightbox';
@@ -18,7 +18,7 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
   user: User; residenceLabel: string; canIdentity: boolean;
   loadDocument: (kind: DossierDocument) => Promise<string>;
   reviewConfirmed: boolean; onReviewConfirmed: (value: boolean) => void; canApprove: boolean; processing: boolean;
-  onApprove: () => void; onRefuse: () => void; onBan: () => void; onException?: () => void;
+  onApprove: () => void; onRefuse: (reason?: string) => void; onBan: () => void; onException?: () => void;
 }) {
   const [opened, setOpened] = useState<Partial<Record<DossierDocument, string>>>({});
   const [loading, setLoading] = useState<DossierDocument | null>(null);
@@ -39,6 +39,9 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
     finally { setLoading(null); }
   };
   const bothOpened = Boolean(opened.FRONT && opened.ADDRESS);
+  // Three separate checks instead of one global box: each declared value is compared on its own document.
+  type CheckId = 'NAME' | 'BIRTH' | 'ADDRESS';
+  const [checks, setChecks] = useState<Partial<Record<CheckId, 'OK' | 'KO'>>>({});
   const birth = user.birthDate ? new Date(`${user.birthDate}T12:00:00`) : null;
   const age = birth ? Math.floor((Date.now() - birth.getTime()) / (365.25 * 86_400_000)) : null;
   const declared: [string, string][] = [
@@ -48,6 +51,16 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
     ['Téléphone', user.phone || 'Non renseigné'],
     ['E-mail', `${user.email || '—'}${user.emailVerified ? ' · confirmé' : ' · à confirmer'}`],
   ];
+  const comparisons: { id: CheckId; label: string; value: string; where: string; mismatch: string; ready: boolean }[] = [
+    { id: 'NAME', label: 'Nom et prénom déclarés', value: declared[0][1], where: 'sur la pièce d’identité', mismatch: 'le nom ne correspond pas à votre pièce d’identité', ready: Boolean(opened.FRONT) },
+    { id: 'BIRTH', label: 'Date de naissance déclarée', value: birth ? birth.toLocaleDateString('fr-FR') : 'Non renseignée', where: 'sur la pièce d’identité', mismatch: 'la date de naissance ne correspond pas à votre pièce d’identité', ready: Boolean(opened.FRONT) },
+    { id: 'ADDRESS', label: 'Adresse déclarée', value: residenceLabel || 'Non renseignée', where: 'sur le justificatif de domicile', mismatch: 'l’adresse ne correspond pas à votre justificatif de domicile', ready: Boolean(opened.ADDRESS) },
+  ];
+  const mark = (id: CheckId, value: 'OK' | 'KO') => setChecks(previous => ({ ...previous, [id]: previous[id] === value ? undefined : value }));
+  const allIdentical = comparisons.every(item => checks[item.id] === 'OK');
+  useEffect(() => { onReviewConfirmed(allIdentical); }, [allIdentical, onReviewConfirmed]);
+  const mismatches = comparisons.filter(item => checks[item.id] === 'KO');
+  const refusalReason = mismatches.length ? `Votre dossier ne peut pas être validé : ${mismatches.map(item => item.mismatch).join(' ; ')}. Corrigez vos informations ou transmettez un justificatif à jour, puis renvoyez votre dossier.` : undefined;
   const isAdmin = user.role === UserRole.ADMIN;
   const status = user.status || 'PENDING';
   const pdf = (url?: string) => Boolean(url?.startsWith('data:application/pdf'));
@@ -84,13 +97,21 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
         </div>
 
         {!isAdmin && status !== 'APPROVED' && <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
-          <label className={`flex items-start gap-3 text-sm ${bothOpened ? 'text-haven-ink' : 'text-gray-400'}`}>
-            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={reviewConfirmed} disabled={!bothOpened} onChange={event => onReviewConfirmed(event.target.checked)} />
-            <span>J’ai comparé les justificatifs aux informations déclarées : identité, date de naissance et adresse concordent.{!bothOpened && <span className="block text-xs">Ouvrez la pièce d’identité et le justificatif de domicile pour pouvoir cocher.</span>}</span>
-          </label>
+          <h5 className="font-bold text-haven-ink">Comparer, point par point</h5>
+          {!bothOpened && <p className="mt-1 text-xs text-gray-500">Ouvrez la pièce d’identité et le justificatif de domicile ci-dessus pour comparer.</p>}
+          <ul className="mt-3 space-y-2">{comparisons.map(item => <li key={item.id} className={`rounded-xl border bg-white p-3 ${checks[item.id] === 'OK' ? 'border-green-200' : checks[item.id] === 'KO' ? 'border-red-200' : 'border-gray-100'}`}>
+            <p className="text-xs text-gray-500">{item.label} — à retrouver {item.where}</p>
+            <p className="mt-0.5 break-words text-lg font-bold text-haven-ink">{item.value}</p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" disabled={!item.ready} onClick={() => mark(item.id, 'OK')} aria-pressed={checks[item.id] === 'OK'} className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-sm font-semibold disabled:opacity-40 ${checks[item.id] === 'OK' ? 'border-green-600 bg-green-600 text-white' : 'border-gray-200 text-haven-ink'}`}><Check size={14} />Identique</button>
+              <button type="button" disabled={!item.ready} onClick={() => mark(item.id, 'KO')} aria-pressed={checks[item.id] === 'KO'} className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-sm font-semibold disabled:opacity-40 ${checks[item.id] === 'KO' ? 'border-red-600 bg-red-600 text-white' : 'border-gray-200 text-haven-ink'}`}><X size={14} />Différent</button>
+            </div>
+          </li>)}</ul>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button onClick={onApprove} disabled={processing || !canApprove} className="bg-green-600 text-white hover:bg-green-700">{processing ? <Loader2 size={16} className="mr-2 animate-spin" /> : <UserCheck size={16} className="mr-2" />}Valider le profil</Button>
-            {status === 'PENDING' && <Button variant="outline" onClick={onRefuse} disabled={processing} className="text-orange-700">Refuser le dossier</Button>}
+            {mismatches.length
+              ? <Button onClick={() => onRefuse(refusalReason)} disabled={processing} className="bg-red-600 text-white hover:bg-red-700">Refuser le dossier ({mismatches.length} point{mismatches.length > 1 ? 's' : ''} différent{mismatches.length > 1 ? 's' : ''})</Button>
+              : <Button onClick={onApprove} disabled={processing || !canApprove || !reviewConfirmed} className="bg-green-600 text-white hover:bg-green-700">{processing ? <Loader2 size={16} className="mr-2 animate-spin" /> : <UserCheck size={16} className="mr-2" />}Valider le profil</Button>}
+            {status === 'PENDING' && !mismatches.length && <Button variant="outline" onClick={() => onRefuse()} disabled={processing} className="text-orange-700">Refuser le dossier</Button>}
           </div>
         </div>}
 

@@ -28,7 +28,7 @@ import { AdminFinances } from '../components/AdminFinances';
 import { AdminMonitoring } from '../components/AdminMonitoring';
 import { AdminMemberFile } from '../components/AdminMemberFile';
 import { AdminReportCase } from '../components/AdminReportCase';
-import { AdminModeration, ListingModerationActions } from '../components/AdminModeration';
+import { AdminModeration } from '../components/AdminModeration';
 import { AdminAudience } from '../components/AdminAudience';
 import { AdminArticles } from '../components/AdminArticles';
 import { AdminListingReview } from '../components/AdminListingReview';
@@ -39,7 +39,7 @@ import { db } from '../firebase';
 import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
-import { ExternalLink, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -472,12 +472,12 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const openRejectionModal = (type: 'LISTING' | 'USER' | 'BAN', id: string) => {
+  const openRejectionModal = (type: 'LISTING' | 'USER' | 'BAN', id: string, reason = '') => {
     setRejectionModal({
       isOpen: true,
       type,
       id,
-      reason: '',
+      reason,
       error: ''
     });
   };
@@ -613,6 +613,7 @@ export const AdminDashboard: React.FC = () => {
   const inbox = useAdminInbox();
   // One switch for test data across Réservations, Finances and Statistiques.
   const [includeTests, setIncludeTests] = useKeptState('include-tests', true);
+  const [moreOpen, setMoreOpen] = useState(false);
   /** Opens a section from a tile, a task or a notification, with the filter that shows what is waiting. */
   const openSection = (section: string, fromInbox = false) => {
     if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' }));
@@ -669,6 +670,10 @@ export const AdminDashboard: React.FC = () => {
   const menu = MENU.map(entry => ({ ...entry, tabs: entry.tabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance')) })).filter(entry => entry.tabs.length);
   const tabGroups = [...new Set(menu.map(entry => entry.group))];
   const activeEntry = menu.find(entry => entry.tabs.some(tab => tab.id === activeTab)) || menu[0];
+  // Phone bottom bar: home and what Paul validates every day (members, listings, support); the rest is under « Plus ».
+  const MOBILE_KEYS = ['HOME', 'USERS', 'LISTINGS', 'SUPPORT'];
+  const MOBILE_LABELS: Record<string, string> = { HOME: 'Accueil' };
+  const moreCount = menu.filter(entry => !MOBILE_KEYS.includes(entry.key)).reduce((sum, entry) => sum + (entry.count || 0), 0);
   const openEntry = (key: string) => { const entry = menu.find(item => item.key === key); if (entry) { setActiveTab(entry.tabs[0].id); window.scrollTo({ top: 0 }); } };
   void adminTabs;
 
@@ -708,18 +713,10 @@ export const AdminDashboard: React.FC = () => {
       <div className="min-w-0 flex-1">
       <div className="max-w-7xl mx-auto px-4 pt-4 sm:px-6 lg:px-8 lg:py-8">
         
-        {environment && <div className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold lg:hidden ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}><span>{environment.label}</span>
-          <label className="flex items-center gap-2 font-normal"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} />Données de test</label></div>}
+        {/* Phone: one compact line (section, environment, notifications); sections are in the bottom bar. */}
         <div className="mb-4 flex items-center gap-2 lg:hidden">
-          <label className="block flex-1">
-            <span className="sr-only">Section du back-office</span>
-            <select value={activeEntry?.key} onChange={event => openEntry(event.target.value)}
-              className="w-full rounded-xl border border-gray-100 bg-white px-4 py-3 font-bold text-haven-ink shadow-xl shadow-black/5 outline-none">
-              {tabGroups.map(group => <optgroup key={group} label={group}>
-                {menu.filter(entry => entry.group === group).map(entry => <option key={entry.key} value={entry.key}>{entry.label}{entry.count ? ` (${entry.count})` : ''}</option>)}
-              </optgroup>)}
-            </select>
-          </label>
+          <h1 className="min-w-0 flex-1 truncate font-heading text-2xl text-haven-ink">{activeEntry?.label}</h1>
+          {environment && !environment.live && <button type="button" onClick={() => setMoreOpen(true)} className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">Test{includeTests ? '' : ' masqué'}</button>}
           <AdminNotificationsButton inbox={inbox} onOpen={section => openSection(section, true)} />
         </div>
         {activeEntry && activeEntry.tabs.length > 1 && <nav aria-label={`Onglets ${activeEntry.label}`} className="mb-6 flex flex-wrap gap-2">
@@ -742,6 +739,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'HOME' && <AdminHome firstName={currentUser?.firstName} bookings={bookings} listings={listings} users={users}
             counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length }}
             tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
+            taskCount={inbox.tasks.length}
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
           {activeTab === 'COMPLIANCE' && <AdminCompliance canGovern={myRole === 'PRINCIPAL'} />}
@@ -756,7 +754,7 @@ export const AdminDashboard: React.FC = () => {
             <div className="space-y-6">
               <div className="bg-white rounded-3xl shadow-card border border-gray-100 overflow-hidden">
                 <div className="p-4 sm:p-8 border-b border-gray-100 flex flex-wrap items-center justify-between gap-6">
-                  <div>
+                  <div className="hidden md:block">
                     <h2 className="font-heading font-normal text-2xl text-haven-ink mb-1">Gestion des annonces</h2>
                     <p className="text-gray-500 text-sm">Visualisez et gérez l'ensemble du catalogue.</p>
                   </div>
@@ -794,7 +792,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
+                  <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse haven-table--rows ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                     <thead>
                       <tr className="bg-gray-50 border-b border-gray-100">
                         <th className="p-6 text-[11px] font-bold text-gray-400 uppercase tracking-widest">Aperçu</th>
@@ -869,7 +867,7 @@ export const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {sortedListings.length > 0 ? listingPages.visible.map(listing => (
-                        <tr key={listing.id} className="hover:bg-gray-50/50 transition-colors group">
+                        <tr key={listing.id} onClick={event => { if (!(event.target as HTMLElement).closest('button,a,input,select')) setListingFileId(listing.id); }} className="cursor-pointer hover:bg-gray-50/50 transition-colors group">
                           <td data-label="Aperçu" className="p-6">
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden shadow-sm">
                               <img src={listing.mainPhotoUrl} className="w-full h-full object-cover" alt=""/>
@@ -901,10 +899,9 @@ export const AdminDashboard: React.FC = () => {
                             {listing.suspendedByHaven && <span className="mt-1 block text-[11px] font-semibold text-haven-red">Suspendue par Haven</span>}
                           </td>
                           <td data-label="Actions" className="p-6">
-                            <div className="flex flex-nowrap items-center gap-2">
-                              <button type="button" onClick={() => setListingFileId(listing.id)} className={`min-h-9 whitespace-nowrap rounded-lg px-3 text-xs font-semibold ${listing.status === 'PENDING' && !listing.awaitingPayouts ? 'bg-haven-navy text-white' : 'border border-gray-200 text-haven-ink hover:bg-gray-50'}`}>{listing.status === 'PENDING' && !listing.awaitingPayouts ? 'Examiner' : 'Fiche'}</button>
-                              <ListingModerationActions listing={listing} />
-                            </div>
+                            {/* Everything (review, view, correct, suspend…) is in the listing file. */}
+                            <button type="button" onClick={() => setListingFileId(listing.id)} aria-label={`Ouvrir la fiche de ${listing.title}`} title="Ouvrir la fiche"
+                              className="rounded-lg p-2 text-gray-400 transition-all hover:bg-gray-100 hover:text-haven-ink"><Eye size={16} /></button>
                           </td>
                         </tr>
                       )) : (
@@ -927,7 +924,7 @@ export const AdminDashboard: React.FC = () => {
              <div className="space-y-6">
                <div className="bg-white rounded-3xl shadow-card border border-gray-100 overflow-hidden">
                  <div className="p-4 sm:p-8 border-b border-gray-100 flex flex-wrap items-center justify-between gap-6">
-                    <div>
+                    <div className="hidden md:block">
                       <h2 className="font-heading font-normal text-2xl text-haven-ink mb-1">Gestion des utilisateurs</h2>
                       <p className="text-gray-500 text-sm">Gérez les comptes et les accès à la plateforme.</p>
                     </div>
@@ -977,7 +974,7 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
+                    <table className={`haven-table haven-table--filters haven-table--compact w-full text-left border-collapse haven-table--rows haven-table--rows-members ${mobileFiltersOpen ? 'haven-table--filters-open' : ''}`}>
                       <thead>
                         <tr className="bg-gray-50 border-b border-gray-100">
                           <th className="p-6 text-[11px] font-bold text-gray-400 uppercase tracking-widest">Profil</th>
@@ -1073,7 +1070,7 @@ export const AdminDashboard: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-gray-100">
                         {sortedUsers.length > 0 ? userPages.visible.map(user => (
-                          <tr key={user.id} className="hover:bg-gray-50/50 transition-colors group">
+                          <tr key={user.id} onClick={event => { if (!(event.target as HTMLElement).closest('button,a,input,select')) void openUserDetailModal(user.id); }} className="cursor-pointer hover:bg-gray-50/50 transition-colors group">
                             <td data-label="Profil" className="p-6">
                               <img src={user.avatarUrl} className="w-10 h-10 rounded-full object-cover border border-gray-100" alt=""/>
                             </td>
@@ -1606,6 +1603,40 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* Phone: the back office's own bottom bar (the site's bar is hidden here), « Plus » for the other sections. */}
+      <nav aria-label="Barre du back-office" className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+        <ul className="grid grid-cols-5">
+          {MOBILE_KEYS.map(key => menu.find(entry => entry.key === key)).filter((entry): entry is (typeof menu)[number] => Boolean(entry)).map(entry => { const current = entry.key === activeEntry?.key; return <li key={entry.key}>
+            <button type="button" onClick={() => { setMoreOpen(false); openEntry(entry.key); }} aria-current={current ? 'page' : undefined} className={`relative flex min-h-[3.5rem] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${current ? 'text-haven-navy' : 'text-haven-stone'}`}>
+              <entry.icon size={20} aria-hidden="true" />{MOBILE_LABELS[entry.key] || entry.label}
+              {entry.count ? <span className="absolute right-[22%] top-1.5 rounded-full bg-haven-red px-1.5 text-[10px] font-bold leading-4 text-white">{entry.count}</span> : null}
+            </button>
+          </li>; })}
+          <li><button type="button" onClick={() => setMoreOpen(open => !open)} aria-expanded={moreOpen} className={`relative flex min-h-[3.5rem] w-full flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${moreOpen || !MOBILE_KEYS.includes(activeEntry?.key || '') ? 'text-haven-navy' : 'text-haven-stone'}`}>
+            <MoreHorizontal size={20} aria-hidden="true" />Plus
+            {moreCount ? <span className="absolute right-[22%] top-1.5 rounded-full bg-haven-red px-1.5 text-[10px] font-bold leading-4 text-white">{moreCount}</span> : null}
+          </button></li>
+        </ul>
+      </nav>
+      {moreOpen && <div className="fixed inset-0 z-[39] bg-haven-navy/40 lg:hidden" onClick={() => setMoreOpen(false)}>
+        <div className="absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-3xl bg-white px-4 pb-24 pt-4" onClick={event => event.stopPropagation()}>
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-gray-200" />
+          <ul className="grid grid-cols-2 gap-2">
+            {menu.filter(entry => !MOBILE_KEYS.includes(entry.key)).map(entry => <li key={entry.key}>
+              <button type="button" onClick={() => { setMoreOpen(false); openEntry(entry.key); }} className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-3 text-left text-sm font-semibold ${entry.key === activeEntry?.key ? 'border-haven-navy bg-haven-navy/5 text-haven-navy' : 'border-gray-100 text-haven-ink'}`}>
+                <entry.icon size={18} aria-hidden="true" className="shrink-0 text-haven-stone" /><span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                {entry.count ? <span className="rounded-full bg-haven-red px-2 py-0.5 text-[11px] font-bold text-white">{entry.count}</span> : null}
+              </button>
+            </li>)}
+          </ul>
+          {environment && <div className={`mt-4 rounded-2xl px-4 py-3 text-sm ${environment.live ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800'}`}>
+            <p className="font-semibold">{environment.label}</p>
+            <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={includeTests} onChange={event => setIncludeTests(event.target.checked)} className="h-4 w-4" />Afficher les données de test</label>
+          </div>}
+          <p className="mt-3 text-center text-xs text-haven-stone">Rôle : {myRole ? ADMIN_ROLE_LABELS[myRole].label : '—'}</p>
+        </div>
+      </div>}
+
       {/* User Detail Modal */}
       {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onStatus={async (status, note) => { await apiService.reports.updateStatus(caseReportId, status, note || undefined); }}
@@ -1614,8 +1645,8 @@ export const AdminDashboard: React.FC = () => {
       {caseBookingId && <AdminReportCase key={caseBookingId} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={setCaseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
         onOpenFinances={() => { setCaseBookingId(null); setActiveTab('FINANCES'); }} />}
       {userDetailModal.isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-haven-navy/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-4xl max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-haven-navy/60 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white h-full w-full sm:h-auto sm:rounded-[2rem] shadow-2xl max-w-4xl sm:max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in">
             {userDetailModal.user && !userDetailModal.isLoading ? <AdminMemberHeader user={userDetailModal.user} onClose={() => setUserDetailModal({ ...userDetailModal, isOpen: false })} /> : (
             <div className="p-4 sm:p-8 border-b border-gray-100 bg-gray-50 flex justify-between items-center shrink-0">
               <h3 className="text-2xl font-heading font-normal text-haven-ink">Fiche membre</h3>
@@ -1646,7 +1677,7 @@ export const AdminDashboard: React.FC = () => {
                     reviewConfirmed={identityReviewConfirmed} onReviewConfirmed={setIdentityReviewConfirmed}
                     canApprove={canApproveDetailUser} processing={processingId === userDetailModal.user.id}
                     onApprove={() => handleUpdateUserStatus(userDetailModal.user!.id, 'APPROVED')}
-                    onRefuse={() => openRejectionModal('USER', userDetailModal.user!.id)}
+                    onRefuse={reason => openRejectionModal('USER', userDetailModal.user!.id, reason)}
                     onBan={() => openRejectionModal('BAN', userDetailModal.user!.id)}
                     onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'USER', id: userDetailModal.user!.id, label: `${userDetailModal.user!.firstName} ${userDetailModal.user!.lastName}`, revoke: Boolean(userDetailModal.user!.verificationException) }) : undefined} />
 

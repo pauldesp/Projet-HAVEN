@@ -58,7 +58,7 @@ export function ExportButton({ filename, header, rows, what }: { filename: strin
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   };
   return <button type="button" disabled={!rows.length} onClick={download} title={`Colonnes : ${header.join(', ')}`}
-    className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-haven-ink hover:bg-gray-50 disabled:opacity-40">
+    className="hidden min-h-11 md:inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-haven-ink hover:bg-gray-50 disabled:opacity-40">
     <Download size={16} aria-hidden="true" />Exporter {rows.length} {what} (CSV)
   </button>;
 }

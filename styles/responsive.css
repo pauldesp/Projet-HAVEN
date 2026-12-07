@@ -112,3 +112,28 @@ select:not([multiple]):not([size]) {
   .haven-table--compact th, .haven-table--compact td { padding: .875rem .75rem; }
   .haven-table--compact td[data-label='E-mail'], .haven-table--compact td[data-label='Téléphone'], .haven-table--compact th { white-space: nowrap; }
 }
+
+/* Back office on a phone: listings and members as compact rows (photo or avatar, name, status, actions). */
+@media (max-width: 767px) {
+  .haven-table--rows > tbody { gap: 0; padding: 0; }
+  .haven-table--rows > tbody > tr { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; column-gap: .75rem; row-gap: .15rem; align-items: center; border: 0; border-bottom: 1px solid #f1f2f4; border-radius: 0; padding: .75rem 1rem; }
+  .haven-table--rows > tbody > tr > td { padding: 0; font-size: 14px; }
+  .haven-table--rows td[data-label]::before { display: none; }
+  .haven-table--rows td[data-label='Aperçu'] { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+  .haven-table--rows td[data-label='Aperçu'] > div { width: 3.5rem; height: 3.5rem; }
+  .haven-table--rows td[data-label='Nom du logement'] { grid-column: 2; grid-row: 1; }
+  .haven-table--rows td[data-label='Statut'] { grid-column: 3; grid-row: 1; justify-self: end; }
+  .haven-table--rows td[data-label='Statut'] span { font-size: 10px; padding: .15rem .5rem; }
+  .haven-table--rows td[data-label='Ville'] { grid-column: 2; grid-row: 2; font-size: 13px; color: #626878; }
+  .haven-table--rows td[data-label='Chambres'], .haven-table--rows td[data-label='Propriétaire'] { display: none; }
+  .haven-table--rows td[data-label='Actions'] { grid-column: 3; grid-row: 2; justify-self: end; }
+  /* Members: avatar, first and last name side by side, role and status, actions. */
+  .haven-table--rows-members > tbody > tr { grid-template-columns: 2.75rem auto minmax(0, 1fr) auto; column-gap: .4rem; }
+  .haven-table--rows-members td[data-label='Profil'] { display: block; grid-column: 1; grid-row: 1 / span 2; }
+  .haven-table--rows-members td[data-label='Prénom'] { grid-column: 2; grid-row: 1; font-weight: 700; }
+  .haven-table--rows-members td[data-label='Nom'] { grid-column: 3; grid-row: 1; font-weight: 700; }
+  .haven-table--rows-members td[data-label='Statut'] { grid-column: 4; grid-row: 1; }
+  .haven-table--rows-members td[data-label='Rôle'] { grid-column: 2 / 4; grid-row: 2; font-size: 13px; color: #626878; }
+  .haven-table--rows-members td[data-label='Actions'] { grid-column: 4; grid-row: 2; justify-self: end; }
+  .haven-table--rows-members td[data-label='E-mail'], .haven-table--rows-members td[data-label='Téléphone'], .haven-table--rows-members td[data-label='Ville'] { display: none; }
+}

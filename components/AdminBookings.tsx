@@ -108,7 +108,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1">
+      <div className="hidden min-w-0 flex-1 md:block">
         <h2 className="text-xl font-bold text-haven-ink">Réservations</h2>
         <p className="mt-1 text-sm text-gray-500">Cliquez sur un séjour pour ouvrir son dossier. Le menu ⋯ permet de le modifier (après simulation) ou de l’annuler au nom de Haven.</p>
       </div>

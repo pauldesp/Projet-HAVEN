@@ -9,7 +9,8 @@ export function MobileNavigation() {
   const { tr } = useLanguage();
   const { pathname } = useLocation();
   // These flows provide their own bottom actions and need all available height.
-  if (/^\/(payment\/|messages\/|owner\/publish|admin\/login)/.test(pathname)) return null;
+  // The back office has its own bottom bar (AdminDashboard).
+  if (/^\/(payment\/|messages\/|owner\/publish|admin\/login|admin\/dashboard)/.test(pathname)) return null;
   const dashboard = currentUser?.role === UserRole.ADMIN ? '/admin/dashboard' : currentUser?.role === UserRole.OWNER ? '/owner/dashboard' : '/dashboard';
   const items = [
     { to: '/search', label: tr('Rechercher'), icon: Search, active: pathname === '/' || pathname.startsWith('/listing/') },

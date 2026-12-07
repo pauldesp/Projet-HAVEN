@@ -19,8 +19,10 @@ const STATUS: Record<Booking['status'], { label: string; tone: string }> = {
  * Back office home: what is waiting today, shortcuts to the usual tasks, money collected over 30 days and the
  * latest bookings. Everything comes from data the back office already loads; each tile opens its section.
  */
-export function AdminHome({ firstName, counts, bookings, listings, users, onOpen, tasks }: {
+export function AdminHome({ firstName, counts, bookings, listings, users, onOpen, tasks, taskCount = 0 }: {
   firstName?: string;
+  /** Tasks of « À traiter maintenant » that the counts below do not cover (tax data, payouts…). */
+  taskCount?: number;
   /** "À traiter maintenant" (lot 2), shown right under the greeting. */
   tasks?: ReactNode;
   counts: { listings: number; users: number; reports: number; contacts: number };
@@ -56,8 +58,15 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
         { count: counts.users, one: 'compte à valider', many: 'comptes à valider' },
         { count: counts.reports, one: 'signalement à traiter', many: 'signalements à traiter' },
         { count: counts.contacts, one: 'contact en attente', many: 'contacts en attente' },
+        { count: Math.max(0, taskCount - counts.listings - counts.users - counts.reports - counts.contacts), one: 'tâche à traiter ci-dessous', many: 'tâches à traiter ci-dessous' },
       ])}</p>
-      <div className="mt-6 grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+    </section>
+
+    {/* What waits comes first (on a phone, before the shortcuts). */}
+    {tasks}
+
+    <section className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-6">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         {tiles.map(({ section, label, detail, icon: Icon, count }) => <button key={section} type="button" onClick={() => onOpen(section)}
           className="group flex flex-col items-start gap-2 rounded-2xl border border-gray-100 bg-haven-sand/60 p-3 text-left sm:flex-row sm:gap-3 sm:p-4 transition-colors hover:border-gray-200 hover:bg-haven-sand">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-haven-red sm:h-10 sm:w-10"><Icon size={18} aria-hidden="true" /></span>
@@ -68,8 +77,6 @@ export function AdminHome({ firstName, counts, bookings, listings, users, onOpen
         </button>)}
       </div>
     </section>
-
-    {tasks}
 
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
