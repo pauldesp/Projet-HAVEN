@@ -109,7 +109,11 @@ const verificationLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standa
 // Back-office routes have their own, wider limit (below): an administrator opening a few tabs easily makes 30 calls a
 // minute, and every one of these routes also requires an administrator session with its second factor.
 const isAdminApi = (req: Request) => req.originalUrl.startsWith('/api/admin/');
-const sensitiveApiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, skip: isAdminApi });
+// Reading a member's file documents (identity, address, residence) is back-office work too: same wider limit.
+// These routes still require a session and check the role; each identity opening is logged.
+const MEMBER_DOCUMENT_READ = /^\/api\/users\/[^/]+\/(residence|identity-document|identity-document-back|proof-of-address)$/;
+const isMemberDocumentRead = (req: Request) => req.method === 'GET' && MEMBER_DOCUMENT_READ.test(req.path);
+const sensitiveApiLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, skip: req => isAdminApi(req) || isMemberDocumentRead(req) });
 const adminApiLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false });
 const emailFrom = process.env.EMAIL_FROM?.trim() || "Haven <onboarding@resend.dev>";
 const emailReplyTo = process.env.EMAIL_REPLY_TO?.trim() || undefined;
@@ -964,6 +968,7 @@ async function startServer() {
 
   app.use(createApiRequestBodyParser());
   app.use('/api/admin', adminApiLimiter);
+  app.use((req, res, next) => isMemberDocumentRead(req) ? adminApiLimiter(req, res, next) : next());
 
   app.post('/api/auth/identify', verificationLimiter, async (req, res) => {
     try {
