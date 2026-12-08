@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { useEffect, useState } from 'react';
 import { Loader2, Star } from 'lucide-react';
 import { authenticatedFetch } from '../services/serverApi';
@@ -32,7 +33,7 @@ export function AdminPlatformFeedback() {
     {feedback.map(item => <article key={item.id} className="space-y-3 rounded-2xl border border-gray-100 bg-gray-50 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2 text-haven-ink"><Star size={17} className="fill-yellow-400 text-yellow-400" /><strong>{item.rating}/5</strong><span className="text-sm text-gray-500">{item.authorName}</span></div><time className="text-xs text-gray-400" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString('fr-FR')}</time></div>
       {item.comment && <p className="whitespace-pre-line break-words text-sm leading-relaxed text-gray-600">{item.comment}</p>}
-      <p className="break-all text-xs text-gray-400">Réservation : {item.bookingId}</p>
+      <p className="break-all text-xs text-gray-400">Réservation : {bookingReference({ id: item.bookingId })}</p>
     </article>)}
     {!busy && !error && !feedback.length && <p className="py-10 text-center text-gray-400">Aucun retour sur Haven pour le moment.</p>}
     {busy && <p role="status" className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={18} className="animate-spin" />Chargement des avis…</p>}

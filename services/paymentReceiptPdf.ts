@@ -91,7 +91,7 @@ export async function paymentReceiptPdf(receipt: ReservationConfirmation): Promi
   text(money(receipt.amountCents / 100), 42 + width - 130, y, 130, 13, C.navy, true, 'right'); y += 30;
 
   const refs = [
-    ['Justificatif', receipt.id], ['Réservation', receipt.bookingId],
+    ['Justificatif', receipt.id], ['Réservation', receipt.reference || receipt.bookingId],
     ['Paiement', receipt.paymentReference || 'Non renseigné'],
     [receipt.isTest ? 'Date de simulation' : 'Date du paiement', date(receipt.paidAt)],
   ];

@@ -1,3 +1,4 @@
+import { adminActionLabel } from './adminLabels';
 import type { AdminAuditEntry, User, Listing, Report, Incident, ContactRequest, Booking, LegalDocument } from '../types';
 export const auditCategoryLabels: Record<AdminAuditEntry['category'], string> = {
   ACCOUNT: 'Comptes', LISTING: 'Annonces', BOOKING: 'Réservations', INCIDENT: 'Incidents', LEGAL: 'Documents légaux', REPORT: 'Signalements', CONTACT: 'Contacts', ADMINISTRATION: 'Administrateurs'
@@ -13,7 +14,8 @@ const actions: Record<string, string> = {
   CONTACT_NEW: 'Contact remis en attente', CONTACT_IN_PROGRESS: 'Contact pris en charge', CONTACT_RESOLVED: 'Demande de contact résolue',
   INCIDENT_RESOLVED: 'Incident marqué résolu'
 };
-export const auditActionLabel = (action: string) => actions[action] || 'Action administrative';
+// One dictionary for the whole back office: codes not listed here use the shared one (adminLabels).
+export const auditActionLabel = (action: string) => actions[action] || adminActionLabel(action);
 export function auditStatusLabel(status: string) {
   return ({ NEW: 'Nouveau', PENDING: 'En attente', APPROVED: 'Validé', REJECTED: 'Refusé', BANNED: 'Banni', INVESTIGATING: 'En cours d’examen', WAITING_OWNER: 'En attente du propriétaire', RESOLVED: 'Résolu', DISMISSED: 'Classé sans suite', IN_PROGRESS: 'En cours', DRAFT: 'Brouillon' } as Record<string, string>)[status] || status;
 }

@@ -1,3 +1,4 @@
+import { bookingReference } from './bookingReference';
 import type { Booking } from '../types';
 import { rulesOf } from './businessRules';
 import { countNights } from './stay';
@@ -42,7 +43,7 @@ export function pendingAcceptances(versions: LegalVersion[], accepted: Acceptanc
 
 /** The terms of the stay as they were when it was paid: they never change afterwards. */
 export interface BookingContract {
-  bookingId: string; frozenAt: string; isTest: boolean;
+  bookingId: string; reference?: string; frozenAt: string; isTest: boolean;
   tenant: { id: string; name: string; email: string }; occupant?: { name: string; minor: boolean };
   owner: { id: string; name: string; status: string };
   home: { title: string; room: string; address: string };
@@ -59,7 +60,7 @@ export function bookingContract(input: {
   const { booking } = input;
   const { ownerCancellationDays: OWNER_CANCELLATION_DAYS, tenantFullRefundAfterDays: TENANT_FULL_REFUND_AFTER_DAYS, tenantHalfRefundFromDays: TENANT_HALF_REFUND_FROM_DAYS } = rulesOf(booking);
   return {
-    bookingId: booking.id, frozenAt: input.at, isTest: booking.paymentIsTest === true || booking.paymentProvider === 'SIMULATION',
+    bookingId: booking.id, reference: bookingReference(booking), frozenAt: input.at, isTest: booking.paymentIsTest === true || booking.paymentProvider === 'SIMULATION',
     tenant: { id: booking.tenantId, name: [input.tenant.firstName, input.tenant.lastName].filter(Boolean).join(' ') || 'Locataire', email: input.tenant.email || '' },
     ...(booking.occupant ? { occupant: { name: `${booking.occupant.firstName} ${booking.occupant.lastName}`, minor: booking.occupant.minor } } : {}),
     owner: { id: booking.ownerId, name: [input.owner.firstName, input.owner.lastName].filter(Boolean).join(' ') || 'Propriétaire', status: input.ownerStatus },

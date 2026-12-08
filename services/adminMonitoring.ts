@@ -19,9 +19,9 @@ export function taskStatus(task: SystemTask, health: TaskHealth | undefined, now
 
 const STATUS: Record<string, string> = {
   PENDING: 'En attente', SENDING: 'Envoi en cours', SENT: 'Envoyé', RETRY: 'Nouvel essai prévu', REVIEW_REQUIRED: 'À vérifier',
-  WAITING_DOMAIN: 'Bloqué : domaine Resend à valider', CANCELLED: 'Annulé (événement plus valable)', EXPIRED: 'Expiré',
+  WAITING_DOMAIN: 'Non envoyé : adresse d’expédition Haven à valider', CANCELLED: 'Annulé (événement plus valable)', EXPIRED: 'Expiré',
 };
-export const mailStatusLabel = (status: string) => STATUS[status] || status;
+export const mailStatusLabel = (status: string) => STATUS[status] || 'Statut inconnu';
 export const MAIL_STATUSES = Object.keys(STATUS);
 /** Statuses an administrator should look at (the « À vérifier » list). */
 export const MAIL_PROBLEM_STATUSES = ['RETRY', 'REVIEW_REQUIRED', 'WAITING_DOMAIN', 'EXPIRED', 'CANCELLED'];
@@ -32,5 +32,8 @@ const KINDS: Record<string, string> = {
   SERIES_CONFIRMED: 'Série réservée', INSTALLMENT_UPCOMING: 'Prochain prélèvement', INSTALLMENT_FAILED: 'Prélèvement échoué', INSTALLMENT_UNPAID: 'Séjour annulé faute de paiement',
   OWNER_BOOKING: 'Propriétaire · nouvelle réservation', OWNER_SERIES: 'Propriétaire · série', OWNER_CANCELLED: 'Propriétaire · annulation', OWNER_INCIDENT: 'Propriétaire · signalement', OWNER_PAYOUT: 'Propriétaire · virement',
   HAVEN_REPORT: 'Équipe · signalement', HAVEN_ALERT: 'Équipe · alerte technique', DAMAGE_MAIL: 'Caution · dégradation',
+  SUPPORT_MAIL: 'Message de Haven', BOOKING_CHANGE: 'Séjour modifié par Haven', LISTING_CORRECTIONS: 'Annonce à corriger', MEMBER_NOTICE: 'Avertissement ou sanction',
+  DIRECT_MAIL: 'Message direct de Haven', OWNER_TAX_REQUEST: 'Informations fiscales à fournir', CONTACT_REQUEST: 'Demande de contact', INVOICE: 'Facture', CREDIT_NOTE: 'Avoir',
 };
-export const mailKindLabel = (kind: string) => KINDS[kind] || kind;
+// Unknown codes are never shown raw: a plain fallback instead.
+export const mailKindLabel = (kind: string) => KINDS[kind] || 'E-mail de Haven';

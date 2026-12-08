@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { useMemo, useState } from 'react';
 import { CalendarDays, Check, ChevronRight, List, Loader2, MoreHorizontal, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -58,7 +59,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
     .filter(booking => { const value = viewOf(booking); return value !== null && (view === 'ALL' || value === view); })
     .filter(booking => includeTests || !booking.paymentIsTest)
     .filter(booking => !listingFilter || booking.listingId === listingFilter)
-    .filter(booking => !search.trim() || `${title(booking)} ${booking.roomName} ${name(booking.tenantId)} ${name(booking.ownerId)} ${booking.id}`.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')))
+    .filter(booking => !search.trim() || `${title(booking)} ${booking.roomName} ${name(booking.tenantId)} ${name(booking.ownerId)} ${booking.id} ${booking.reference || ''}`.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')))
     .sort((a, b) => { const x = sortValue(a), y = sortValue(b); const order = x < y ? -1 : x > y ? 1 : 0; return sort.ascending ? order : -order; }),
   [bookings, search, today, users, listings, view, listingFilter, includeTests, sort]);
   const pages = usePages(shown);
@@ -134,7 +135,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
       <label className="relative block flex-1">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
         <span className="sr-only">Rechercher une réservation</span>
-        <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Logement, locataire, propriétaire, référence…" className="h-11 w-full rounded-xl border border-gray-200 pl-9 pr-3 text-sm" />
+        <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Logement, locataire, propriétaire, R-2026-…" className="h-11 w-full rounded-xl border border-gray-200 pl-9 pr-3 text-sm" />
       </label>
       <label className="text-sm"><span className="sr-only">Logement</span>
         <select value={listingFilter} onChange={event => setListingFilter(event.target.value)} className="h-11 w-full rounded-xl border border-gray-200 px-3 lg:w-64">
@@ -160,7 +161,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
     <div className="flex flex-wrap items-center justify-between gap-3">
       <ResultCount shown={shown.length} total={bookings.length} noun={['séjour', 'séjours']} />
       <ExportButton filename="reservations" what="séjours" header={['Référence', 'Logement', 'Chambre', 'Arrivée', 'Départ', 'Nuits', 'Locataire', 'Propriétaire', 'Montant (€)', 'Statut', 'Test']}
-        rows={shown.map(booking => [booking.id, title(booking), booking.roomName, booking.startDate.slice(0, 10), booking.endDate.slice(0, 10), countNights(booking.startDate, booking.endDate), name(booking.tenantId), name(booking.ownerId), booking.totalPrice.toFixed(2), booking.status, booking.paymentIsTest ? 'oui' : 'non'])} />
+        rows={shown.map(booking => [bookingReference(booking), title(booking), booking.roomName, booking.startDate.slice(0, 10), booking.endDate.slice(0, 10), countNights(booking.startDate, booking.endDate), name(booking.tenantId), name(booking.ownerId), booking.totalPrice.toFixed(2), booking.status, booking.paymentIsTest ? 'oui' : 'non'])} />
     </div>
 
     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
@@ -176,7 +177,7 @@ export function AdminBookings({ bookings, listings, users, onOpenCase, includeTe
               {photo ? <img src={photo} alt="" className="h-14 w-14 rounded-xl object-cover sm:h-16 sm:w-16" /> : <span className="h-14 w-14 rounded-xl bg-gray-100 sm:h-16 sm:w-16" />}
               <span className="min-w-0">
                 <span className="block truncate font-semibold text-haven-ink">{title(booking)}</span>
-                <span className="block truncate text-xs text-gray-500">{[listings.find(item => item.id === booking.listingId)?.city, booking.roomName || 'Chambre'].filter(Boolean).join(' · ')}{booking.seriesId ? ` · série ${(booking.seriesIndex ?? 0) + 1}/${booking.seriesCount}` : ''}{booking.paymentIsTest ? ' · test' : ''}</span>
+                <span className="block truncate text-xs text-gray-500">{[listings.find(item => item.id === booking.listingId)?.city, booking.roomName || 'Chambre'].filter(Boolean).join(' · ')}{booking.seriesId ? ` · série ${(booking.seriesIndex ?? 0) + 1}/${booking.seriesCount}` : ''}{booking.paymentIsTest ? ' · test' : ''} · {bookingReference(booking)}</span>
                 <span className="mt-1 block text-sm text-haven-ink sm:hidden">{dayMonth(booking.startDate)} → {shortDate(booking.endDate)}</span>
               </span>
               <span className="hidden min-w-0 sm:block">

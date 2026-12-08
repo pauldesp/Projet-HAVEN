@@ -1,3 +1,4 @@
+import { bookingReference } from './bookingReference';
 import { OWNER_CLEANING_RULE, TENANT_CLEANING_RULE } from './cleaningPolicy';
 import type { Booking, Listing } from '../types';
 
@@ -30,6 +31,8 @@ export function instructionsDueAt(booking: Pick<Booking, 'startDate' | 'checkInT
 }
 export interface ReservationConfirmation {
   id: string; bookingId: string; tenantId: string; ownerId: string;
+  /** Short reference shown to people (« R-2026-0042 »). */
+  reference?: string;
   tenantName: string; email: string; listingTitle: string; roomName: string;
   address: string; startDate: string; endDate: string; checkInTime: string; checkOutTime: string;
   timeZone: string; paidAt: string; amountCents: number; basePrice: number; cleaningFee: number; platformFee: number;
@@ -37,7 +40,7 @@ export interface ReservationConfirmation {
 }
 export function createReservationConfirmation(booking: Booking, listing: Partial<Listing>, tenant: { firstName?: string; lastName?: string; email?: string }, timeZone = 'Europe/Paris'): ReservationConfirmation {
   return {
-    id: `receipt-${booking.id}`, bookingId: booking.id, tenantId: booking.tenantId, ownerId: booking.ownerId,
+    id: `receipt-${booking.id}`, bookingId: booking.id, reference: bookingReference(booking), tenantId: booking.tenantId, ownerId: booking.ownerId,
     tenantName: [tenant.firstName, tenant.lastName].filter(Boolean).join(' ') || 'Locataire', email: tenant.email || '',
     listingTitle: booking.listingTitle || listing.title || 'Logement Haven', roomName: booking.roomName || '',
     address: [listing.address, [listing.postalCode, listing.city].filter(Boolean).join(' '), listing.country].filter(Boolean).join(', '), startDate: booking.startDate, endDate: booking.endDate,

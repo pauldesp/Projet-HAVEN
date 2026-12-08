@@ -1,4 +1,7 @@
 import type { Booking, Incident, OwnerPayout, Payment, Report, Review } from '../types';
+import { statusWord } from './adminLabels';
+import { auditActionLabel as adminActionLabel } from './auditPresentation';
+import { mailKindLabel, mailStatusLabel } from './adminMonitoring';
 
 export interface AdminNote { id: string; userId: string; text: string; authorId: string; authorName: string; createdAt: string }
 export interface MemberEvent { at: string; kind: 'BOOKING' | 'PAYMENT' | 'PAYOUT' | 'REPORT' | 'INCIDENT' | 'REVIEW' | 'MAIL' | 'ADMIN' | 'NOTE'; label: string; detail?: string }
@@ -31,13 +34,13 @@ export function buildMemberFile(sources: MemberFileSources): MemberFile {
     if (booking.cancellation) events.push({ at: booking.cancellation.cancelledAt, kind: 'BOOKING', label: `Annulation ${booking.cancellation.cancelledBy === 'TENANT' ? 'par le locataire' : booking.cancellation.cancelledBy === 'OWNER' ? 'par le propriétaire' : 'par Haven'}`, detail: `${booking.listingTitle || 'Logement'} · ${booking.cancellation.reason} · remboursé ${euros(booking.cancellation.refundAmount)}` });
     for (const refund of booking.havenRefunds || []) events.push({ at: refund.at, kind: 'PAYMENT', label: `Remboursement par Haven : ${euros(refund.amountCents / 100)}`, detail: `${refund.reason} · par ${refund.adminName}` });
   }
-  for (const payment of sources.payments) events.push({ at: payment.createdAt, kind: 'PAYMENT', label: `${payment.type === 'REFUND' ? 'Remboursement' : 'Paiement'} de ${euros(payment.amount)}${payment.isTest ? ' (test)' : ''}`, detail: `Réservation ${payment.bookingId}` });
-  for (const payout of sources.payouts) events.push({ at: payout.paidAt || payout.createdAt, kind: 'PAYOUT', label: `Virement de ${euros(payout.amountCents / 100)} · ${payout.status === 'PAID' ? 'versé' : payout.status === 'FAILED' ? 'échoué' : 'en cours'}`, detail: payout.providerPayoutId });
-  for (const report of sources.reports) events.push({ at: report.timestamp, kind: 'REPORT', label: report.reporterId === userId ? 'Signalement envoyé' : 'Signalement le concernant', detail: `${report.supportCategory || report.reason} · ${report.status} · ${report.description.slice(0, 160)}` });
-  for (const incident of sources.incidents) events.push({ at: incident.createdAt, kind: 'INCIDENT', label: incident.reporterId === userId ? `Incident déclaré : ${incident.title}` : `Incident reçu : ${incident.title}`, detail: incident.status });
+  for (const payment of sources.payments) events.push({ at: payment.createdAt, kind: 'PAYMENT', label: `${payment.type === 'REFUND' ? 'Remboursement' : 'Paiement'} de ${euros(payment.amount)}${payment.isTest ? ' (test)' : ''}`, detail: payment.type === 'REFUND' ? 'Remboursement d’un séjour' : 'Paiement d’un séjour' });
+  for (const payout of sources.payouts) events.push({ at: payout.paidAt || payout.createdAt, kind: 'PAYOUT', label: `Virement de ${euros(payout.amountCents / 100)} · ${payout.status === 'PAID' ? 'versé' : payout.status === 'FAILED' ? 'échoué' : 'en cours'}`, detail: undefined });
+  for (const report of sources.reports) events.push({ at: report.timestamp, kind: 'REPORT', label: report.reporterId === userId ? 'Signalement envoyé' : 'Signalement le concernant', detail: `${report.supportCategory || report.reason} · ${statusWord(report.status)} · ${report.description.slice(0, 160)}` });
+  for (const incident of sources.incidents) events.push({ at: incident.createdAt, kind: 'INCIDENT', label: incident.reporterId === userId ? `Incident déclaré : ${incident.title}` : `Incident reçu : ${incident.title}`, detail: `Statut : ${statusWord(incident.status)}` });
   for (const review of sources.reviews) events.push({ at: review.createdAt, kind: 'REVIEW', label: review.authorId === userId ? `Avis donné : ${review.rating}/5` : `Avis reçu : ${review.rating}/5`, detail: review.comment?.slice(0, 160) });
-  for (const mail of sources.mails) events.push({ at: mail.sentAt || mail.occurredAt || '', kind: 'MAIL', label: `E-mail ${mail.kind}`, detail: mail.status });
-  for (const entry of sources.audit) events.push({ at: entry.createdAt, kind: 'ADMIN', label: `Action Haven · ${entry.action}`, detail: `${entry.summary || ''} (${entry.actorName})` });
+  for (const mail of sources.mails) events.push({ at: mail.sentAt || mail.occurredAt || '', kind: 'MAIL', label: `E-mail « ${mailKindLabel(mail.kind)} »`, detail: mailStatusLabel(mail.status) });
+  for (const entry of sources.audit) events.push({ at: entry.createdAt, kind: 'ADMIN', label: adminActionLabel(entry.action), detail: [entry.summary, entry.actorName ? `par ${entry.actorName}` : ''].filter(Boolean).join(' · ') });
   return {
     counters: {
       stays: asTenant.filter(booking => booking.status !== 'CANCELLED' && booking.paymentStatus === 'PAID').length,

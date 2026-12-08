@@ -73,7 +73,7 @@ const stay = (data: Pick<ReservationConfirmation, 'listingTitle' | 'roomName' | 
   LOGEMENT: data.listingTitle, CHAMBRE: data.roomName || 'Votre logement', DATE_ARRIVEE: date(data.startDate), DATE_DEPART: date(data.endDate),
 });
 export function reservationResendTemplate(kind: Exclude<ReservationMailKind, OccupantMailKind>, data: ReservationConfirmation, options: { instructions?: string; occurredAt?: string; appOrigin?: string } = {}) {
-  const values: Record<string, string> = { ...common(data.tenantName, `Réservation · ${data.bookingId}`, mailDashboardLink(options.appOrigin), data.isTest), ...stay(data) };
+  const values: Record<string, string> = { ...common(data.tenantName, `Réservation · ${data.reference || data.bookingId}`, mailDashboardLink(options.appOrigin), data.isTest), ...stay(data) };
   if (kind === 'CONFIRMATION') Object.assign(values, {
     ADRESSE: data.address || 'Adresse à préciser par le propriétaire', HEURE_ARRIVEE: data.checkInTime, HEURE_DEPART: data.checkOutTime,
     MONTANT_HEBERGEMENT: money(data.basePrice), FRAIS_MENAGE: money(data.cleaningFee), FRAIS_SERVICE: money(data.platformFee),

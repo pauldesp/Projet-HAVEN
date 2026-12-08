@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { useEffect, useState } from 'react';
 import { Wallet, ExternalLink, RefreshCw } from 'lucide-react';
 import type { OwnerPayout } from '../types';
@@ -67,7 +68,7 @@ export function OwnerPayoutSettings({ payouts = [] }: { payouts?: OwnerPayout[] 
       <h4 className="font-bold text-haven-ink">Suivi des transferts par réservation</h4>
       <p className="text-xs text-gray-500">Ces transferts vers Stripe sont distincts des virements vers votre banque.</p>
       {settlements.map(item => <div key={item.bookingId} className="flex flex-wrap gap-2 justify-between border-t border-gray-100 pt-3 text-sm">
-        <div className="min-w-0"><p className="break-all text-xs text-gray-500">Réservation {item.bookingId}{item.isTest ? ' · Test' : ''}</p><p className="text-haven-ink mt-1">{settlementLabel(item.state)}</p>{item.error && <p className="text-xs text-haven-red mt-1">{item.error}</p>}</div>
+        <div className="min-w-0"><p className="break-all text-xs text-gray-500">Réservation {bookingReference({ id: item.bookingId })}{item.isTest ? ' · Test' : ''}</p><p className="text-haven-ink mt-1">{settlementLabel(item.state)}</p>{item.error && <p className="text-xs text-haven-red mt-1">{item.error}</p>}</div>
         <p className="font-bold text-haven-ink">{new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(item.amountCents / 100)}</p>
       </div>)}
     </div>}

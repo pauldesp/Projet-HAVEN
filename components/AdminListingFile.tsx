@@ -1,3 +1,4 @@
+import { adminActionLabel, statusWord } from '../services/adminLabels';
 import { ListingSuspendButton } from './AdminModeration';
 import { openInViewer } from './AdminViewer';
 import { AdminMessageMember } from './AdminMessageMember';
@@ -127,7 +128,7 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
         <div className="grid gap-4 lg:grid-cols-2">
           <Block icon={<Star size={16} />} title="Incidents et signalements">
             <ul className="space-y-2 text-sm">{[...data.incidents.map(item => ({ at: item.createdAt, text: `Incident : ${item.title}`, status: item.status })), ...data.reports.map(item => ({ at: item.timestamp, text: `Signalement : ${item.supportCategory || item.reason}`, status: item.status }))]
-              .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20).map((item, index) => <li key={index} className="rounded-lg bg-gray-50 p-2">{item.text}<span className="block text-xs text-gray-500">{day(item.at)} · {item.status}</span></li>)}
+              .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20).map((item, index) => <li key={index} className="rounded-lg bg-gray-50 p-2">{item.text}<span className="block text-xs text-gray-500">{day(item.at)} · {statusWord(item.status)}</span></li>)}
               {!data.incidents.length && !data.reports.length && <li className="text-gray-500">Rien à signaler.</li>}</ul>
           </Block>
           <Block icon={<Star size={16} />} title="Avis">
@@ -137,7 +138,7 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
         </div>
 
         <Block icon={<History size={16} />} title="Historique des décisions">
-          <ul className="space-y-1 text-sm">{data.history.slice(0, 40).map(item => <li key={item.id}><span className="text-gray-500">{day(item.createdAt)} · {item.actorName} · </span>{item.summary || item.action}</li>)}
+          <ul className="space-y-1 text-sm">{data.history.slice(0, 40).map(item => <li key={item.id}><span className="text-gray-500">{day(item.createdAt)} · {item.actorName} · </span>{item.summary || adminActionLabel(item.action)}</li>)}
             {!data.history.length && <li className="text-gray-500">Aucune décision enregistrée.</li>}</ul>
         </Block>
       </div>}

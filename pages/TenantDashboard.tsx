@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { formatEuros } from '../services/money';
 import { trackStep } from '../services/analyticsClient';
@@ -414,6 +415,7 @@ export const TenantDashboard: React.FC = () => {
                     </div>
 
                     <div className="flex min-w-0 flex-col justify-center p-6 text-left sm:p-8">
+                      <p className="mb-1 text-[11px] text-gray-400">Réservation {bookingReference(booking)}</p>
                       <p className="mb-3 text-[11px] font-bold text-haven-red">{bookingCategory(booking, clockNow) === 'CURRENT' ? 'Votre séjour en cours' : index === 0 || bookingCategory(upcoming[index - 1], clockNow) === 'CURRENT' ? 'Votre prochain séjour' : booking.seriesId ? `Séjour ${(booking.seriesIndex ?? 0) + 1} sur ${booking.seriesCount}` : 'Séjour à venir'}</p>
                       <div>
                         <h3 className="mb-2 font-heading text-2xl font-normal text-haven-ink transition-colors group-hover:text-haven-red sm:text-3xl">{booking.listing?.title}</h3>

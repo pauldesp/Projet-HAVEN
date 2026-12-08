@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { askConfirm, askText } from './HavenDialogs';
 import { useKeptState } from './AdminListKit';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -163,7 +164,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false, in
           <div className="min-w-0">
             <p className="font-semibold text-haven-ink">{title(booking)}{booking.roomName ? ` · ${booking.roomName}` : ''} · {formatEuros(booking.totalPrice)}{isTest(booking) ? ' · test' : ''}</p>
             <p className="text-gray-500">Payé le {shortDate(booking.paidAt)} · séjour du {shortDate(booking.startDate)} au {shortDate(booking.endDate)}{booking.status === 'CANCELLED' ? ' · annulé' : ''}</p>
-            <p className="text-xs text-gray-400">Locataire : {name(booking.tenantId)} · Propriétaire : {name(booking.ownerId)} · {booking.id}</p>
+            <p className="text-xs text-gray-400">Locataire : {name(booking.tenantId)} · Propriétaire : {name(booking.ownerId)} · {bookingReference(booking)}</p>
             <p className="mt-1 text-xs text-gray-600">Versement : {settlement ? `${settlementLabel(settlement.state)}${settlement.adminHold ? ` · bloqué (${settlement.holdReason})` : ''}${settlement.error ? ` · ${settlement.error}` : ''}` : booking.paymentProvider === 'SIMULATION' ? 'simulation, aucun versement réel' : 'non enregistré'}
               {havenRefundedCents(booking) > 0 && ` · remboursé par Haven : ${formatEuros(havenRefundedCents(booking) / 100)}`}</p>
           </div>

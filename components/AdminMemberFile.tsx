@@ -1,12 +1,25 @@
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Banknote, CalendarDays, CreditCard, Flag, Loader2, Mail, ShieldCheck, Star, TriangleAlert, StickyNote } from 'lucide-react';
 import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 import { formatEuros } from '../services/money';
 import type { MemberFile } from '../services/memberFile';
 
 const KIND_LABEL: Record<string, string> = { BOOKING: 'Séjour', PAYMENT: 'Paiement', PAYOUT: 'Virement', REPORT: 'Signalement', INCIDENT: 'Incident', REVIEW: 'Avis', MAIL: 'E-mail', ADMIN: 'Haven', NOTE: 'Note' };
+// One icon and colour per kind of event, so the history reads at a glance.
+const KIND_STYLE: Record<string, { icon: typeof Mail; tone: string }> = {
+  BOOKING: { icon: CalendarDays, tone: 'bg-blue-50 text-blue-700' }, PAYMENT: { icon: CreditCard, tone: 'bg-green-50 text-green-700' }, PAYOUT: { icon: Banknote, tone: 'bg-green-50 text-green-700' },
+  REPORT: { icon: Flag, tone: 'bg-red-50 text-red-700' }, INCIDENT: { icon: TriangleAlert, tone: 'bg-amber-50 text-amber-800' }, REVIEW: { icon: Star, tone: 'bg-amber-50 text-amber-800' },
+  MAIL: { icon: Mail, tone: 'bg-gray-100 text-gray-600' }, ADMIN: { icon: ShieldCheck, tone: 'bg-haven-navy/10 text-haven-navy' }, NOTE: { icon: StickyNote, tone: 'bg-amber-50 text-amber-800' },
+};
+const dayLabel = (value: string) => {
+  const date = new Date(value); const today = new Date(); const yesterday = new Date(Date.now() - 86_400_000);
+  if (date.toDateString() === today.toDateString()) return 'Aujourd’hui';
+  if (date.toDateString() === yesterday.toDateString()) return 'Hier';
+  return date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+const hour = (value: string) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const when = (value: string) => new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** 360° view of a member for the Haven team: key figures, internal notes and full timeline. */
@@ -107,14 +120,21 @@ export function AdminMemberFile({ userId }: { userId: string }) {
           {Object.entries(KIND_LABEL).filter(([key]) => key !== 'NOTE').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
-      <ol className="space-y-2 border-l-2 border-gray-100 pl-4">
-        {events.map((event, index) => <li key={`${event.at}-${index}`} className="text-sm">
-          <p className="text-xs text-gray-400">{when(event.at)} · {KIND_LABEL[event.kind]}</p>
-          <p className="font-medium text-haven-ink">{event.label}</p>
-          {event.detail && <p className="break-words text-xs text-gray-500">{event.detail}</p>}
-        </li>)}
-        {!events.length && <li className="text-sm text-gray-400">Rien à afficher.</li>}
-      </ol>
+      {!events.length && <p className="text-sm text-gray-400">Rien à afficher.</p>}
+      <div className="space-y-5">
+        {[...new Set(events.map(event => dayLabel(event.at)))].map(day => <section key={day}>
+          <h6 className="mb-2 text-xs font-bold uppercase tracking-widest text-gray-400 first-letter:uppercase">{day}</h6>
+          <ol className="space-y-1">
+            {events.filter(event => dayLabel(event.at) === day).map((event, index) => { const style = KIND_STYLE[event.kind] || KIND_STYLE.ADMIN; const Icon = style.icon; return <li key={`${event.at}-${index}`} className="flex gap-3 rounded-xl p-2 hover:bg-gray-50">
+              <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.tone}`}><Icon size={15} aria-hidden="true" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="font-semibold text-haven-ink">{event.label}</span><span className="text-xs text-gray-400">{hour(event.at)}</span></p>
+                {event.detail && <p className="mt-0.5 line-clamp-3 break-words text-sm text-gray-500">{event.detail}</p>}
+              </div>
+            </li>; })}
+          </ol>
+        </section>)}
+      </div>
     </div>
   </section>;
 }

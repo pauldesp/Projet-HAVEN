@@ -10,7 +10,7 @@ const C = { navy: '#0B245B', wine: '#9A073C', stone: '#64748B', cream: '#F8F6F3'
  * so the same file comes out every time, whatever changes on the site afterwards.
  */
 export async function bookingContractPdf(contract: BookingContract): Promise<Buffer> {
-  const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true, info: { Title: `Récapitulatif contractuel - réservation ${contract.bookingId}`, Author: 'Haven' } });
+  const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true, info: { Title: `Récapitulatif contractuel - réservation ${contract.reference || contract.bookingId}`, Author: 'Haven' } });
   const chunks: Buffer[] = [];
   const result = new Promise<Buffer>((resolve, reject) => { doc.on('data', chunk => chunks.push(chunk)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
   const width = doc.page.width - 84;
@@ -23,7 +23,7 @@ export async function bookingContractPdf(contract: BookingContract): Promise<Buf
 
   doc.rect(0, 0, doc.page.width, 92).fill(C.cream);
   doc.image(logoPath, 42, 24, { width: 120 });
-  doc.font('Helvetica').fontSize(9).fillColor(C.stone).text(`Figé le ${date(contract.frozenAt)} · réf. ${contract.bookingId}`, 300, 40, { width: doc.page.width - 342, align: 'right' });
+  doc.font('Helvetica').fontSize(9).fillColor(C.stone).text(`Figé le ${date(contract.frozenAt)} · réf. ${contract.reference || contract.bookingId}`, 300, 40, { width: doc.page.width - 342, align: 'right' });
   doc.y = 112;
   doc.font('Helvetica-Bold').fontSize(22).fillColor(C.navy).text('Récapitulatif contractuel de la réservation', 42, doc.y, { width });
   if (contract.isTest) para('TEST — réservation de simulation, sans valeur contractuelle.', 10, C.wine);
@@ -64,7 +64,7 @@ export async function bookingContractPdf(contract: BookingContract): Promise<Buf
   const pages = doc.bufferedPageRange();
   for (let index = 0; index < pages.count; index++) {
     doc.switchToPage(index);
-    doc.font('Helvetica').fontSize(8).fillColor(C.stone).text(`Haven · réservation ${contract.bookingId} · page ${index + 1}/${pages.count}`, 42, doc.page.height - 40, { width, align: 'center', lineBreak: false });
+    doc.font('Helvetica').fontSize(8).fillColor(C.stone).text(`Haven · réservation ${contract.reference || contract.bookingId} · page ${index + 1}/${pages.count}`, 42, doc.page.height - 40, { width, align: 'center', lineBreak: false });
   }
   doc.end();
   return result;

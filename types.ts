@@ -183,6 +183,8 @@ export interface BookingCancellation {
 
 // Type de réservation
 export interface Booking {
+  /** Short reference for people (« R-2026-0042 »); the id stays the only key used in links and pages. */
+  reference?: string;
   listingTitle?: string;
   id: string;
   listingId: string;

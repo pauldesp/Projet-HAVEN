@@ -1,3 +1,4 @@
+import { statusWord } from '../services/adminLabels';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -86,9 +87,9 @@ export function AdminMemberActions({ userId, status, suspendedUntil, canWrite }:
       {!preview ? <button type="button" onClick={() => void call(`/api/admin/users/${encodeURIComponent(userId)}/preview`).then(setPreview).catch(cause => toast.error(cause.message))} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Afficher (lecture seule)</button>
         : <div className="grid gap-3 text-sm sm:grid-cols-2">
           <div><p className="font-semibold text-haven-ink">Mes séjours ({preview.stays.length})</p><ul className="text-xs text-gray-600">{preview.stays.slice(0, 8).map(item => <li key={item.id}>{item.listingTitle} · {item.startDate} → {item.endDate} · {item.status === 'CANCELLED' ? 'annulé' : item.paymentStatus === 'PAID' ? 'payé' : 'à payer'}</li>)}</ul></div>
-          <div><p className="font-semibold text-haven-ink">Mes annonces ({preview.listings.length})</p><ul className="text-xs text-gray-600">{preview.listings.map(item => <li key={item.id}>{item.title} · {item.status}{item.rejectionReason ? ` · ${item.rejectionReason}` : ''}</li>)}</ul></div>
-          <div><p className="font-semibold text-haven-ink">Mes demandes ({preview.requests.length})</p><ul className="text-xs text-gray-600">{preview.requests.map(item => <li key={item.id}>{item.number} · {item.title} · {item.status}</li>)}</ul></div>
-          <div><p className="font-semibold text-haven-ink">Cautions ({preview.deposits.length})</p><ul className="text-xs text-gray-600">{preview.deposits.map(item => <li key={item.bookingId}>{item.listingTitle} · {formatEuros(item.requestedCents / 100)} · {item.status}</li>)}</ul></div>
+          <div><p className="font-semibold text-haven-ink">Mes annonces ({preview.listings.length})</p><ul className="text-xs text-gray-600">{preview.listings.map(item => <li key={item.id}>{item.title} · {statusWord(item.status)}{item.rejectionReason ? ` · ${item.rejectionReason}` : ''}</li>)}</ul></div>
+          <div><p className="font-semibold text-haven-ink">Mes demandes ({preview.requests.length})</p><ul className="text-xs text-gray-600">{preview.requests.map(item => <li key={item.id}>{item.number} · {item.title} · {statusWord(item.status)}</li>)}</ul></div>
+          <div><p className="font-semibold text-haven-ink">Cautions ({preview.deposits.length})</p><ul className="text-xs text-gray-600">{preview.deposits.map(item => <li key={item.bookingId}>{item.listingTitle} · {formatEuros(item.requestedCents / 100)} · {statusWord(item.status)}</li>)}</ul></div>
         </div>}
     </div>
   </div>;

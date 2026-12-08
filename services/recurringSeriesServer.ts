@@ -1,3 +1,4 @@
+import { assignBookingReference } from './bookingReferenceServer';
 import { currentRules, serviceFee } from './businessRules';
 import type Stripe from 'stripe';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
@@ -71,7 +72,7 @@ export function createRecurringSeries(deps: RecurringSeriesDependencies) {
     const listingRef = db.collection('listings').doc(listingId);
     const seriesRef = seriesCollection.doc(seriesId);
 
-    return db.runTransaction(async transaction => {
+    const result = await db.runTransaction(async transaction => {
       const roomIds = [...new Set(sorted.map(stay => stay.roomId))];
       const [listingSnap, seriesSnap, availabilityQuery, access, ...rest] = await Promise.all([
         transaction.get(listingRef), transaction.get(seriesRef),
@@ -129,6 +130,12 @@ export function createRecurringSeries(deps: RecurringSeriesDependencies) {
       }
       return { series, bookings: created };
     });
+    // Each stay of the series gets its short reference, in order.
+    for (const booking of result.bookings) {
+      const reference = await assignBookingReference(db, booking.id).catch(() => null);
+      if (reference) (booking as { reference?: string }).reference = reference;
+    }
+    return result;
   }
 
   /** Idempotent: holds every later stay once the first stay is paid, and schedules the mails. */

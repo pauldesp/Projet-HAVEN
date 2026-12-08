@@ -1,3 +1,4 @@
+import { assignBookingReference } from './bookingReferenceServer';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import type Stripe from 'stripe';
 import type { Booking, BookingAvailability, BookingChangeRefund, Listing } from '../types';
@@ -404,6 +405,7 @@ export function createBookingChanges(deps: { db: Firestore; stripe: () => Stripe
         return { record, cancelOriginal: prepared.cancelOriginal === true };
       });
       deps.notifyMail();
+      if (change.record.relatedBookingId) await assignBookingReference(db, change.record.relatedBookingId).catch(() => null);
       return { changeId: change.record.id, relatedBookingId: change.record.relatedBookingId, cancelOriginal: change.cancelOriginal };
     } catch (error) {
       if (!refund) throw error;

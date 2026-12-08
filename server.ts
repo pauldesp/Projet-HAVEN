@@ -1,3 +1,4 @@
+import { assignBookingReference, assignMissingBookingReferences } from './services/bookingReferenceServer';
 import { currentRules, rulesAt, serviceFee, setCurrentRules, validateRules, RulesError, type RulesVersion } from './services/businessRules';
 import { createStripeConnect, ConnectError } from './services/stripeConnectServer';
 import { createRecurringSeries, SeriesError } from './services/recurringSeriesServer';
@@ -1117,6 +1118,9 @@ async function startServer() {
         });
         createdBooking = booking as unknown as Record<string, unknown>;
       });
+      // Short reference for people (« R-2026-0042 »); the long identifier stays the only key to the booking.
+      const reference = await assignBookingReference(adminDb, id).catch(error => { console.error('Booking reference failed', error); return null; });
+      if (reference && createdBooking) createdBooking = { ...createdBooking, reference };
       return res.status(201).json({ booking: createdBooking });
     } catch (error) {
       if (error instanceof OccupantError) return sendApiError(res, error.status, error.message);
@@ -3377,6 +3381,9 @@ async function startServer() {
     return sendApiError(res, 500, 'Une erreur inattendue est survenue.');
   });
 
+  // Bookings made before short references existed get theirs once, oldest first (then nothing is left to do).
+  void assignMissingBookingReferences(adminDb).then(count => { if (count) console.log(`Short references given to ${count} booking(s).`); })
+    .catch(error => console.error('Booking references backfill failed', error));
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });

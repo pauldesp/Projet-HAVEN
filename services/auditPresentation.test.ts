@@ -10,7 +10,7 @@ test('les actions, catégories et résumés sont lisibles en français', () => {
   assert.equal(auditActionLabel('LISTING_REJECTED'), 'Annonce refusée');
   assert.equal(auditCategoryLabels.ACCOUNT, 'Comptes');
   assert.equal(readableAuditSummary(entry.summary), 'Statut du compte défini sur Validé.');
-  assert.equal(auditActionLabel('FUTURE_UNKNOWN_ACTION'), 'Action administrative');
+  assert.equal(auditActionLabel('FUTURE_UNKNOWN_ACTION'), 'Action de l’équipe Haven');
   assert.equal(entry.summary, 'Statut du compte défini sur APPROVED.');
 });
 test('les anciennes actions retrouvent la personne ou le logement sans modifier le journal', () => {

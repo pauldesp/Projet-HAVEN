@@ -1,3 +1,4 @@
+import { bookingReference } from '../services/bookingReference';
 import { getCancellationTerms } from '../services/cancellationPolicy';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -89,7 +90,7 @@ export function OwnerBookingActions({ booking, listing, tenant, onCancel }: { bo
           <div className="rounded-2xl border border-gray-200 p-4"><p className="text-xs text-gray-500">Locataire</p><Link to={`/profile/${booking.tenantId}`} className="mt-1 inline-block font-bold underline underline-offset-4">{tenant.firstName}</Link></div>
           <div className="grid gap-3 sm:grid-cols-2">{[{ label: 'Arrivée', date: booking.startDate, time: `À partir de ${booking.checkInTime || listing?.checkInTime || '15:00'}` }, { label: 'Départ', date: booking.endDate, time: `Avant ${booking.checkOutTime || listing?.checkOutTime || '11:00'}` }].map(item => <div key={item.label} className="rounded-2xl bg-gray-50 p-4"><p className="flex items-center gap-2 text-xs text-gray-500"><CalendarDays size={15} />{item.label}</p><p className="mt-2 font-bold">{date(item.date)}</p><p className="mt-1 text-sm text-gray-500">{item.time}</p></div>)}</div>
           <dl className="space-y-3 rounded-2xl border border-gray-200 p-4 text-sm">{[['Séjour', booking.basePrice], ['Forfait ménage', booking.cleaningFee], ['Frais Haven', booking.platformFee], ['Total du séjour', booking.totalPrice]].map(([label, amount]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-bold">{money(Number(amount))}</dd></div>)}</dl>
-          <p className="break-all text-xs text-gray-500">Référence : {booking.id}</p>
+          <p className="break-all text-xs text-gray-500">Référence : {bookingReference(booking)}</p>
           {booking.paymentIsTest && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Réservation de test : aucun débit bancaire.</p>}
           <div className="flex flex-wrap gap-3"><Link to={`/messages/${booking.id}`} className="rounded-xl bg-haven-navy px-4 py-3 text-sm font-bold text-white">Contacter le locataire</Link><button type="button" disabled={downloading} onClick={() => void download()} className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-3 text-sm font-bold disabled:opacity-50">{downloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}Justificatif de paiement</button></div>
           {error && <p role="alert" className="text-sm text-haven-red">{error}</p>}

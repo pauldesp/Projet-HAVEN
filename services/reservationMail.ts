@@ -79,7 +79,7 @@ export function reservationLifecycleEmail(kind: ReservationMailKind, data: Reser
     subject = `Votre départ est enregistré — ${data.listingTitle}`;
     body = `Votre état des lieux de sortie et votre déclaration de dépôt des clés ont été enregistrés${at ? ` le ${at}` : ''}. Votre séjour est terminé.\n\n${location}\nRetrouvez votre état des lieux dans Mes documents. Cet enregistrement ne remplace pas l’examen des constats par le propriétaire.\n\nMerci pour votre séjour avec Haven. Vous pouvez maintenant laisser votre avis depuis votre espace locataire.`;
   }
-  const text = `${data.isTest ? 'TEST — aucun paiement réel n’a été effectué.\n\n' : ''}Bonjour ${data.tenantName},\n\n${body}\n\nRéférence : ${data.bookingId}\nL’équipe Haven`;
+  const text = `${data.isTest ? 'TEST — aucun paiement réel n’a été effectué.\n\n' : ''}Bonjour ${data.tenantName},\n\n${body}\n\nRéférence : ${data.reference || data.bookingId}\nL’équipe Haven`;
   return withLayout(`${data.isTest ? '[TEST] ' : ''}${subject}`, text, data, options.appOrigin);
 }
 export function withLayout(subject: string, text: string, data: Pick<ReservationConfirmation, 'listingTitle'>, origin?: string, buttonLabel = 'Mes séjours', route = '/dashboard') {
@@ -100,6 +100,6 @@ export function occupantStayEmail(kind: OccupantMailKind, data: ReservationConfi
   const body = kind === 'OCCUPANT_INVITE'
     ? `${data.tenantName} a réservé pour vous une chambre sur Haven.\n\n${location}\nArrivée le ${date(data.startDate)} à partir de ${data.checkInTime}, départ le ${date(data.endDate)} avant ${data.checkOutTime}.\n\nVotre espace séjour, accessible sans compte avec le lien ci-dessous, rassemble tout ce qu’il vous faut : les informations du logement, les consignes d’accès (disponibles 72 heures avant l’arrivée), vos états des lieux d’entrée et de sortie, la messagerie avec le propriétaire et le signalement d’un problème.\n\nCe lien est personnel : ne le transmettez pas. Il reste valable jusqu’à 7 jours après votre départ.`
     : `Voici les informations pour votre entrée dans le logement.\n\n${location}\nArrivée le ${date(data.startDate)} à partir de ${data.checkInTime}.\n\n${options.instructions || 'Les consignes d’accès ne sont pas encore renseignées. Écrivez au propriétaire depuis votre espace séjour pour organiser la remise des clés.'}\n\nÀ votre arrivée, réalisez l’état des lieux d’entrée depuis votre espace séjour.`;
-  const text = `${test}Bonjour ${occupant.firstName},\n\n${body}\n\nRéférence : ${data.bookingId}\nL’équipe Haven`;
+  const text = `${test}Bonjour ${occupant.firstName},\n\n${body}\n\nRéférence : ${data.reference || data.bookingId}\nL’équipe Haven`;
   return withLayout(`${data.isTest ? '[TEST] ' : ''}${subject}`, text, data, origin, 'Ouvrir mon espace séjour', `/sejour/${token}`);
 }
