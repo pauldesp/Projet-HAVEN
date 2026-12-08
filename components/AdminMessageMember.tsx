@@ -5,8 +5,8 @@ import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 
 /**
- * « Écrire » next to a member in any back-office file. The message opens a conversation the member finds in
- * « Mes demandes » (with an e-mail); their answer comes back in Support, where the conversation continues.
+ * « Écrire » next to a member in any back-office file: the message goes to the member's conversation with Haven in
+ * « Messages » (back-office section Messages), where the exchange continues, whatever the subject.
  */
 export function AdminMessageMember({ memberId, memberName, subject = '', bookingId, compact = false }: {
   memberId: string; memberName: string; subject?: string; bookingId?: string; compact?: boolean;
@@ -19,10 +19,12 @@ export function AdminMessageMember({ memberId, memberName, subject = '', booking
     if (text.trim().length < 2 || sending) return;
     setSending(true);
     try {
-      const response = await authenticatedFetch(`/api/admin/members/${encodeURIComponent(memberId)}/message`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: title, text, bookingId }) });
+      // The subject (if any) opens the message; the conversation itself has no subject line.
+      const content = title.trim() ? `${title.trim()}\n\n${text.trim()}` : text.trim();
+      const response = await authenticatedFetch(`/api/admin/members/${encodeURIComponent(memberId)}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, bookingId }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Message non envoyé.');
-      toast.success(`Message envoyé à ${memberName}. La conversation se poursuit dans Support.`);
+      toast.success(`Message envoyé à ${memberName}. La conversation se poursuit dans Messages.`);
       setOpen(false); setText('');
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Message non envoyé.'); }
     finally { setSending(false); }
@@ -35,11 +37,11 @@ export function AdminMessageMember({ memberId, memberName, subject = '', booking
     {open && createPortal(<div className="fixed inset-0 z-[140] flex items-center justify-center bg-haven-navy/50 p-4" onClick={() => !sending && setOpen(false)}>
       <section role="dialog" aria-modal="true" aria-labelledby="message-member-title" onClick={event => event.stopPropagation()} className="haven-dialog-panel w-full max-w-lg space-y-4 rounded-3xl bg-white p-6 text-haven-ink">
         <div className="flex items-start justify-between gap-3">
-          <div><h3 id="message-member-title" className="text-lg font-bold">Écrire à {memberName}</h3><p className="text-sm text-gray-500">Message de Haven, visible dans « Mes demandes » ; le membre est prévenu par e-mail et peut répondre.</p></div>
+          <div><h3 id="message-member-title" className="text-lg font-bold">Écrire à {memberName}</h3><p className="text-sm text-gray-500">Le message arrive dans ses « Messages » ; il peut vous répondre, et la conversation se retrouve dans la section Messages du back-office.</p></div>
           <button type="button" aria-label="Fermer" onClick={() => setOpen(false)} disabled={sending} className="rounded-full p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
         </div>
-        <label className="block text-sm font-semibold">Objet
-          <input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="Message de Haven" className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" />
+        <label className="block text-sm font-semibold">Objet (facultatif)
+          <input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="Objet (facultatif)" className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" />
         </label>
         <label className="block text-sm font-semibold">Message
           <textarea value={text} onChange={event => setText(event.target.value)} rows={6} maxLength={4000} autoFocus className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-normal" placeholder="Bonjour…" />

@@ -7,7 +7,9 @@ import { Button } from './Button';
 import { apiService } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'sonner';
-import { HAVEN_REPORT_REASONS, LISTING_REPORT_REASONS, havenReportReason, stayIssueDestination, createIssueId, type ReportReasonOption } from '../services/stayIssueRouting';
+import { HAVEN_REPORT_REASONS, LISTING_REPORT_REASONS, havenReportReason, stayIssueDestination, createIssueId, NAMES_HOUSEMATES, type ReportReasonOption } from '../services/stayIssueRouting';
+import { authenticatedFetch } from '../services/serverApi';
+import type { HousematePreview } from '../types';
 import { prepareVerificationDocument } from '../services/verificationDocument';
 import { INCIDENT_CATEGORIES } from '../src/constants';
 
@@ -22,6 +24,21 @@ interface ReportModalProps {
   /** Occupant stay space: sends the incident through the stay link instead of a signed-in account. */
   submitStayIssue?: (input: Parameters<typeof apiService.stayIssues.create>[0]) => Promise<'OWNER' | 'HAVEN'>;
   reporterId?: string;
+}
+
+/** The housemates sharing the stay, to name the ones concerned by a behaviour problem (optional). */
+function HousematePicker({ housemates, value, onChange }: { housemates: HousematePreview[] | null; value: string[]; onChange: (ids: string[]) => void }) {
+  return <div className="space-y-2">
+    <p className="text-sm font-bold text-haven-ink">Qui est concerné ? <span className="font-normal text-gray-500">(facultatif)</span></p>
+    {housemates === null ? <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={14} className="animate-spin" />Chargement de vos colocataires…</p>
+      : !housemates.length ? <p className="text-sm text-gray-500">Aucun autre colocataire n’est enregistré sur vos dates. Décrivez la personne dans votre message.</p>
+      : <div className="flex flex-wrap gap-2">{housemates.map(person => { const on = value.includes(person.id); return <button key={person.id} type="button" aria-pressed={on}
+          onClick={() => onChange(on ? value.filter(id => id !== person.id) : [...value, person.id])}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${on ? 'border-haven-red bg-red-50 text-haven-red' : 'border-gray-200 bg-white text-haven-ink hover:border-gray-300'}`}>
+          {on && <CheckCircle2 size={15} aria-hidden="true" />}{person.firstName}{person.age ? ` · ${person.age} ans` : ''}
+        </button>; })}</div>}
+    <p className="text-xs text-gray-500">Votre signalement reste confidentiel : seule l’équipe Haven le lit et contacte les personnes concernées.</p>
+  </div>;
 }
 
 function StepSummary({ label, value, onChange }: { label: string; value: string; onChange: () => void }) {
@@ -60,6 +77,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const nextStepRef = useRef<HTMLDivElement>(null);
   const revealNextStep = () => window.setTimeout(() => nextStepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('MEDIUM');
+  const [housemates, setHousemates] = useState<HousematePreview[] | null>(null);
+  const [named, setNamed] = useState<string[]>([]);
 
   const [incidentReport, setIncidentReport] = useState<{ category: string, subCategory: string, description: string, photo: string }>({
     category: '',
@@ -74,7 +93,19 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     setIsIncident(targetType === 'TECHNICAL');
     setIsSuccess(false); setReason(''); setDescription(''); setPriority('MEDIUM');
     setIncidentReport({ category: '', subCategory: '', description: '', photo: '' });
+    setNamed([]); setHousemates(null);
   }, [isOpen, targetId, targetType, bookingId]);
+  // A behaviour problem during a stay can name the housemates concerned (signed-in tenant only).
+  const canName = Boolean(isOpen && bookingId && !submitStayIssue && (isIncident ? NAMES_HOUSEMATES(incidentReport.category) : reason === 'CONFLICT'));
+  useEffect(() => {
+    if (!canName || housemates !== null || !bookingId) return;
+    let active = true;
+    authenticatedFetch(`/api/bookings/${encodeURIComponent(bookingId)}/housemates`)
+      .then(response => response.ok ? response.json() : { housemates: [] })
+      .then(data => { if (active) setHousemates(data.housemates || []); })
+      .catch(() => { if (active) setHousemates([]); });
+    return () => { active = false; };
+  }, [canName, housemates, bookingId]);
   const isListingReport = targetType === 'LISTING' && !bookingId;
   const reportReasons: readonly ReportReasonOption[] = isListingReport ? LISTING_REPORT_REASONS : HAVEN_REPORT_REASONS;
   const destination = isIncident ? stayIssueDestination(incidentReport.category, incidentReport.subCategory) : 'HAVEN';
@@ -110,9 +141,15 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           id: requestId, listingId, bookingId, ownerId, reporterId: reporter,
           category: incidentReport.category, subCategory: incidentReport.subCategory,
           description: incidentReport.description, photo: incidentReport.photo,
-          priority, createdAt: new Date().toISOString()
+          priority, createdAt: new Date().toISOString(), ...(canName && named.length ? { reportedUserIds: named } : {})
         });
         toast.success(destination === 'OWNER' ? 'Incident transmis au propriétaire.' : 'Signalement transmis à Haven.');
+      } else if (canName && named.length && listingId && bookingId && ownerId) {
+        // Naming housemates goes through the server, which checks they really share the stay.
+        await apiService.stayIssues.create({ id: requestId, listingId, bookingId, ownerId, reporterId: reporter,
+          category: 'Voisinage / vie en colocation', subCategory: 'Comportement inadapté d’un colocataire',
+          description: description.trim(), createdAt: new Date().toISOString(), reportedUserIds: named });
+        toast.success('Signalement transmis à Haven.');
       } else {
         // Create a standard Report
         const report = {
@@ -231,6 +268,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
               {/* Step 3: details, adapted to who will handle it. */}
               {incidentReport.subCategory && <div ref={nextStepRef} className="space-y-5 animate-fade-in-up">
                 <p className="rounded-xl bg-blue-50 p-4 text-sm text-haven-ink">{destination === 'OWNER' ? 'Ce problème est transmis au propriétaire, qui le prend en charge. Haven peut intervenir s’il n’est pas résolu.' : 'Cette situation nécessite l’intervention de Haven : elle est transmise directement à l’équipe.'}</p>
+                {canName && <HousematePicker housemates={housemates} value={named} onChange={setNamed} />}
                 <div className="space-y-2">
                   <label htmlFor="incident-description" className="block text-sm font-bold text-haven-ink">3. Décrivez ce que vous constatez</label>
                   <textarea id="incident-description" rows={4} maxLength={4999}
@@ -288,6 +326,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 </div>
                 {isListingReport && <p className="mt-3 text-xs text-gray-500">Un problème pendant un séjour réservé ? Signalez-le depuis la réservation concernée, dans votre espace.</p>}
               </div>
+              {canName && <HousematePicker housemates={housemates} value={named} onChange={setNamed} />}
 
               <div>
                 <label className="block text-sm font-bold text-haven-ink mb-3">Complément d'information</label>

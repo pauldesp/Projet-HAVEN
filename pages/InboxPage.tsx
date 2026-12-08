@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface Conversation {
   bookingId: string;
+  haven?: boolean;
   latestMessage: Message;
   otherUserId: string;
   unreadCount: number;
@@ -33,6 +34,8 @@ export const InboxPage: React.FC = () => {
       try {
         // Enrich conversations with user and booking data
         const enrichedConvs = await Promise.all(convs.map(async (c) => {
+          // The conversation with the Haven team: no member profile or booking to load.
+          if (c.haven) return { ...c, otherUser: { id: 'HAVEN', firstName: 'Équipe', lastName: 'Haven' } as User };
           const [otherUser, booking] = await Promise.all([
             apiService.users.getById(c.otherUserId),
             apiService.bookings.getById(c.bookingId)
@@ -86,6 +89,7 @@ export const InboxPage: React.FC = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-heading font-normal text-haven-ink">Messages</h1>
           <p className="text-gray-500 mt-2">Gérez vos conversations avec les propriétaires et locataires.</p>
+          {currentUser && !conversations.some(conv => conv.bookingId.startsWith('haven_')) && <button type="button" onClick={() => navigate(`/messages/haven_${currentUser.id}`)} className="mt-3 inline-flex items-center gap-2 rounded-full border border-haven-navy/10 bg-white px-4 py-2 text-sm font-semibold text-haven-ink shadow-sm"><ShieldCheck size={16} className="text-haven-red" />Écrire à l’équipe Haven</button>}
         </div>
 
         <div className="flex items-center gap-2">
@@ -158,7 +162,9 @@ export const InboxPage: React.FC = () => {
                   {/* User Avatar */}
                   <div className="relative shrink-0">
                     <div className="w-12 h-12 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-gray-100 border-4 border-white shadow-md">
-                      {conv.otherUser?.avatarUrl ? (
+                      {conv.bookingId.startsWith('haven_') ? (
+                        <div className="flex h-full w-full items-center justify-center bg-haven-red text-white"><ShieldCheck className="h-6 w-6 sm:h-9 sm:w-9" /></div>
+                      ) : conv.otherUser?.avatarUrl ? (
                         <img 
                           src={conv.otherUser.avatarUrl} 
                           alt={conv.otherUser.firstName} 

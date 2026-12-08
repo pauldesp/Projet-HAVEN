@@ -96,7 +96,7 @@ export function IncidentMonitor({ incidents, listings, users = [], tenant = fals
   }
 
   return <section className="space-y-5">
-    <div><h2 className="text-xl font-bold text-haven-ink">{tenant ? 'Mes incidents' : 'Suivi des incidents'}</h2><p className="mt-1 text-sm text-gray-500">{tenant ? 'Suivez les réponses du propriétaire. Vous pouvez demander l’intervention de Haven si le problème persiste.' : 'Les propriétaires gèrent ces incidents. Haven consulte leur avancement et intervient uniquement lorsqu’un signalement lui est transmis.'}</p></div>
+    <div><h2 className="text-xl font-bold text-haven-ink">{tenant ? 'Mes incidents' : 'Problèmes gérés par les propriétaires'}</h2><p className="mt-1 text-sm text-gray-500">{tenant ? 'Suivez les réponses du propriétaire. Vous pouvez demander l’intervention de Haven si le problème persiste.' : 'Les propriétaires gèrent ces incidents. Haven consulte leur avancement et intervient uniquement lorsqu’un signalement lui est transmis.'}</p></div>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{error}</p>}
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 w-full sm:min-w-[200px] flex-1 text-xs font-semibold text-gray-500">Rechercher<input value={filter.search} onChange={event => change({ search: event.target.value })} placeholder="Incident, logement ou personne…" className="mt-1 h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-normal"/></label>

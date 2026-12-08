@@ -31,19 +31,21 @@ export function stayIssueDestination(category: string, subCategory: string): 'OW
 export function routeStayIssue(input: {
   id: string; bookingId: string; listingId: string; ownerId: string; reporterId: string;
   category: string; subCategory: string; description: string; photo?: string;
-  priority?: Incident['priority']; createdAt: string;
+  priority?: Incident['priority']; createdAt: string; reportedUserIds?: string[];
 }): { destination: 'OWNER'; incident: Incident } | { destination: 'HAVEN'; report: Report } {
   if (![input.bookingId, input.listingId, input.ownerId, input.reporterId, input.category, input.subCategory, input.description].every(value => typeof value === 'string' && value.trim())) throw new Error('Le séjour et la description du problème sont obligatoires.');
   if (input.description.trim().length >= 5000) throw new Error('La description doit faire moins de 5 000 caractères.');
   if (input.photo && (typeof input.photo !== 'string' || input.photo.length > 850 * 1024 || (!input.photo.startsWith('data:image/') && !input.photo.startsWith('https://')))) throw new Error('La photo doit être une image optimisée de 600 Ko maximum.');
   if (input.priority && !['LOW', 'MEDIUM', 'HIGH'].includes(input.priority)) throw new Error('Priorité invalide.');
+  const reported = NAMES_HOUSEMATES(input.category) ? reportedHousemates(input.reportedUserIds, input.reporterId) : [];
   const title = `${input.category} - ${input.subCategory}`;
   if (stayIssueDestination(input.category, input.subCategory) === 'HAVEN') return {
     destination: 'HAVEN', report: {
       id: input.id, reporterId: input.reporterId, targetId: input.listingId, targetType: 'LISTING',
       bookingId: input.bookingId, listingId: input.listingId, ownerId: input.ownerId,
       reason: 'OTHER', supportCategory: title, description: input.description.trim(),
-      status: 'NEW', timestamp: input.createdAt, photos: input.photo ? [input.photo] : []
+      status: 'NEW', timestamp: input.createdAt, photos: input.photo ? [input.photo] : [],
+      ...(reported.length ? { reportedUserIds: reported } : {})
     }
   };
   return { destination: 'OWNER', incident: {
@@ -51,6 +53,20 @@ export function routeStayIssue(input: {
     reporterId: input.reporterId, title, description: input.description.trim(), status: 'NEW',
     createdAt: input.createdAt, photos: input.photo ? [input.photo] : [], priority: input.priority || 'MEDIUM'
   } };
+}
+
+/** A report about life in the flatshare may name the housemates concerned (at most 5, never the reporter). */
+export const NAMES_HOUSEMATES = (category: string) => category === 'Voisinage / vie en colocation';
+export function reportedHousemates(value: unknown, reporterId?: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 5 || value.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id))) throw new Error('Personnes signalées invalides.');
+  const ids = [...new Set(value as string[])];
+  if (reporterId && ids.includes(reporterId)) throw new Error('Vous ne pouvez pas vous signaler vous-même.');
+  return ids;
+}
+/** Every person named must share the stay (a confirmed, paid booking overlapping it in another room). */
+export function assertReportedAreHousemates(ids: string[], housemateIds: string[]) {
+  if (ids.some(id => !housemateIds.includes(id))) throw new Error('Une des personnes choisies n’est pas colocataire pendant votre séjour.');
 }
 
 export function havenReportReason(choice: string, options: readonly ReportReasonOption[] = HAVEN_REPORT_REASONS): { reason: ReportReason; supportCategory: string } {

@@ -1,3 +1,4 @@
+import { isHavenThreadKey, memberOfThread } from '../services/havenThread';
 import { createChatMessage } from '../services/chatMessage';
 import { userFacingErrorMessage } from '../services/errorHandling';
 
@@ -46,7 +47,32 @@ export const ChatPage: React.FC = () => {
     setMessages([]);
     setNewMessage('');
     setSendError('');
+    const listen = () => {
+      // Real-time messages - fetch all conversations of this user and filter by bookingId locally
+      // to minimize index requirements in dev environments
+      const q = query(collection(db, 'messages'), where('participants', 'array-contains', currentUser.id));
+      unsubscribeMessages = onSnapshot(q, (snapshot) => {
+        const allMsgs = snapshot.docs.map(doc => doc.data() as Message);
+        const sortedMsgs = allMsgs.filter(m => m.bookingId === bookingId).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+        setMessages(sortedMsgs);
+        setIsLoading(false);
+        // Mark as read - only messages where I am the receiver
+        void apiService.messages.markAsRead(bookingId, currentUser.id).catch(error => console.error('Error marking chat as read:', error));
+      }, (error) => {
+        console.error('Error listening to messages:', error);
+        setIsLoading(false);
+        toast.error("Impossible de charger les messages en temps réel.");
+      });
+      if (disposed) unsubscribeMessages?.();
+    };
     const fetchData = async () => {
+      // The conversation with the Haven team: only its member may open it here.
+      if (isHavenThreadKey(bookingId)) {
+        if (memberOfThread(bookingId) !== currentUser.id) { navigate('/inbox'); return; }
+        setOtherUser({ id: 'HAVEN', firstName: 'Équipe', lastName: 'Haven' } as User);
+        listen();
+        return;
+      }
       try {
         const bookingData = await apiService.bookings.getById(bookingId);
         if (!bookingData) {
@@ -74,31 +100,7 @@ export const ChatPage: React.FC = () => {
         if (disposed) return;
         if (otherUserData) setOtherUser(otherUserData);
 
-        // Real-time messages - fetch all conversations of this user and filter by bookingId locally
-        // to minimize index requirements in dev environments
-        const q = query(
-          collection(db, 'messages'),
-          where('participants', 'array-contains', currentUser.id)
-        );
-
-        unsubscribeMessages = onSnapshot(q, (snapshot) => {
-          const allMsgs = snapshot.docs.map(doc => doc.data() as Message);
-          // Filter by bookingId locally
-          const bookingMsgs = allMsgs.filter(m => m.bookingId === bookingId);
-          // Sort manually in client to avoid requiring composite indexes in dev environment
-          const sortedMsgs = bookingMsgs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-          setMessages(sortedMsgs);
-          setIsLoading(false);
-
-          // Mark as read - only messages where I am the receiver
-          void apiService.messages.markAsRead(bookingId, currentUser.id).catch(error => console.error('Error marking chat as read:', error));
-        }, (error) => {
-          console.error('Error listening to messages:', error);
-          setIsLoading(false);
-          toast.error("Impossible de charger les messages en temps réel.");
-        });
-
-        if (disposed) unsubscribeMessages?.();
+        listen();
       } catch (error) {
         console.error('Error fetching chat data:', error);
         setIsLoading(false);
@@ -111,15 +113,16 @@ export const ChatPage: React.FC = () => {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !currentUser || !booking || !otherUser || sendInProgress.current) return;
+    const toHaven = Boolean(bookingId && isHavenThreadKey(bookingId));
+    if (!newMessage.trim() || !currentUser || (!booking && !toHaven) || !otherUser || sendInProgress.current) return;
 
     sendInProgress.current = true;
     setIsSending(true);
     setSendError('');
     const submittedContent = newMessage;
     try {
-      const message = createChatMessage(submittedContent, currentUser.id, otherUser.id, booking.id);
-      await apiService.messages.create(message);
+      if (toHaven) await apiService.messages.sendToHaven(submittedContent);
+      else await apiService.messages.create(createChatMessage(submittedContent, currentUser.id, otherUser.id, booking!.id));
       setNewMessage(current => current === submittedContent ? '' : current);
     } catch (error) {
       console.error('Error sending message:', error);
@@ -146,7 +149,8 @@ export const ChatPage: React.FC = () => {
     );
   }
 
-  if (!booking || !otherUser || !listing) return null;
+  const havenThread = Boolean(bookingId && isHavenThreadKey(bookingId));
+  if (!otherUser || (!havenThread && (!booking || !listing))) return null;
 
   return (
     <div className="haven-chat max-w-4xl mx-auto w-full min-w-0 px-3 py-3 sm:px-6 sm:py-6 md:h-[calc(100dvh-80px)] flex flex-col">
@@ -160,7 +164,7 @@ export const ChatPage: React.FC = () => {
         </button>
         
         <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden bg-gray-100 border-2 border-haven-red/20">
-          {otherUser.avatarUrl ? (
+          {havenThread ? <div className="flex h-full w-full items-center justify-center bg-haven-red text-sm font-bold text-white">H</div> : otherUser.avatarUrl ? (
             <img src={otherUser.avatarUrl} alt={otherUser.firstName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
@@ -171,7 +175,7 @@ export const ChatPage: React.FC = () => {
 
         <div className="min-w-0 flex-grow">
           <h2 className="font-bold text-haven-ink">{otherUser.firstName} {otherUser.lastName}</h2>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+          {havenThread || !listing || !booking ? <p className="text-xs text-gray-500">L’équipe Haven vous répond ici, en général dans la journée.</p> : <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
             <span className="flex items-center gap-1">
               <Home className="w-3 h-3" />
               {listing.title}
@@ -180,7 +184,7 @@ export const ChatPage: React.FC = () => {
               <Calendar className="w-3 h-3" />
               {new Date(booking.startDate).toLocaleDateString()} - {new Date(booking.endDate).toLocaleDateString()}
             </span>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -208,6 +212,7 @@ export const ChatPage: React.FC = () => {
                     ? 'bg-haven-navy text-white rounded-tr-none' 
                     : 'bg-white text-haven-ink border border-haven-navy/5 rounded-tl-none'
                 }`}>
+                  {msg.senderId === 'HAVEN' && <p className="mb-1 text-[11px] font-semibold text-haven-red">{(msg as typeof msg & { authorName?: string }).authorName || 'Haven'} · équipe Haven</p>}
                   {/* Booking made for someone else: the occupant writes from their stay space, in this conversation. */}
                   {(msg as typeof msg & { sentByOccupant?: boolean; occupantName?: string }).sentByOccupant && <p className={`mb-1 text-[11px] font-semibold ${isMe ? 'text-white/70' : 'text-haven-stone'}`}>Message de l’occupant · {(msg as typeof msg & { occupantName?: string }).occupantName}</p>}
                   <div className={`text-sm leading-relaxed prose prose-sm ${isMe ? 'prose-invert' : ''} max-w-none`}>

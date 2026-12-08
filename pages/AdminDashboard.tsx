@@ -1,9 +1,10 @@
+import { AdminMessages, unreadForHaven, useHavenThreads } from '../components/AdminMessages';
 import { openInViewer } from '../components/AdminViewer';
 import { AdminHome } from '../components/AdminHome';
 import { ExportButton, Pager, ResultCount, useKeptState, usePages } from '../components/AdminListKit';
 import { useEnvironment } from '../services/useEnvironment';
 import { AdminNotificationsButton, AdminTaskList, useAdminInbox } from '../components/AdminInbox';
-import { AdminSupport, SupportTemplates } from '../components/AdminSupport';
+import { AdminSupport, useSupportToTake, SupportTemplates } from '../components/AdminSupport';
 import { AdminListingFile } from '../components/AdminListingFile';
 import { AdminMemberActions } from '../components/AdminMemberActions';
 import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
@@ -51,7 +52,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'MESSAGES' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -295,14 +296,16 @@ export const AdminDashboard: React.FC = () => {
     return user ? `${user.firstName} ${user.lastName}` : 'Inconnu';
   };
 
-  const pendingListings = listings.filter(l => l.status === 'PENDING');
+  // A listing validated by Haven but waiting for its owner's Stripe payouts is no longer « to review »: it counts as validated.
+  const reviewStatus = (listing: Listing) => listing.status === 'PENDING' && listing.awaitingPayouts ? 'APPROVED' : listing.status;
+  const pendingListings = listings.filter(l => reviewStatus(l) === 'PENDING');
   const pendingUsers = users.filter(user => user.role !== UserRole.ADMIN && isVerificationPending(user));
   const pendingContacts = contactRequests.filter(c => c.status === 'NEW');
 
   // Sorting logic for listings
   const sortedListings = [...listings]
     .filter(l => {
-      const matchesStatus = listingFilters.status === 'ALL' || l.status === listingFilters.status;
+      const matchesStatus = listingFilters.status === 'ALL' || reviewStatus(l) === listingFilters.status;
       const matchesCity = l.city.toLowerCase().includes(listingFilters.city.toLowerCase());
       const matchesTitle = l.title.toLowerCase().includes(listingFilters.title.toLowerCase());
       const matchesRooms = !listingFilters.totalRooms || l.totalRooms.toString().includes(listingFilters.totalRooms);
@@ -614,12 +617,17 @@ export const AdminDashboard: React.FC = () => {
   // One switch for test data across Réservations, Finances and Statistiques.
   const [includeTests, setIncludeTests] = useKeptState('include-tests', true);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Haven ↔ member conversations, live: the « Messages » section and its unread badge.
+  const havenThreads = useHavenThreads();
+  const supportToTake = useSupportToTake();
   /** Opens a section from a tile, a task or a notification, with the filter that shows what is waiting. */
   const openSection = (section: string, fromInbox = false) => {
     if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' }));
     if (section === 'USERS') setUserFilters(prev => ({ ...prev, status: 'PENDING' }));
     if (section === 'REPORTS' && fromInbox) setReportFilter('ALL');
-    setActiveTab(section as typeof activeTab); window.scrollTo({ top: 0 });
+    // Reports and contacts now live in the support inbox (one conversation per file).
+    const target = section === 'REPORTS' || section === 'CONTACTS' ? 'SUPPORT' : section;
+    setActiveTab(target as typeof activeTab); window.scrollTo({ top: 0 });
   };
   const canIdentity = roleCan(myRole, 'identity.view');
   const allAdminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
@@ -646,7 +654,7 @@ export const AdminDashboard: React.FC = () => {
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
     HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
-    LISTINGS: 'listings.read', USERS: 'members.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
+    LISTINGS: 'listings.read', USERS: 'members.read', MESSAGES: 'support.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
   const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
@@ -660,7 +668,7 @@ export const AdminDashboard: React.FC = () => {
     { key: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'GROWTH', label: 'Croissance' }] },
     { key: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue', tabs: [{ id: 'LISTINGS', label: 'Annonces' }], count: pendingListings.length },
     { key: 'USERS', label: 'Membres', icon: Users, group: 'Catalogue', tabs: [{ id: 'USERS', label: 'Membres' }], count: pendingUsers.length },
-    { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'Dossiers' }, { id: 'REPORTS', label: 'Signalements' }, { id: 'CONTACTS', label: 'Contacts' }, { id: 'INCIDENTS', label: 'Incidents (suivi)' }], count: newReports + pendingContacts.length },
+    { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'À traiter par Haven' }, { id: 'INCIDENTS', label: 'Gérés par les propriétaires' }, { id: 'MESSAGES', label: unreadForHaven(havenThreads) ? `Messages (${unreadForHaven(havenThreads)})` : 'Messages' }], count: supportToTake + unreadForHaven(havenThreads) },
     { key: 'MONITORING', label: 'Surveillance', icon: AlertCircle, group: 'À traiter', tabs: [{ id: 'MONITORING', label: 'Surveillance' }] },
     { key: 'ARTICLES', label: 'Articles', icon: Newspaper, group: 'Contenu', tabs: [{ id: 'ARTICLES', label: 'Articles' }] },
     { key: 'REVIEWS', label: 'Avis', icon: MessageSquare, group: 'Contenu', tabs: [{ id: 'MODERATION', label: 'Avis publiés' }, { id: 'PLATFORM_FEEDBACK', label: 'Avis sur Haven' }] },
@@ -736,6 +744,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
+          {activeTab === 'MESSAGES' && <AdminMessages users={users} messages={havenThreads} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} />}
           {activeTab === 'HOME' && <AdminHome firstName={currentUser?.firstName} bookings={bookings} listings={listings} users={users}
             counts={{ listings: pendingListings.length, users: pendingUsers.length, reports: newReports, contacts: pendingContacts.length }}
             tasks={<AdminTaskList inbox={inbox} onOpen={section => openSection(section, true)} />}
@@ -746,7 +755,8 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'GROWTH' && <AdminGrowth />}
           {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
-            <AdminSupport myId={currentUser?.id} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
+            <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement d’un locataire, ménage non fait à l’arrivée, hygiène, fraude, contacts et messages. Les pannes et problèmes techniques du logement sont gérés par les propriétaires (onglet « Gérés par les propriétaires »).</p>
+            <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
           </div>}
 

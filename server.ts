@@ -52,7 +52,8 @@ import { assertAccountTermsConsent, selectAccountTerms } from './services/accoun
 import { normalizePhoneForVerification } from './services/phoneVerification';
 import { createApiRequestBodyParser } from './services/apiRequestBody';
 import { MAIL_PROBLEM_STATUSES, MAIL_STATUSES } from './services/adminMonitoring';
-import { routeStayIssue, bindStayIssueToBooking } from './services/stayIssueRouting';
+import { HAVEN_TEAM, havenThreadKey, havenThreadMessage } from './services/havenThread';
+import { routeStayIssue, bindStayIssueToBooking, reportedHousemates, assertReportedAreHousemates } from './services/stayIssueRouting';
 import { buildAuditTargetSnapshot } from './services/auditPresentation';
 import { ReportFollowUpError, prepareReportFollowUp } from './services/reportFollowUp';
 import { IncidentEscalationError, prepareIncidentEscalation } from './services/incidentMonitoring';
@@ -1296,7 +1297,7 @@ async function startServer() {
     if (!input || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.id || '')) return sendApiError(res, 422, 'Signalement invalide.');
     const destination = await adminDb.runTransaction(async transaction => {
       // Reported on behalf of the account that booked, which stays responsible for the stay.
-      const bound = { ...bindStayIssueToBooking(booking, booking.tenantId, { ...input, bookingId: booking.id, createdAt: new Date().toISOString() }), reportedByOccupant: `${booking.occupant!.firstName} ${booking.occupant!.lastName}` };
+      const bound = { ...bindStayIssueToBooking(booking, booking.tenantId, { ...input, reportedUserIds: undefined, bookingId: booking.id, createdAt: new Date().toISOString() }), reportedByOccupant: `${booking.occupant!.firstName} ${booking.occupant!.lastName}` };
       const routed = routeStayIssue(bound);
       const record = { ...(routed.destination === 'OWNER' ? routed.incident : routed.report), reportedByOccupant: bound.reportedByOccupant };
       const ref = adminDb.collection(routed.destination === 'OWNER' ? 'incidents' : 'reports').doc(input.id);
@@ -1509,6 +1510,14 @@ async function startServer() {
     const input = req.body;
     if (!input || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.id || '') || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.bookingId || '')) return sendApiError(res, 422, 'Séjour ou identifiant invalide.');
     try {
+      // Housemates named in the report must really share this stay: checked here, never trusted from the form.
+      const named = reportedHousemates(input.reportedUserIds, req.user!.uid);
+      if (named.length) {
+        const stay = (await adminDb.collection('bookings').doc(input.bookingId).get()).data() as Booking | undefined;
+        if (!stay || stay.tenantId !== req.user!.uid) throw new Error('Séjour introuvable.');
+        const sameHome = await adminDb.collection('bookings').where('listingId', '==', stay.listingId).get();
+        assertReportedAreHousemates(named, eligibleHousemateBookings(sameHome.docs.map(item => item.data()), { viewerId: stay.tenantId, roomId: stay.roomId, startDate: stay.startDate, endDate: stay.endDate }).map(item => item.tenantId));
+      }
       const destination = await adminDb.runTransaction(async transaction => {
         const booking = await transaction.get(adminDb.collection('bookings').doc(input.bookingId));
         if (!booking.exists) throw new Error('Séjour introuvable.');
@@ -1918,6 +1927,35 @@ async function startServer() {
   app.get('/api/admin/support/attachments/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.attachment(String(req.params.id), { uid: '', admin: true })));
   app.get('/api/admin/support/:id', sensitiveApiLimiter, requireAuth, financeRoute('support.read', (_admin, req) => support.detail(String(req.params.id))));
   app.post('/api/admin/support/:id/action', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.change(admin, String(req.params.id), req.body || {})));
+  // Haven ↔ member conversations in « Messages » (any subject). Written by the server: the member's side has no booking.
+  app.post('/api/messages/haven', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const profile = (await adminDb.collection('users').doc(uid).get()).data();
+      if (!profile) return sendApiError(res, 404, 'Profil introuvable.');
+      const message = havenThreadMessage({ id: `m-${randomUUID()}`, memberId: uid, fromHaven: false, content: String(req.body?.content ?? ''), authorId: uid,
+        authorName: `${profile.firstName || ''} ${profile.lastName || ''}`.trim() || 'Membre', at: new Date().toISOString() });
+      await adminDb.collection('messages').doc(message.id).set(message);
+      return res.status(201).json(message);
+    } catch (error) { return sendApiError(res, 422, error instanceof Error ? error.message : 'Message non envoyé.'); }
+  });
+  app.post('/api/admin/members/:id/chat', sensitiveApiLimiter, requireAuth, financeRoute('support.write', async (admin, req) => {
+    const memberId = String(req.params.id);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new SupportError('Membre invalide.', 422);
+    if (!(await adminDb.collection('users').doc(memberId).get()).exists) throw new SupportError('Membre introuvable.', 404);
+    let message;
+    try { message = havenThreadMessage({ id: `m-${randomUUID()}`, memberId, fromHaven: true, content: String(req.body?.content ?? ''), authorId: admin.uid, authorName: admin.name, at: new Date().toISOString() }); }
+    catch (error) { throw new SupportError(error instanceof Error ? error.message : 'Message invalide.', 422); }
+    await adminDb.collection('messages').doc(message.id).set(message);
+    return message;
+  }));
+  app.post('/api/admin/members/:id/chat/read', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async (_admin, req) => {
+    const memberId = String(req.params.id);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new SupportError('Membre invalide.', 422);
+    const unread = await adminDb.collection('messages').where('bookingId', '==', havenThreadKey(memberId)).where('receiverId', '==', HAVEN_TEAM).where('isRead', '==', false).get();
+    await Promise.all(unread.docs.map(doc => doc.ref.update({ isRead: true })));
+    return { read: unread.size };
+  }));
   app.post('/api/admin/members/:id/message', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.messageMember(admin, String(req.params.id), req.body || {})));
   app.post('/api/admin/support/:id/reply', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.reply(admin, String(req.params.id), req.body || {})));
   // The member's side: their requests to Haven, without internal notes.

@@ -62,7 +62,7 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
   useEffect(() => { onReviewConfirmed(allIdentical); }, [allIdentical, onReviewConfirmed]);
   const mismatches = comparisons.filter(item => checks[item.id] === 'KO');
   // A difference is usually a typing mistake: the default outcome is a request for correction, not a refusal.
-  const correctionMessage = mismatches.length ? `Bonjour ${user.firstName || ''},\n\nEn vérifiant votre dossier, nous avons remarqué que ${mismatches.map(item => item.mismatch).join(' et que ')}. Pouvez-vous corriger cette information pour qu’elle soit identique à votre justificatif ?` : '';
+  const correctionMessage = mismatches.length ? `Bonjour ${user.firstName || ''},\n\nEn vérifiant votre dossier, nous avons remarqué que ${mismatches.length > 1 ? `${mismatches.slice(0, -1).map(item => item.mismatch).join(', que ')} et que ${mismatches[mismatches.length - 1].mismatch}` : mismatches[0].mismatch}. ${mismatches.length > 1 ? 'Pouvez-vous corriger ces informations pour qu’elles soient identiques à vos justificatifs ?' : 'Pouvez-vous corriger cette information pour qu’elle soit identique à votre justificatif ?'}` : '';
   const askCorrection = async () => {
     const message = await askText({ title: 'Demander une correction', label: 'Message envoyé au membre (modifiable)', defaultValue: correctionMessage, multiline: true, minLength: 10, confirmLabel: 'Envoyer la demande',
       consequences: ['Le dossier revient au membre, sans être refusé.', 'Il reçoit ce message dans « Mes demandes », avec un e-mail, et peut vous répondre.', 'Il corrige, renvoie son dossier, et celui-ci revient dans « À examiner ».'] });

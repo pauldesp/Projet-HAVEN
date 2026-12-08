@@ -1,3 +1,4 @@
+import { isHavenThreadKey } from './havenThread';
 import type { OwnerConnectView, OwnerSettlementView } from './stripeConnect';
 import { assertCleaningPolicyAccepted } from './cleaningPolicy';
 import { submitInventoryReport } from './inventorySubmission';
@@ -564,6 +565,13 @@ export const apiService = {
   },
 
   messages: {
+    /** A member writes to the Haven team (server-side: this conversation has no booking). */
+    async sendToHaven(content: string) {
+      const response = await authenticatedFetch('/api/messages/haven', { method: 'POST', body: JSON.stringify({ content }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw httpError(payload.error, response.status);
+      return payload as Message;
+    },
     async create(message: Message) {
       try {
         await setDoc(doc(db, 'messages', message.id), message);
@@ -638,7 +646,7 @@ export const apiService = {
           groups.set(key, group);
         });
 
-        const bookingSnapshots = await Promise.all(Array.from(groups.keys()).map(async id => {
+        const bookingSnapshots = await Promise.all(Array.from(groups.keys()).filter(id => !isHavenThreadKey(id)).map(async id => {
           try { const snapshot = await getDoc(doc(db, 'bookings', id)); return snapshot.exists() ? snapshot.data() as Booking : undefined; }
           catch { return undefined; }
         }));
@@ -646,6 +654,12 @@ export const apiService = {
         const visibleBookings = new Map(bookingSnapshots.filter(Boolean).map(booking => [booking!.id, booking!]));
         const conversations = [];
         for (const [bookingId, msgs] of groups.entries()) {
+          // The conversation with the Haven team has no booking.
+          if (isHavenThreadKey(bookingId)) {
+            const sortedHaven = msgs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+            conversations.push({ bookingId, latestMessage: sortedHaven[0], otherUserId: 'HAVEN', haven: true, unreadCount: msgs.filter(m => !m.isRead && m.receiverId === userId).length });
+            continue;
+          }
           const booking = visibleBookings.get(bookingId);
           if (!booking || (booking.ownerId === userId && booking.tenantId !== userId && !isOwnerBookingVisible(booking))) continue;
           const sorted = msgs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());

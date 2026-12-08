@@ -21,9 +21,13 @@ export class SupportError extends Error {
 export interface SupportCase {
   id: string; number: string; source: SupportSource; sourceId: string; title: string; detail?: string;
   level: SupportLevel; status: SupportStatus; openedAt: string; dueAt: string; takenAt?: string;
-  assigneeId?: string; assigneeName?: string; memberIds: string[]; contactEmail?: string; contactName?: string; bookingId?: string;
+  assigneeId?: string; assigneeName?: string; memberIds: string[];
+  /** Housemates named by the reporter: shown to the team only, never given access to the file. */
+  reportedMemberIds?: string[]; contactEmail?: string; contactName?: string; bookingId?: string;
   escalation?: { at: string; reason: string; mailed: boolean }; fraud?: { signal: FraudSignal; details: string };
   lastActivityAt: string; memberWaiting?: boolean; closedAt?: string;
+  /** Last message or note, for the inbox list (« aperçu »). */
+  lastMessage?: { text: string; kind: SupportEvent['kind']; authorName: string; at: string };
 }
 export interface SupportEvent {
   id: string; caseId: string; kind: 'NOTE' | 'MESSAGE_OUT' | 'MESSAGE_IN' | 'STATUS' | 'ASSIGN' | 'ESCALATED' | 'OPENED';
@@ -53,6 +57,10 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
   const event = (transaction: FirebaseFirestore.Transaction, item: Omit<SupportEvent, 'id'>) => {
     const ref = events.doc();
     transaction.create(ref, { ...item, id: ref.id });
+    // The inbox shows the last message of each file without reading its whole conversation.
+    if (item.kind === 'MESSAGE_IN' || item.kind === 'MESSAGE_OUT' || item.kind === 'NOTE' || item.kind === 'OPENED') {
+      transaction.set(cases.doc(item.caseId), { lastMessage: { text: item.text.slice(0, 160), kind: item.kind, authorName: item.authorName, at: item.at } }, { merge: true });
+    }
     return ref.id;
   };
   const principals = async () => (await db.collection('users').where('role', '==', 'ADMIN').get()).docs.filter(doc => adminRoleOf(doc.data()) === 'PRINCIPAL').map(doc => doc.id);
@@ -104,7 +112,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
       const category = String(report.supportCategory || report.reason || 'Signalement');
       const made = await open({ id: `REPORT_${doc.id}`, source: 'REPORT', sourceId: doc.id, title: category, detail: String(report.description || '').slice(0, 300), category, reason: report.reason,
         level: supportLevel({ source: 'REPORT', category, description: report.description, bookingId: report.bookingId }), openedAt: report.timestamp || new Date().toISOString(),
-        ...(report.status !== 'NEW' ? { takenAt: report.updatedAt || report.timestamp } : {}), memberIds: [report.reporterId].filter(Boolean), ...(report.bookingId ? { bookingId: report.bookingId } : {}) }, recipients);
+        ...(report.status !== 'NEW' ? { takenAt: report.updatedAt || report.timestamp } : {}), memberIds: [report.reporterId].filter(Boolean), ...(report.reportedUserIds?.length ? { reportedMemberIds: report.reportedUserIds } : {}), ...(report.bookingId ? { bookingId: report.bookingId } : {}) }, recipients);
       if (made) created += 1;
     }
     // Stay incidents are handled by the owners and get no support file (Paul, 5 December 2026); an incident

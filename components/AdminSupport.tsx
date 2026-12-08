@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowUpRight, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, ChevronRight, Clock, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
-import { LEVEL_LABELS, SOURCE_LABELS, STATUS_LABELS, type SupportStatus } from '../services/support';
+import { SOURCE_LABELS, type SupportLevel, type SupportStatus } from '../services/support';
 import type { SupportCase, SupportEvent } from '../services/supportServer';
-import { useKeptState, usePages, Pager, ResultCount } from './AdminListKit';
+import type { User } from '../types';
+import { useKeptState, usePages, Pager } from './AdminListKit';
 import { askConfirm, askText } from './HavenDialogs';
-import { AttachmentLinks, AttachmentPicker, type PendingAttachment } from './SupportAttachments';
+import { AttachmentLinks } from './SupportAttachments';
+import { AdminMessageMember } from './AdminMessageMember';
 
 /**
- * Lot 5: one support centre for reports, stay incidents, contacts and fraud alerts. Every file has a number,
- * a target, an assignee; the conversation with the member is kept apart from the internal notes.
+ * Support as a professional queue: what came up and needs Haven (reports Haven handles, contacts, fraud alerts,
+ * sanctions), with its priority, its deadline, who follows it and where it stands. Each file opens on what happened,
+ * what to do, the actions and its history. Conversations with members happen in « Messages »; owner-handled
+ * incidents are followed in the other tab.
  */
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
@@ -19,81 +24,131 @@ const call = async (path: string, body?: unknown) => {
   return data;
 };
 const moment = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
-type Filter = 'OPEN' | 'NOT_TAKEN' | 'LATE' | 'ESCALATED' | 'FRAUD' | 'MINE' | 'WAITING' | 'CLOSED';
-const FILTERS: [Filter, string][] = [['OPEN', 'Ouverts'], ['NOT_TAKEN', 'À prendre en charge'], ['LATE', 'En retard'], ['ESCALATED', 'Remontés'], ['FRAUD', 'Fraude'], ['WAITING', 'Réponse du membre'], ['MINE', 'Les miens'], ['CLOSED', 'Clos (30 j)']];
-
-function timing(file: SupportCase, now: number) {
-  if (file.status === 'CLOSED') return { text: `Clos le ${moment(file.closedAt)}`, tone: 'text-gray-500' };
+type Queue = 'NEW' | 'LATE' | 'IN_PROGRESS' | 'MINE' | 'CLOSED';
+const PRIORITY: Record<SupportLevel, { label: string; dot: string }> = { URGENT: { label: 'Urgent', dot: 'bg-haven-red' }, STAY: { label: 'Séjour en cours', dot: 'bg-amber-500' }, STANDARD: { label: 'Normal', dot: 'bg-gray-300' } };
+const STATUS: Record<SupportStatus, { label: string; tone: string }> = {
+  OPEN: { label: 'Nouveau', tone: 'bg-blue-50 text-blue-700' }, IN_PROGRESS: { label: 'En cours', tone: 'bg-amber-50 text-amber-800' },
+  WAITING_MEMBER: { label: 'Réponse attendue', tone: 'bg-gray-100 text-gray-600' }, CLOSED: { label: 'Clos', tone: 'bg-green-50 text-green-700' },
+};
+const isLate = (file: SupportCase) => file.status !== 'CLOSED' && !file.takenAt && Date.parse(file.dueAt) <= Date.now();
+function deadline(file: SupportCase) {
+  if (file.status === 'CLOSED') return { text: `Clos ${moment(file.closedAt)}`, tone: 'text-gray-400' };
   if (file.takenAt) return { text: `Pris en charge ${moment(file.takenAt)}`, tone: 'text-gray-500' };
-  const left = Date.parse(file.dueAt) - now;
-  if (left <= 0) return { text: `En retard depuis ${moment(file.dueAt)}`, tone: 'font-semibold text-haven-red' };
+  const left = Date.parse(file.dueAt) - Date.now();
+  if (left <= 0) return { text: 'En retard', tone: 'font-semibold text-haven-red' };
   const minutes = Math.round(left / 60_000);
-  return { text: `À prendre en charge dans ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}`, tone: minutes < 60 ? 'font-semibold text-amber-700' : 'text-gray-600' };
+  return { text: `À prendre dans ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}`, tone: minutes < 60 ? 'font-semibold text-amber-700' : 'text-gray-600' };
+}
+/** What to do, in plain words, for each kind of file. */
+const GUIDE: Record<string, string[]> = {
+  REPORT: ['Prenez le dossier en charge.', 'Échangez avec les personnes concernées (« Écrire »), regardez le séjour et les états des lieux.', 'Concluez le signalement : la conclusion est envoyée au locataire et, si besoin, au propriétaire.'],
+  DENUNCIATION: ['Prenez le dossier en charge.', 'Écrivez à la personne signalée (« Écrire » dans le cadre rouge) pour entendre sa version, sans citer l’auteur du signalement.', 'Répondez au locataire qui a signalé (« Écrire » à côté de son nom).', 'Si besoin, ouvrez la fiche de la personne signalée pour un avertissement ou une sanction.', 'Concluez le signalement : le dossier est clos.'],
+  CONTACT: ['Cliquez sur « Répondre par e-mail » : votre messagerie s’ouvre avec l’adresse et le message de la personne.', 'La suite de l’échange se fait par e-mail, hors de la plateforme.', 'Une fois votre première réponse envoyée, cliquez sur « Classer : réponse envoyée ».'],
+  FRAUD: ['Regardez la fiche des comptes concernés et leurs paiements.', 'Rien n’a été bloqué : décidez s’il faut avertir, suspendre ou bannir (fiche du membre).', 'Clôturez l’alerte avec une note expliquant votre décision.'],
+  SANCTION: ['Lisez la réponse du membre à la sanction.', 'Maintenez ou levez la sanction depuis sa fiche.', 'Clôturez le dossier.'],
+  ALERT: ['Lisez l’alerte et vérifiez la situation (paiement, versement, séjour…).', 'Agissez depuis l’écran concerné (Finances, Réservations…).', 'Clôturez avec une note.'],
+  MESSAGE: ['Ancien message de Haven : la suite des échanges se fait désormais dans Messages.', 'Clôturez ce dossier quand il n’a plus d’utilité.'],
+};
+
+/** Files Haven still has to take in charge: the « À prendre en charge » queue, also the Support badge in the menu. */
+export const toTakeCount = (cases: SupportCase[]) => cases.filter(file => file.source !== 'INCIDENT' && file.status !== 'CLOSED' && !file.takenAt).length;
+const COUNT_EVENT = 'haven-support-to-take';
+
+/** The Support badge: same count as the queue, refreshed every minute and as soon as the support screen reloads. */
+export function useSupportToTake() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') call('/api/admin/support').then(data => setCount(toTakeCount(data.cases || []))).catch(() => undefined); };
+    const onChange = (event: Event) => setCount((event as CustomEvent<number>).detail);
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener(COUNT_EVENT, onChange);
+    return () => { window.clearInterval(timer); window.removeEventListener(COUNT_EVENT, onChange); };
+  }, []);
+  return count;
 }
 
-export function AdminSupport({ myId, canWrite, onOpenMember, onOpenReport, onOpenBooking }: { myId?: string; canWrite: boolean; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void }) {
+export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenReport, onOpenBooking }: {
+  myId?: string; canWrite: boolean; users?: User[];
+  onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void;
+}) {
   const [cases, setCases] = useState<SupportCase[] | null>(null);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useKeptState<Filter>('support-filter', 'OPEN');
+  const [queue, setQueue] = useKeptState<Queue>('support-queue', 'NEW');
+  const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const load = useCallback(async () => {
     setError('');
-    try { setCases((await call('/api/admin/support')).cases); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Support indisponible.'); }
+    try { const loaded = (await call('/api/admin/support')).cases as SupportCase[]; setCases(loaded); window.dispatchEvent(new CustomEvent(COUNT_EVENT, { detail: toTakeCount(loaded) })); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Support indisponible.'); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const now = Date.now();
-  const matches = (file: SupportCase, value: Filter) => value === 'CLOSED' ? file.status === 'CLOSED' : file.status !== 'CLOSED' && (
-    value === 'OPEN' || (value === 'NOT_TAKEN' && !file.takenAt) || (value === 'LATE' && !file.takenAt && Date.parse(file.dueAt) <= now) || (value === 'ESCALATED' && Boolean(file.escalation))
-    || (value === 'FRAUD' && file.source === 'FRAUD') || (value === 'WAITING' && Boolean(file.memberWaiting)) || (value === 'MINE' && file.assigneeId === myId));
-  const shown = useMemo(() => (cases || []).filter(file => matches(file, filter)), [cases, filter, myId]);
+  const who = useCallback((file: SupportCase) => {
+    if (file.contactName) return file.contactName;
+    const member = users.find(user => user.id === file.memberIds[0]);
+    return member ? `${member.firstName} ${member.lastName}`.trim() : file.source === 'FRAUD' || file.source === 'ALERT' ? 'Détection automatique' : '—';
+  }, [users]);
+  // Owner-handled incidents are followed in their own tab, never in this queue.
+  const all = useMemo(() => (cases || []).filter(file => file.source !== 'INCIDENT'), [cases]);
+  const inQueue = (file: SupportCase, value: Queue) => value === 'CLOSED' ? file.status === 'CLOSED' : file.status !== 'CLOSED' && (
+    value === 'NEW' ? !file.takenAt : value === 'LATE' ? isLate(file) : value === 'IN_PROGRESS' ? Boolean(file.takenAt) : file.assigneeId === myId);
+  const words = search.trim().toLocaleLowerCase('fr');
+  const shown = all.filter(file => inQueue(file, queue)).filter(file => !words || `${who(file)} ${file.title} ${file.number}`.toLocaleLowerCase('fr').includes(words))
+    .sort((a, b) => Number(b.level === 'URGENT') - Number(a.level === 'URGENT') || a.dueAt.localeCompare(b.dueAt));
   const pages = usePages(shown);
   if (error) return <div className="space-y-3"><p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p><button type="button" onClick={() => void load()} className="text-sm font-semibold underline">Réessayer</button></div>;
   if (!cases) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement du support…</p>;
-  return <section className="space-y-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="hidden md:block">
-        <h2 className="text-xl font-bold text-haven-ink">Support</h2>
-        <p className="mt-1 text-sm text-gray-500">Tous les signalements, contacts et alertes, numérotés (les incidents restent gérés par les propriétaires : onglet « Incidents (suivi) »). Délais de prise en charge : urgent 1 h, séjour en cours 12 h, le reste 24 h ; un dossier en retard, de sécurité ou d’argent remonte au Principal par e-mail.</p>
-      </div>
-      <button type="button" onClick={() => void load()} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><RefreshCw size={15} />Actualiser</button>
+  const QUEUES: [Queue, string, string][] = [['NEW', 'À prendre en charge', 'text-blue-700'], ['LATE', 'En retard', 'text-haven-red'], ['IN_PROGRESS', 'En cours', 'text-amber-700'], ['MINE', 'Les miens', 'text-haven-ink'], ['CLOSED', 'Clos (30 j)', 'text-green-700']];
+
+  return <section className="space-y-4">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      {QUEUES.map(([id, label, tone]) => <button key={id} type="button" aria-pressed={queue === id} onClick={() => setQueue(id)}
+        className={`rounded-2xl border p-3 text-left transition-colors ${queue === id ? 'border-haven-navy bg-haven-navy/5' : 'border-gray-100 bg-white hover:border-gray-200'}`}>
+        <span className={`block text-2xl font-bold ${tone}`}>{all.filter(file => inQueue(file, id)).length}</span>
+        <span className="block text-xs font-semibold text-gray-600">{label}</span>
+      </button>)}
     </div>
-    <nav className="flex flex-wrap gap-2" aria-label="Filtrer les dossiers">
-      {FILTERS.map(([id, label]) => { const count = cases.filter(file => matches(file, id)).length; return <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
-        className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${filter === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{label} <span className={filter === id ? 'text-white/70' : 'text-gray-400'}>{count}</span></button>; })}
-    </nav>
-    <ResultCount shown={shown.length} total={cases.length} noun={['dossier', 'dossiers']} />
-    <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white">
-      {pages.visible.map(file => { const time = timing(file, now); return <li key={file.id}>
-        <button type="button" onClick={() => setOpenId(file.id)} className="flex w-full flex-wrap items-start gap-3 p-4 text-left text-sm hover:bg-gray-50">
-          <span className="w-28 shrink-0 font-mono text-xs text-gray-500">{file.number}</span>
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2">
-              {file.level === 'URGENT' && <span className="rounded-full bg-haven-red px-2 py-0.5 text-[11px] font-bold text-white">Urgent</span>}
-              {file.escalation && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Remonté</span>}
-              {file.memberWaiting && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">Nouveau message</span>}
-              <span className="font-semibold text-haven-ink">{file.title}</span>
+    <div className="flex items-center gap-2">
+      <label className="relative block flex-1"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" /><span className="sr-only">Rechercher</span>
+        <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Demandeur, sujet ou n° de dossier" className="h-11 w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-sm" /></label>
+      <button type="button" onClick={() => void load()} aria-label="Actualiser" className="rounded-xl border border-gray-200 bg-white p-3 text-gray-500 hover:bg-gray-50"><RefreshCw size={16} /></button>
+    </div>
+
+    <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
+      <div className="hidden grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_9rem_8rem_2rem] gap-3 border-b border-gray-100 bg-gray-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-gray-500 md:grid">
+        <span>Priorité</span><span>Dossier</span><span>Demandeur</span><span>Délai</span><span>Statut</span><span />
+      </div>
+      <ul className="divide-y divide-gray-100">
+        {pages.visible.map(file => { const time = deadline(file); const priority = PRIORITY[file.level]; const status = STATUS[file.status]; return <li key={file.id}>
+          <button type="button" onClick={() => setOpenId(file.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-gray-50 md:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_9rem_8rem_2rem]">
+            <span className="order-2 flex items-center gap-1.5 text-xs font-semibold text-haven-ink md:order-none"><span className={`h-2.5 w-2.5 rounded-full ${priority.dot}`} />{priority.label}</span>
+            <span className="order-1 col-span-2 min-w-0 md:order-none md:col-span-1">
+              <span className="block truncate text-sm font-semibold text-haven-ink">{file.title}</span>
+              <span className="block truncate text-xs text-gray-500">{file.number} · {SOURCE_LABELS[file.source]} · {who(file)}{file.escalation ? ' · Principal prévenu' : ''}</span>
             </span>
-            <span className="block text-xs text-gray-500">{SOURCE_LABELS[file.source]} · {STATUS_LABELS[file.status]}{file.assigneeName ? ` · ${file.assigneeName}` : ' · personne'}</span>
-            <span className={`block text-xs ${time.tone}`}>{time.text}</span>
-          </span>
-        </button>
-      </li>; })}
-      {!shown.length && <li className="p-8 text-center text-sm text-gray-500">Aucun dossier ici.</li>}
-    </ul>
-    <Pager {...pages} />
-    {openId && <SupportFile id={openId} canWrite={canWrite} onClose={() => { setOpenId(null); void load(); }} onOpenMember={onOpenMember} onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={bookingId => { setOpenId(null); onOpenBooking(bookingId); }} />}
+            <span className="order-3 hidden truncate text-sm text-gray-700 md:order-none md:block">{who(file)}</span>
+            <span className={`order-4 flex items-center gap-1 text-xs md:order-none ${time.tone}`}><Clock size={12} aria-hidden="true" />{time.text}</span>
+            <span className="order-5 hidden md:order-none md:block"><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.tone}`}>{status.label}</span>{file.assigneeName && <span className="mt-0.5 block truncate text-[11px] text-gray-400">{file.assigneeId === myId ? 'Vous' : file.assigneeName}</span>}</span>
+            <ChevronRight size={16} className="order-6 hidden text-gray-300 md:order-none md:block" aria-hidden="true" />
+          </button>
+        </li>; })}
+        {!shown.length && <li className="p-10 text-center text-sm text-gray-500">{queue === 'NEW' ? 'Aucun nouveau dossier. Tout est pris en charge.' : queue === 'LATE' ? 'Aucun dossier en retard.' : 'Aucun dossier ici.'}</li>}
+      </ul>
+      <Pager {...pages} />
+    </div>
+    {openId && <SupportFile id={openId} myId={myId} who={who} canWrite={canWrite} users={users} onClose={() => { setOpenId(null); void load(); }} onOpenMember={onOpenMember}
+      onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={bookingId => { setOpenId(null); onOpenBooking(bookingId); }} />}
   </section>;
 }
 
-function SupportFile({ id, canWrite, onClose, onOpenMember, onOpenReport, onOpenBooking }: { id: string; canWrite: boolean; onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void }) {
+function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenReport, onOpenBooking }: {
+  id: string; myId?: string; who: (file: SupportCase) => string; canWrite: boolean; users: User[];
+  onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void;
+}) {
   const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[] } | null>(null);
-  const [templates, setTemplates] = useState<{ id: string; title: string; text: string }[]>([]);
-  const [mode, setMode] = useState<'REPLY' | 'NOTE'>('REPLY');
   const [draft, setDraft] = useState('');
-  const [files, setFiles] = useState<PendingAttachment[]>([]);
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { try { setData(await call(`/api/admin/support/${encodeURIComponent(id)}`)); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Dossier indisponible.'); onClose(); } }, [id, onClose]);
-  useEffect(() => { void load(); void call('/api/admin/support/templates').then(result => setTemplates(result.templates)).catch(() => undefined); }, [load]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const act = async (key: string, path: string, body: unknown, success: string) => {
     setBusy(key);
@@ -102,62 +157,114 @@ function SupportFile({ id, canWrite, onClose, onOpenMember, onOpenReport, onOpen
     finally { setBusy(''); }
   };
   const file = data?.file;
-  const canReply = file && file.source !== 'FRAUD' && (file.memberIds.length > 0 || Boolean(file.contactEmail));
-  const send = async () => {
-    if (mode === 'NOTE') { if (await act('send', `/api/admin/support/${id}/action`, { type: 'NOTE', text: draft }, 'Note ajoutée.')) setDraft(''); return; }
-    if (!await askConfirm({ title: 'Envoyer ce message au membre ?', confirmLabel: 'Envoyer', consequences: [file?.memberIds.length ? 'Le membre reçoit un e-mail et peut répondre depuis son espace, pièces jointes comprises.' : `Un e-mail part à ${file?.contactEmail} (sans espace pour répondre : il repasse par le formulaire de contact).`, 'Le dossier passe « en attente du membre ».'] })) return;
-    if (await act('send', `/api/admin/support/${id}/reply`, { text: draft, attachments: files }, 'Message envoyé.')) { setDraft(''); setFiles([]); }
+  const nameOf = (memberId: string) => { const user = users.find(item => item.id === memberId); return user ? `${user.firstName} ${user.lastName}`.trim() : 'Membre'; };
+  const time = file ? deadline(file) : null;
+  const open = file && file.status !== 'CLOSED';
+  // A contact is answered from Haven's real mailbox; the conversation goes on by e-mail, outside the platform.
+  const contact = file?.source === 'CONTACT' && file.contactEmail ? file : null;
+  // A link to the mail app can only carry plain text: the message is quoted like a classic reply (header, then the text).
+  const quoted = contact ? [
+    '', '', '',
+    '———————— Message d’origine ————————',
+    `De : ${contact.contactName ? `${contact.contactName} <${contact.contactEmail}>` : contact.contactEmail}`,
+    `Date : ${new Date(contact.openedAt).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+    `Objet : ${contact.title} (formulaire de contact Haven)`,
+    '', (contact.detail || '').trim(),
+  ].join('\n') : '';
+  const mailto = contact ? `mailto:${encodeURIComponent(contact.contactEmail!)}?subject=${encodeURIComponent(`Haven — ${contact.title}`)}&body=${encodeURIComponent(`Bonjour${contact.contactName ? ` ${contact.contactName.split(' ')[0]}` : ''},${quoted}`)}` : '';
+  const fileContact = async () => {
+    if (!contact) return;
+    if (!await askConfirm({ title: 'Classer cette prise de contact ?', confirmLabel: 'Classer', consequences: [`Vous avez répondu à ${contact.contactEmail} depuis votre messagerie ; la suite se fait par e-mail.`, 'La demande passe « traitée » et rejoint les dossiers clos.'] })) return;
+    if (await act('note', `/api/admin/support/${id}/action`, { type: 'NOTE', text: `Réponse envoyée par e-mail à ${contact.contactEmail}. La suite se fait par e-mail, hors plateforme.` }, 'Réponse notée.'))
+      await act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Prise de contact classée.');
   };
-  return <div className="fixed inset-0 z-[95] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+
+  return createPortal(<div className="fixed inset-0 z-[130] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <aside role="dialog" aria-modal="true" aria-label="Dossier support" className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-      <header className="flex items-start justify-between gap-4 border-b border-gray-100 p-5">
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-haven-red">{file ? `${file.number} · ${SOURCE_LABELS[file.source]}` : 'Dossier support'}</p>
-          <h2 className="text-xl font-bold text-haven-ink">{file?.title || 'Chargement…'}</h2>
-          {file && <p className="text-sm text-gray-500">{LEVEL_LABELS[file.level]} · {STATUS_LABELS[file.status]} · ouvert {moment(file.openedAt)} · {file.assigneeName ? `suivi par ${file.assigneeName}` : 'personne ne le suit'}</p>}
-        </div>
-        <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
-      </header>
-      {!file ? <p className="flex items-center gap-2 p-5 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement…</p> : <div className="flex-1 space-y-4 overflow-y-auto p-5">
-        {file.escalation && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />Remonté au Principal le {moment(file.escalation.at)} : {file.escalation.reason}</p>}
-        {file.fraud && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800"><strong>Alerte seulement :</strong> rien n’a été bloqué automatiquement. {file.fraud.details}</p>}
-        {file.detail && <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3 text-sm text-gray-700">{file.detail}</p>}
-        <div className="flex flex-wrap gap-2 text-sm">
-          {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink"><ArrowUpRight size={14} />Dossier du signalement</button>}
-          {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink"><ArrowUpRight size={14} />Séjour</button>}
-          {file.memberIds.map((member, index) => <button key={member} type="button" onClick={() => onOpenMember(member)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink"><ArrowUpRight size={14} />{file.memberIds.length > 1 ? `Compte ${index + 1}` : 'Fiche du membre'}</button>)}
-          {file.contactEmail && <span className="inline-flex min-h-9 items-center rounded-lg bg-gray-50 px-3 text-gray-600">{file.contactName} · {file.contactEmail}</span>}
-        </div>
-        {canWrite && file.status !== 'CLOSED' && <div className="flex flex-wrap gap-2">
-          {!file.assigneeId && <button type="button" disabled={!!busy} onClick={() => void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.')} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Prendre en charge</button>}
-          {!file.escalation && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Remonter au Principal', consequences: ['Les administrateurs Principal reçoivent un e-mail avec ce dossier.', 'Le dossier reste suivi par la même personne.'], label: 'Pourquoi ?', confirmLabel: 'Remonter' }); if (reason) void act('escalate', `/api/admin/support/${id}/action`, { type: 'ESCALATE', text: reason }, 'Dossier remonté.'); }} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Remonter au Principal</button>}
-          {(file.source === 'CONTACT' || file.source === 'FRAUD' || file.source === 'SANCTION' || file.source === 'ALERT') && <button type="button" disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Clore ce dossier ?', confirmLabel: 'Clore', consequences: [file.source === 'CONTACT' ? 'La demande de contact passe « traitée ».' : 'L’alerte est close ; elle reste dans l’historique.', 'Rien n’est envoyé au membre.'] })) void act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Dossier clos.'); }} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Clore</button>}
-        </div>}
-
-        <ol className="space-y-3">{data!.timeline.map(item => <li key={item.id} className={`rounded-xl p-3 text-sm ${item.kind === 'MESSAGE_OUT' ? 'ml-8 bg-haven-navy/5' : item.kind === 'MESSAGE_IN' ? 'mr-8 bg-blue-50' : item.kind === 'NOTE' ? 'border border-dashed border-amber-200 bg-amber-50/50' : 'bg-gray-50 text-gray-600'}`}>
-          <p className="text-xs text-gray-500">{item.kind === 'MESSAGE_OUT' ? `Message de Haven (${item.authorName})` : item.kind === 'MESSAGE_IN' ? `Message de ${item.authorName}` : item.kind === 'NOTE' ? `Note interne · ${item.authorName}` : item.authorName} · {moment(item.at)}</p>
-          <p className="mt-1 whitespace-pre-line text-haven-ink">{item.text}</p>
-          {item.attachments && <AttachmentLinks items={item.attachments} path={attachment => `/api/admin/support/attachments/${attachment}`} />}
-        </li>)}</ol>
-
-        {canWrite && file.status !== 'CLOSED' && <div className="space-y-3 rounded-2xl border border-gray-100 p-4">
-          <div className="inline-flex rounded-xl border border-gray-200 p-1" role="group" aria-label="Type d’écrit">
-            {canReply && <button type="button" aria-pressed={mode === 'REPLY'} onClick={() => setMode('REPLY')} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${mode === 'REPLY' ? 'bg-haven-navy text-white' : 'text-haven-ink'}`}>Répondre au membre</button>}
-            <button type="button" aria-pressed={mode === 'NOTE' || !canReply} onClick={() => setMode('NOTE')} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${mode === 'NOTE' || !canReply ? 'bg-amber-500 text-white' : 'text-haven-ink'}`}>Note interne</button>
+      <header className="border-b border-gray-100 p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-gray-400">{file ? `${file.number} · ${SOURCE_LABELS[file.source]}` : 'Dossier'}</p>
+            <h2 className="mt-0.5 text-xl font-bold text-haven-ink">{file?.title || 'Chargement…'}</h2>
           </div>
-          {mode === 'REPLY' && canReply && templates.length > 0 && <label className="block text-sm"><span className="sr-only">Réponse prédéfinie</span>
-            <select value="" onChange={event => { const template = templates.find(item => item.id === event.target.value); if (template) setDraft(template.text); }} className="h-11 w-full rounded-xl border border-gray-200 px-3">
-              <option value="">Utiliser une réponse prédéfinie…</option>
-              {templates.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-            </select>
-          </label>}
-          <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={5} maxLength={5000} placeholder={mode === 'NOTE' || !canReply ? 'Visible seulement par l’équipe Haven' : 'Votre message au membre'} className="w-full rounded-xl border border-gray-200 p-3 text-sm" />
-          {mode === 'REPLY' && canReply && <AttachmentPicker value={files} onChange={setFiles} disabled={!!busy} />}
-          <button type="button" disabled={draft.trim().length < 2 || !!busy} onClick={() => void send()} className="flex min-h-11 items-center gap-2 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-40">{busy === 'send' && <Loader2 size={16} className="animate-spin" />}{mode === 'NOTE' || !canReply ? 'Ajouter la note' : 'Envoyer au membre'}</button>
+          <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
+        </div>
+        {file && <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 font-semibold"><span className={`h-2 w-2 rounded-full ${PRIORITY[file.level].dot}`} />{PRIORITY[file.level].label}</span>
+          <span className={`rounded-full px-2.5 py-1 font-semibold ${STATUS[file.status].tone}`}>{STATUS[file.status].label}</span>
+          {time && <span className={`inline-flex items-center gap-1 ${time.tone}`}><Clock size={12} />{time.text}</span>}
+          <span className="text-gray-500">· {file.assigneeName ? `suivi par ${file.assigneeId === myId ? 'vous' : file.assigneeName}` : 'personne ne le suit encore'}</span>
         </div>}
+      </header>
+      {!file ? <p className="flex items-center gap-2 p-5 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement…</p> : <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        {canWrite && open && <div className="flex flex-wrap gap-2">
+          {!file.takenAt && !contact && <button type="button" disabled={!!busy} onClick={() => void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.')} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Prendre en charge</button>}
+          {contact
+            ? <><a href={mailto} onClick={() => { if (!file.takenAt) void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.'); }} className="inline-flex min-h-11 items-center rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Répondre par e-mail</a>
+              <button type="button" disabled={!!busy} onClick={() => void fileContact()} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Classer : réponse envoyée</button></>
+            : file.source === 'REPORT'
+            ? <button type="button" onClick={() => onOpenReport(file.sourceId)} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Conclure le signalement</button>
+            : <button type="button" disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Clôturer ce dossier ?', confirmLabel: 'Clôturer', consequences: [file.source === 'CONTACT' ? 'La demande de contact passe « traitée ».' : 'Le dossier passe dans « Clos » ; il reste dans l’historique.', 'Rien n’est envoyé automatiquement.'] })) void act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Dossier clôturé.'); }} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Clôturer</button>}
+          {!file.escalation && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Prévenir le Principal', consequences: ['Les administrateurs Principal reçoivent un e-mail avec ce dossier.'], label: 'Pourquoi ?', confirmLabel: 'Prévenir' }); if (reason) void act('escalate', `/api/admin/support/${id}/action`, { type: 'ESCALATE', text: reason }, 'Principal prévenu.'); }} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Prévenir le Principal</button>}
+        </div>}
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold text-haven-ink">Le problème</h3>
+          {file.fraud && <p className="flex gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-800"><ShieldAlert size={16} className="mt-0.5 shrink-0" /><span><strong>Alerte seulement</strong>, rien n’a été bloqué : {file.fraud.details}</span></p>}
+          {file.escalation && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />Principal prévenu le {moment(file.escalation.at)} : {file.escalation.reason}</p>}
+          <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3 text-sm text-gray-800">{file.detail || file.title}</p>
+          <p className="text-xs text-gray-400">Ouvert le {moment(file.openedAt)}</p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold text-haven-ink">Personnes et séjour</h3>
+          {!!file.reportedMemberIds?.length && <div className="space-y-2 rounded-2xl border border-red-100 bg-red-50/60 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-haven-red">{file.reportedMemberIds.length > 1 ? 'Personnes signalées' : 'Personne signalée'}</p>
+            <div className="flex flex-wrap gap-2 text-sm">{file.reportedMemberIds.map(member => <span key={member} className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white p-1 pl-3">
+              <button type="button" onClick={() => onOpenMember(member)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">{nameOf(member)}<ArrowUpRight size={13} /></button>
+              {canWrite && <AdminMessageMember compact memberId={member} memberName={nameOf(member)} subject="Votre séjour avec Haven" />}
+            </span>)}</div>
+            <p className="text-xs text-gray-600">Sa fiche donne accès à l’avertissement et aux sanctions. Ce dossier ne lui est jamais visible ; ne citez pas l’auteur du signalement.</p>
+          </div>}
+          <div className="flex flex-wrap gap-2 text-sm">
+            {!!file.reportedMemberIds?.length && <span className="self-center text-xs font-semibold text-gray-500">Signalé par</span>}
+            {file.memberIds.map(member => <span key={member} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 p-1 pl-3">
+              <button type="button" onClick={() => onOpenMember(member)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">{nameOf(member)}<ArrowUpRight size={13} /></button>
+              {canWrite && file.source !== 'FRAUD' && <AdminMessageMember compact memberId={member} memberName={nameOf(member)} subject={`À propos de votre dossier ${file.number}`} />}
+            </span>)}
+            {file.contactEmail && <span className="inline-flex items-center rounded-xl bg-gray-50 px-3 py-2 text-gray-700">{file.contactName} · {file.contactEmail}</span>}
+            {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour<ArrowUpRight size={13} /></button>}
+            {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du signalement<ArrowUpRight size={13} /></button>}
+            {!file.memberIds.length && !file.contactEmail && !file.bookingId && <p className="text-sm text-gray-500">Aucune personne liée.</p>}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
+          <h3 className="text-sm font-bold text-haven-ink">Que faire ?</h3>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-700">{(file.reportedMemberIds?.length ? GUIDE.DENUNCIATION : GUIDE[file.source] || GUIDE.ALERT).map(step => <li key={step}>{step}</li>)}</ol>
+        </section>
+
+        {canWrite && open && <section className="space-y-2">
+          <h3 className="text-sm font-bold text-haven-ink">Note interne</h3>
+          <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={3} maxLength={5000} placeholder={contact ? 'Par exemple : visio fixée le 15 décembre — visible seulement par l’équipe' : 'Ce que vous avez vérifié ou décidé — visible seulement par l’équipe'} className="w-full rounded-xl border border-gray-200 p-3 text-sm" />
+          <button type="button" disabled={draft.trim().length < 2 || !!busy} onClick={async () => {
+            const ok = await act('send', `/api/admin/support/${id}/action`, { type: 'NOTE', text: draft }, 'Note ajoutée.');
+            if (ok) setDraft('');
+          }} className="flex min-h-11 items-center gap-2 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-40">{busy === 'send' && <Loader2 size={16} className="animate-spin" />}Ajouter la note</button>
+          {file.memberIds.length > 0 && <p className="text-xs text-gray-500">Pour échanger avec un membre, utilisez « Écrire » à côté de son nom : la conversation se poursuit dans Messages.</p>}
+        </section>}
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-bold text-haven-ink">Historique</h3>
+          <ol className="space-y-2 border-l-2 border-gray-100 pl-4">{data!.timeline.map(item => <li key={item.id} className="text-sm">
+            <p className="text-xs text-gray-400">{moment(item.at)} · {item.kind === 'NOTE' ? `Note de ${item.authorName}` : item.kind === 'MESSAGE_OUT' ? `Message de ${item.authorName} (Haven)` : item.kind === 'MESSAGE_IN' ? `Message de ${item.authorName}` : item.authorName}</p>
+            <p className={`whitespace-pre-line ${item.kind === 'NOTE' ? 'rounded-lg bg-amber-50 p-2 text-gray-800' : item.kind.startsWith('MESSAGE') ? 'rounded-lg bg-gray-50 p-2 text-gray-800' : 'text-gray-600'}`}>{item.text}</p>
+            {item.attachments && <AttachmentLinks items={item.attachments} path={attachment => `/api/admin/support/attachments/${attachment}`} />}
+          </li>)}</ol>
+        </section>
       </div>}
     </aside>
-  </div>;
+  </div>, document.body);
 }
 
 /** The team's predefined replies: a few to start with, editable by support. */

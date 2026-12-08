@@ -435,6 +435,8 @@ export interface Report {
   listingId?: string;
   ownerId?: string;
   photos?: string[];
+  /** Housemates the tenant names in a report about life in the flatshare (checked by the server). */
+  reportedUserIds?: string[];
 }
 
 // Type Sinistre / Incident

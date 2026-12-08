@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeStayIssue, havenReportReason, bindStayIssueToBooking, LISTING_REPORT_REASONS } from './stayIssueRouting';
+import { routeStayIssue, havenReportReason, bindStayIssueToBooking, LISTING_REPORT_REASONS, reportedHousemates, assertReportedAreHousemates } from './stayIssueRouting';
 import { prepareOwnerIncidentUpdate } from './ownerIncident';
 import type { Incident } from '../types';
 const issue = {
@@ -71,4 +71,20 @@ test('le destinataire et l’auteur sont issus de la réservation et ne peuvent 
   assert.equal(bound.listingId, 'real-listing');
   assert.throws(() => bindStayIssueToBooking(booking, 'other-user', issue), /locataire/);
   assert.throws(() => bindStayIssueToBooking({ ...booking, status: 'CANCELLED' }, 'tenant-1', issue), /séjour/);
+});
+
+test('a flatshare behaviour report keeps the housemates named, other reports ignore them', () => {
+  const base = { id: 'i1', bookingId: 'b1', listingId: 'l1', ownerId: 'o1', reporterId: 'lea', description: 'Musique forte la nuit', createdAt: '2026-12-08T10:00:00.000Z' };
+  const noise = routeStayIssue({ ...base, category: 'Voisinage / vie en colocation', subCategory: 'Nuisances sonores', reportedUserIds: ['hugo', 'hugo'] });
+  assert.equal(noise.destination, 'HAVEN');
+  assert.deepEqual(noise.destination === 'HAVEN' && noise.report.reportedUserIds, ['hugo']);
+  const cleaning = routeStayIssue({ ...base, category: 'Ménage / état du logement', subCategory: 'Ménage non fait', reportedUserIds: ['hugo'] });
+  assert.equal(cleaning.destination === 'HAVEN' && cleaning.report.reportedUserIds, undefined);
+  assert.throws(() => routeStayIssue({ ...base, category: 'Voisinage / vie en colocation', subCategory: 'Nuisances sonores', reportedUserIds: ['lea'] }), /vous-même/);
+  assert.throws(() => reportedHousemates(['a', 'b', 'c', 'd', 'e', 'f']), /invalides/);
+});
+
+test('only real housemates of the stay can be named', () => {
+  assert.doesNotThrow(() => assertReportedAreHousemates(['hugo'], ['hugo', 'ines']));
+  assert.throws(() => assertReportedAreHousemates(['marc'], ['hugo']), /n’est pas colocataire/);
 });
