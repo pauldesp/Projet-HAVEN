@@ -53,6 +53,8 @@ export interface User {
   adminCreatedAt?: string;
   status?: UserStatus;
   rejectionReason?: string;
+  /** Haven asked the member to correct their file (a softer outcome than a refusal); cleared when the file is sent again. */
+  correctionRequest?: { message: string; at: string; by: string } | null;
   isVerified?: boolean;
   /** Vérifications indépendantes du compte, renseignées par des flux de confiance. */
   emailVerified?: boolean;

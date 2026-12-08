@@ -20,7 +20,7 @@ export function memberStatus(user: User): { label: string; tone: Tone } {
   const status = user.status || 'PENDING';
   if (user.role === UserRole.ADMIN) return { label: 'Administrateur', tone: 'blue' };
   if (status === 'APPROVED') return { label: 'Validé', tone: 'green' };
-  if (status === 'PENDING') return user.verificationSubmittedAt ? { label: 'À examiner', tone: 'blue' } : { label: 'À compléter', tone: 'amber' };
+  if (status === 'PENDING') return user.verificationSubmittedAt ? { label: 'À examiner', tone: 'blue' } : user.correctionRequest ? { label: 'Correction demandée', tone: 'amber' } : { label: 'À compléter', tone: 'amber' };
   if (status === 'BANNED') return { label: 'Banni', tone: 'red' };
   if (status === 'SUSPENDED') return { label: 'Suspendu', tone: 'red' };
   if (status === 'REJECTED') return { label: 'Refusé', tone: 'red' };

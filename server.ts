@@ -2229,6 +2229,38 @@ async function startServer() {
     }
   });
 
+  // A softer outcome than a refusal: the file goes back to the member with a message asking for a correction
+  // (for example a birth date that does not match the identity document). The message also opens a conversation in
+  // « Mes demandes », with an e-mail, so the member can answer.
+  app.post('/api/admin/users/:userId/request-correction', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = await requireAdmin(req, res, 'members.write');
+      if (!actor) return;
+      const userId = String(req.params.userId);
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(userId)) return sendApiError(res, 422, 'Utilisateur invalide.');
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      if (message.length < 10 || message.length > 2000) return sendApiError(res, 422, 'Le message doit faire entre 10 et 2 000 caractères.');
+      const ref = adminDb.collection('users').doc(userId);
+      const at = new Date().toISOString();
+      const update = { status: 'PENDING', verificationSubmittedAt: null, rejectionReason: null, identityVerified: false, isVerified: false, correctionRequest: { message, at, by: actor.name } };
+      await adminDb.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw new MemberApprovalError('Profil introuvable.', 404);
+        if (snapshot.data()?.role === 'ADMIN') throw new MemberApprovalError('Action indisponible pour un administrateur.', 422);
+        transaction.update(ref, update);
+        const auditRef = adminDb.collection('admin_audit').doc();
+        transaction.create(auditRef, { id: auditRef.id, actorId: actor.uid, actorName: actor.name, action: 'USER_CORRECTION_REQUESTED', category: 'ACCOUNT', targetType: 'USER', targetId: userId,
+          ...buildAuditTargetSnapshot('USER', snapshot.data()!), beforeStatus: snapshot.data()?.status || 'PENDING', afterStatus: 'PENDING', summary: `Correction demandée : ${message}`, createdAt: at });
+      });
+      await support.messageMember(actor, userId, { subject: 'Une correction est demandée sur votre dossier', text: `${message}\n\nCorrigez l’information dans « Mon compte », puis renvoyez votre dossier : nous le vérifierons de nouveau.` });
+      return res.json(update);
+    } catch (error) {
+      if (error instanceof MemberApprovalError) return sendApiError(res, error.status, error.message);
+      console.error('Correction request failed', error);
+      return sendApiError(res, 500, 'Impossible d’envoyer la demande de correction.');
+    }
+  });
+
   app.post('/api/admin/users/:userId/moderate', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const actor = await requireAdmin(req, res, 'members.write');
@@ -2951,7 +2983,7 @@ async function startServer() {
       }
 
       const verificationSubmittedAt = new Date().toISOString();
-      await userRef.update({ status: "PENDING", verificationException: null, verificationSubmittedAt, rejectionReason: null, ...termsAcceptance });
+      await userRef.update({ status: "PENDING", verificationException: null, verificationSubmittedAt, rejectionReason: null, correctionRequest: null, ...termsAcceptance });
       return res.json({ status: "PENDING", verificationSubmittedAt });
     } catch (error) {
       console.error("Verification submission error", error);

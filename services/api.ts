@@ -113,6 +113,12 @@ export const apiService = {
       if (!response.ok) throw httpError(payload.error, response.status);
       return payload as Partial<User>;
     },
+    async requestCorrection(userId: string, message: string) {
+      const response = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(userId)}/request-correction`, { method: 'POST', body: JSON.stringify({ message }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw httpError(payload.error, response.status);
+      return payload as Partial<User>;
+    },
     async approveProfile(userId: string) {
       const response = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(userId)}/approve`, {
         method: 'POST', body: JSON.stringify({ identityReviewed: true, residenceReviewed: true })

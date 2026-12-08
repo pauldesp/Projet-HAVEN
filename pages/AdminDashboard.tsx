@@ -1101,7 +1101,7 @@ export const AdminDashboard: React.FC = () => {
                                 'bg-red-50 text-red-600 border-red-100'
                               }`}>
                                 {(user.status || 'PENDING') === 'PENDING' && user.role !== UserRole.ADMIN
-                                  ? user.verificationSubmittedAt ? 'À examiner' : 'À compléter'
+                                  ? user.verificationSubmittedAt ? 'À examiner' : user.correctionRequest ? 'Correction demandée' : 'À compléter'
                                   : user.status === 'BANNED' ? 'Banni' : user.status === 'SUSPENDED' ? 'Suspendu' : user.status === 'REJECTED' ? 'Refusé' : user.status === 'APPROVED' ? 'Validé' : 'En attente'}
                               </span>
                             </td>
@@ -1678,6 +1678,17 @@ export const AdminDashboard: React.FC = () => {
                     canApprove={canApproveDetailUser} processing={processingId === userDetailModal.user.id}
                     onApprove={() => handleUpdateUserStatus(userDetailModal.user!.id, 'APPROVED')}
                     onRefuse={reason => openRejectionModal('USER', userDetailModal.user!.id, reason)}
+                    onRequestCorrection={async message => {
+                      const id = userDetailModal.user!.id;
+                      setProcessingId(id);
+                      try {
+                        const changes = await apiService.users.requestCorrection(id, message);
+                        setUsers(prev => prev.map(user => user.id === id ? { ...user, ...changes } : user));
+                        setUserDetailModal(prev => prev.user?.id === id ? { ...prev, user: { ...prev.user, ...changes } } : prev);
+                        toast.success('Demande de correction envoyée au membre.');
+                      } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Demande non envoyée.'); }
+                      finally { setProcessingId(null); }
+                    }}
                     onBan={() => openRejectionModal('BAN', userDetailModal.user!.id)}
                     onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'USER', id: userDetailModal.user!.id, label: `${userDetailModal.user!.firstName} ${userDetailModal.user!.lastName}`, revoke: Boolean(userDetailModal.user!.verificationException) }) : undefined} />
 

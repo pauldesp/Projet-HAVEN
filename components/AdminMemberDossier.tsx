@@ -1,3 +1,4 @@
+import { askText } from './HavenDialogs';
 import { useEffect, useState } from 'react';
 import { Eye, Expand, FileText, Loader2, Lock, UserCheck, Ban, Check, X } from 'lucide-react';
 import { UserRole, type User } from '../types';
@@ -14,11 +15,11 @@ export type DossierDocument = 'FRONT' | 'BACK' | 'ADDRESS';
 const DOCUMENT_TYPES: Record<string, string> = { ID_CARD: 'Carte d’identité', RESIDENCE_PERMIT: 'Titre de séjour', PASSPORT: 'Passeport' };
 
 export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocument, reviewConfirmed, onReviewConfirmed, canApprove, processing,
-  onApprove, onRefuse, onBan, onException }: {
+  onApprove, onRefuse, onRequestCorrection, onBan, onException }: {
   user: User; residenceLabel: string; canIdentity: boolean;
   loadDocument: (kind: DossierDocument) => Promise<string>;
   reviewConfirmed: boolean; onReviewConfirmed: (value: boolean) => void; canApprove: boolean; processing: boolean;
-  onApprove: () => void; onRefuse: (reason?: string) => void; onBan: () => void; onException?: () => void;
+  onApprove: () => void; onRefuse: (reason?: string) => void; onRequestCorrection: (message: string) => Promise<void>; onBan: () => void; onException?: () => void;
 }) {
   const [opened, setOpened] = useState<Partial<Record<DossierDocument, string>>>({});
   const [loading, setLoading] = useState<DossierDocument | null>(null);
@@ -60,6 +61,13 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
   const allIdentical = comparisons.every(item => checks[item.id] === 'OK');
   useEffect(() => { onReviewConfirmed(allIdentical); }, [allIdentical, onReviewConfirmed]);
   const mismatches = comparisons.filter(item => checks[item.id] === 'KO');
+  // A difference is usually a typing mistake: the default outcome is a request for correction, not a refusal.
+  const correctionMessage = mismatches.length ? `Bonjour ${user.firstName || ''},\n\nEn vérifiant votre dossier, nous avons remarqué que ${mismatches.map(item => item.mismatch).join(' et que ')}. Pouvez-vous corriger cette information pour qu’elle soit identique à votre justificatif ?` : '';
+  const askCorrection = async () => {
+    const message = await askText({ title: 'Demander une correction', label: 'Message envoyé au membre (modifiable)', defaultValue: correctionMessage, multiline: true, minLength: 10, confirmLabel: 'Envoyer la demande',
+      consequences: ['Le dossier revient au membre, sans être refusé.', 'Il reçoit ce message dans « Mes demandes », avec un e-mail, et peut vous répondre.', 'Il corrige, renvoie son dossier, et celui-ci revient dans « À examiner ».'] });
+    if (message) await onRequestCorrection(message.trim());
+  };
   const refusalReason = mismatches.length ? `Votre dossier ne peut pas être validé : ${mismatches.map(item => item.mismatch).join(' ; ')}. Corrigez vos informations ou transmettez un justificatif à jour, puis renvoyez votre dossier.` : undefined;
   const isAdmin = user.role === UserRole.ADMIN;
   const status = user.status || 'PENDING';
@@ -109,7 +117,10 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
           </li>)}</ul>
           <div className="mt-4 flex flex-wrap gap-2">
             {mismatches.length
-              ? <Button onClick={() => onRefuse(refusalReason)} disabled={processing} className="bg-red-600 text-white hover:bg-red-700">Refuser le dossier ({mismatches.length} point{mismatches.length > 1 ? 's' : ''} différent{mismatches.length > 1 ? 's' : ''})</Button>
+              ? <>
+                <Button onClick={() => void askCorrection()} disabled={processing} className="bg-haven-navy text-white">Demander une correction ({mismatches.length} point{mismatches.length > 1 ? 's' : ''})</Button>
+                <Button variant="outline" onClick={() => onRefuse(refusalReason)} disabled={processing} className="text-red-700">Refuser le dossier</Button>
+              </>
               : <Button onClick={onApprove} disabled={processing || !canApprove || !reviewConfirmed} className="bg-green-600 text-white hover:bg-green-700">{processing ? <Loader2 size={16} className="mr-2 animate-spin" /> : <UserCheck size={16} className="mr-2" />}Valider le profil</Button>}
             {status === 'PENDING' && !mismatches.length && <Button variant="outline" onClick={() => onRefuse()} disabled={processing} className="text-orange-700">Refuser le dossier</Button>}
           </div>

@@ -25,7 +25,7 @@ export function AccountPage() {
   const exception = hasVerificationException(currentUser);
   const verified = isAccountVerificationComplete(currentUser);
   const pending = isVerificationPending(currentUser);
-  const status = exception ? tr("Validation exceptionnelle de test") : verified ? tr("Compte validé") : currentUser.status === 'REJECTED' ? tr("Dossier à corriger") : pending ? tr("Dossier en cours de vérification") : tr("Dossier à compléter");
+  const status = exception ? tr("Validation exceptionnelle de test") : verified ? tr("Compte validé") : currentUser.status === 'REJECTED' ? tr("Dossier à corriger") : pending ? tr("Dossier en cours de vérification") : currentUser.correctionRequest ? tr("Correction demandée par Haven") : tr("Dossier à compléter");
   const resetPassword = async () => {
     setSending(true); setMessage('');
     try { await requestPasswordResetEmail(currentUser.email); setResetSent(true); setMessage(tr("Si votre compte permet la connexion par mot de passe, vous recevrez un lien pour le modifier.")); }
@@ -40,6 +40,10 @@ export function AccountPage() {
       <h2 className="flex items-center gap-3 font-heading text-xl font-normal text-haven-ink"><ShieldCheck size={22} />{tr("Vérification du compte")}</h2>
       <p className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-bold ${verified && !exception ? 'bg-green-50 text-green-700' : pending ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}`}>{status}</p>
       {currentUser.rejectionReason && currentUser.status === 'REJECTED' && <p className="mt-3 text-sm text-gray-600">{currentUser.rejectionReason}</p>}
+      {currentUser.correctionRequest && !pending && currentUser.status !== 'REJECTED' && <div className="mt-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+        <p className="whitespace-pre-line">{currentUser.correctionRequest.message}</p>
+        <p className="mt-2 font-semibold">{tr("Corrigez l’information ci-dessus (« Modifier »), puis renvoyez votre dossier.")}</p>
+      </div>}
       <p className="mt-4 text-sm text-gray-500">{tr("Retrouvez ici vos coordonnées et les justificatifs transmis à Haven. Ils ne figurent pas sur votre profil public.")}</p>
     </section>
     <AccountDocuments onManageIdentity={() => setVerificationOpen(true)} />

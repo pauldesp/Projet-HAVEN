@@ -63,7 +63,9 @@ export const AccountStatusOverlay: React.FC<AccountStatusOverlayProps> = ({
     setPhone(currentUser.phone || '');
     setEmailLinkSent(false);
     setEmailError('');
-  }, [currentUser?.id]);
+    // Also when the details change elsewhere (« Mon compte »): otherwise sending the file would save a stale copy
+    // over them (a corrected birth date came back to its old value).
+  }, [currentUser?.id, currentUser?.firstName, currentUser?.lastName, currentUser?.birthDate, currentUser?.phone]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -341,7 +343,7 @@ export const AccountStatusOverlay: React.FC<AccountStatusOverlayProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="mb-1 text-[11px] font-bold text-gray-400">{tr("Vérification du compte")}</p>
-                <h2 id="account-status-title" className="truncate text-xl font-bold tracking-tight text-haven-ink sm:text-2xl">{hasVerificationException(currentUser) ? tr("Validation exceptionnelle de test") : isVerifiedForCurrentRole ? tr("Profil vérifié") : currentUser.status === 'REJECTED' ? tr("Dossier à corriger") : isSubmittedForReview ? tr("Dossier en cours de vérification") : tr("Complétez votre profil")}</h2>
+                <h2 id="account-status-title" className="truncate text-xl font-bold tracking-tight text-haven-ink sm:text-2xl">{hasVerificationException(currentUser) ? tr("Validation exceptionnelle de test") : isVerifiedForCurrentRole ? tr("Profil vérifié") : currentUser.status === 'REJECTED' ? tr("Dossier à corriger") : isSubmittedForReview ? tr("Dossier en cours de vérification") : currentUser.correctionRequest ? tr("Correction demandée") : tr("Complétez votre profil")}</h2>
               </div>
             </div>
             {onClose && <button type="button" onClick={onClose} aria-label={tr("Fermer")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-haven-ink"><XCircle size={22} /></button>}
@@ -353,6 +355,7 @@ export const AccountStatusOverlay: React.FC<AccountStatusOverlayProps> = ({
               {!isVerifiedForCurrentRole && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">{verificationSteps.map((step, index) => <div key={step.label} className="flex min-w-0 items-center gap-2 rounded-xl bg-white/80 px-2.5 py-2 sm:px-3"><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${step.complete ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{step.complete ? <CheckCircle2 size={15} /> : index + 1}</span><span className="truncate text-[11px] font-semibold text-gray-600 sm:text-xs">{step.label}</span></div>)}</div>}
             </div>
 
+            {currentUser.status !== 'REJECTED' && !isSubmittedForReview && currentUser.correctionRequest && <div className="mb-6 rounded-2xl border border-amber-100 bg-amber-50 p-4 text-left"><p className="text-sm font-bold text-amber-900">{tr("Correction demandée par Haven")}</p><p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-gray-700">{currentUser.correctionRequest.message}</p></div>}
             {currentUser.status === 'REJECTED' && currentUser.rejectionReason && <div className="mb-6 flex gap-3 rounded-2xl border border-red-100 bg-red-50 p-4 text-left"><AlertCircle className="mt-0.5 shrink-0 text-haven-red" size={18} /><div><p className="text-sm font-bold text-haven-red">{tr("Motif du refus")}</p><p className="mt-1 text-sm leading-relaxed text-gray-700">{currentUser.rejectionReason}</p></div></div>}
 
             {(propIsOpen || !isVerifiedForCurrentRole) && <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
