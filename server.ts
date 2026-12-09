@@ -52,7 +52,7 @@ import { assertAccountTermsConsent, selectAccountTerms } from './services/accoun
 import { normalizePhoneForVerification } from './services/phoneVerification';
 import { createApiRequestBodyParser } from './services/apiRequestBody';
 import { MAIL_PROBLEM_STATUSES, MAIL_STATUSES } from './services/adminMonitoring';
-import { HAVEN_TEAM, havenThreadKey, havenThreadMessage } from './services/havenThread';
+import { HAVEN_TEAM, havenThreadKey, havenThreadMessage, teamFirstName } from './services/havenThread';
 import { routeStayIssue, bindStayIssueToBooking, reportedHousemates, assertReportedAreHousemates } from './services/stayIssueRouting';
 import { buildAuditTargetSnapshot } from './services/auditPresentation';
 import { ReportFollowUpError, prepareReportFollowUp } from './services/reportFollowUp';
@@ -62,12 +62,13 @@ import { ListingReviewError, prepareListingReview } from './services/listingRevi
 import { MemberApprovalError, prepareMemberApproval, prepareMemberModeration } from './services/memberApproval';
 import { buildHousematePreviews, eligibleHousemateBookings, canViewBookingHousemates } from './services/housemates';
 import type { HousemateProfile } from './services/housemates';
+import { execSync } from 'child_process';
 import express from "express";
 import path from "path";
 import { describeProductionConfiguration } from './services/productionConfiguration';
 import { createDamageDeposit } from './services/damageDepositServer';
 import { damageMailContent, damageMailDisposition, isDamageMailJob, type DamageMailJob } from './services/damageMail';
-import { caseGuidance, pickPreviousStay, type CaseMember, type CaseSettlement, type ReportCase } from './services/reportCase';
+import { caseGuidance, pickPreviousStay, pickPreviousHomeStays, type CaseMember, type CaseSettlement, type ReportCase } from './services/reportCase';
 import { DAMAGE_DEPOSIT_CONSENT_TEXT, DAMAGE_DEPOSIT_POLICY, DamageClaimError, assertDamageDepositAccepted } from './services/damageDeposit';
 import { assertResidenceDeclared, residenceDeclarationRecord } from './services/residenceDeclaration';
 import { OccupantError, guardianDeclarationRecord, normalizeOccupant, type Occupant } from './services/occupant';
@@ -380,7 +381,9 @@ const adminModeration = createAdminModeration({ db: adminDb, notifyMail: () => v
 // Local tests write to their own collection, never mixed with real visits.
 const analytics = createAnalytics({ db: adminDb, collection: process.env.NODE_ENV === 'production' ? 'analytics_daily' : 'analytics_daily_dev' });
 const articles = createArticles(adminDb);
-const errorTracking = createErrorTracking({ db: adminDb, notifyMail: () => void deliverReservationMail(), alertsEnabled: process.env.NODE_ENV === 'production' });
+// The version (short commit) and where the server runs are kept with each error, to find its cause quickly.
+const appVersion = process.env.APP_VERSION || (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } })();
+const errorTracking = createErrorTracking({ db: adminDb, notifyMail: () => void deliverReservationMail(), alertsEnabled: process.env.NODE_ENV === 'production', release: appVersion, environment: process.env.NODE_ENV === 'production' ? 'production' : 'development' });
 const adminFinances = createAdminFinances({ db: adminDb, stripe: getStripe, sweepInstallments: () => recurringSeries.sweep() });
 const financeControl = createFinanceControl({ db: adminDb, stripe: getStripe, isTest: () => connectConfiguration().isTest });
 async function recordFraudSignal(event: Stripe.Event) {
@@ -1670,10 +1673,17 @@ async function startServer() {
       checkIn: await read<import('./types').InventoryReport>('inventory', item.checkInReportId), checkOut: await read<import('./types').InventoryReport>('inventory', item.checkOutReportId) });
     const stay = booking ? await stayOf(booking) : null;
     let previousStay: ReportCase['previousStay'] = null;
+    let previousHomeStays: NonNullable<ReportCase['previousHomeStays']> = [];
+    const housemates: NonNullable<ReportCase['housemates']> = [];
     if (booking) {
       const roomBookings = (await adminDb.collection('bookings').where('listingId', '==', booking.listingId).get()).docs.map(doc => ({ ...doc.data(), id: doc.id }) as Booking);
       const previous = pickPreviousStay(roomBookings, booking);
       if (previous) previousStay = { ...await stayOf(previous), damageClaim: await read<import('./types').DamageClaim>('damage_claims', previous.id) };
+      previousHomeStays = await Promise.all(pickPreviousHomeStays(roomBookings, booking).map(stayOf));
+      for (const item of eligibleHousemateBookings(roomBookings as never[], { viewerId: booking.tenantId, roomId: booking.roomId, startDate: booking.startDate, endDate: booking.endDate }) as unknown as Booking[]) {
+        const person = await member(item.tenantId);
+        if (person && !housemates.some(existing => existing.id === person.id)) housemates.push({ ...person, roomName: item.roomName || 'Autre chambre', startDate: item.startDate, endDate: item.endDate });
+      }
     }
     const settlementData = booking ? await read<Record<string, unknown>>('owner_settlements', booking.id) : null;
     const settlement: CaseSettlement | null = settlementData ? { state: String(settlementData.state || ''), amountCents: Number(settlementData.amountCents || 0), adminHold: settlementData.adminHold === true, holdReason: typeof settlementData.holdReason === 'string' ? settlementData.holdReason : undefined } : null;
@@ -1688,7 +1698,8 @@ async function startServer() {
     return {
       report, reporter: report ? await member(report.reporterId) : null, owner: await member(report?.ownerId || booking?.ownerId || listing?.ownerId),
       listing: listing ? { id: listing.id, title: listing.title, city: listing.city, address: [listing.address, listing.postalCode, listing.city].filter(Boolean).join(', '), status: String(listing.status || ''), roomName: room?.name || booking?.roomName || '' } : null,
-      stay, settlement, previousStay, related,
+      stay, settlement, previousStay, previousHomeStays, related, housemates,
+      reported: (await Promise.all((report?.reportedUserIds || []).map(member))).filter((item): item is CaseMember => Boolean(item)),
       guidance: caseGuidance({ report, stay, previousStay, settlement, today }),
     };
   }
@@ -1944,7 +1955,7 @@ async function startServer() {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new SupportError('Membre invalide.', 422);
     if (!(await adminDb.collection('users').doc(memberId).get()).exists) throw new SupportError('Membre introuvable.', 404);
     let message;
-    try { message = havenThreadMessage({ id: `m-${randomUUID()}`, memberId, fromHaven: true, content: String(req.body?.content ?? ''), authorId: admin.uid, authorName: admin.name, at: new Date().toISOString() }); }
+    try { message = havenThreadMessage({ id: `m-${randomUUID()}`, memberId, fromHaven: true, content: String(req.body?.content ?? ''), authorId: admin.uid, authorName: teamFirstName(admin.name), at: new Date().toISOString() }); }
     catch (error) { throw new SupportError(error instanceof Error ? error.message : 'Message invalide.', 422); }
     await adminDb.collection('messages').doc(message.id).set(message);
     return message;
@@ -2626,7 +2637,7 @@ async function startServer() {
   // Unexpected errors seen in visitors' browsers. Anonymous on purpose (a crash may happen before sign-in); cleaned server-side.
   app.post('/api/client-errors', rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false }), (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    void errorTracking.record({ source: 'CLIENT', message: body.message, stack: body.stack, context: body.context, path: body.path, userAgent: req.get('user-agent') || '' });
+    void errorTracking.record({ source: 'CLIENT', message: body.message, stack: body.stack, context: body.context, path: body.path, userAgent: req.get('user-agent') || '', release: body.release, environment: body.environment });
     res.status(204).end();
   });
 

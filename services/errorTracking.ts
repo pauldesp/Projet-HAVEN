@@ -4,8 +4,10 @@
  * No personal data is kept: e-mails, tokens, numbers and query strings are masked.
  */
 export type ErrorSource = 'CLIENT' | 'SERVER';
-export interface ErrorReportInput { source: ErrorSource; message: string; stack?: string; context?: string; path?: string; userAgent?: string }
-export interface ErrorReport { fingerprint: string; source: ErrorSource; message: string; stack: string; context: string; path: string; browser: string }
+export interface ErrorReportInput { source: ErrorSource; message: string; stack?: string; context?: string; path?: string; userAgent?: string; release?: string; environment?: string }
+export interface ErrorReport { fingerprint: string; source: ErrorSource; message: string; stack: string; context: string; path: string; browser: string;
+  /** File and line in Haven's own code where it happened (« pages/LoginPage.tsx:21 »), the version and where it ran. */
+  where?: string; release?: string; environment?: string }
 export interface ErrorGroup extends Omit<ErrorReport, 'fingerprint'> {
   id: string; count: number; firstAt: string; lastAt: string; status: 'OPEN' | 'RESOLVED'; resolvedAt?: string; alertedAt?: string;
 }
@@ -36,6 +38,19 @@ const browserName = (userAgent = '') => /Edg\//.test(userAgent) ? 'Edge' : /Fire
   : /Chrome\//.test(userAgent) ? (/Android/.test(userAgent) ? 'Chrome Android' : 'Chrome')
   : /Safari\//.test(userAgent) ? (/iPhone|iPad/.test(userAgent) ? 'Safari iPhone' : 'Safari') : userAgent ? 'Autre navigateur' : '';
 
+/** First line of the trace that points into Haven's own code (not a library), as « folder/file.tsx:line ». */
+export function codeLocation(stack = '') {
+  for (const line of stack.split('\n')) {
+    if (/node_modules|\.vite\/deps|@vite|<anonymous>|native/.test(line)) continue;
+    const match = line.match(/(?:https?:\/\/[^/\s)]+\/|\/Haven\/|\(|@|at )((?:pages|components|services|contexts|src|server)[\w./-]*\.(?:tsx?|jsx?|mjs)):(\d+)/);
+    if (match) return `${match[1]}:${match[2]}`;
+  }
+  return '';
+}
+
+/** The local development server (Vite) shows up in the traces: such errors never happen on the live site. */
+export const isDevelopmentTrace = (stack = '') => /node_modules\/\.vite\/|\/@vite\/|\/@fs\//.test(stack);
+
 /** Validates and cleans a report; null when it should be ignored. */
 export function prepareErrorReport(input: Partial<ErrorReportInput> | null | undefined): ErrorReport | null {
   if (!input || (input.source !== 'CLIENT' && input.source !== 'SERVER') || typeof input.message !== 'string') return null;
@@ -48,6 +63,9 @@ export function prepareErrorReport(input: Partial<ErrorReportInput> | null | und
     // Route only (hash part), never query strings.
     path: typeof input.path === 'string' ? scrub(input.path).slice(0, 120) : '',
     browser: browserName(typeof input.userAgent === 'string' ? input.userAgent : ''),
+    where: codeLocation(stack),
+    release: typeof input.release === 'string' ? input.release.replace(/[^\w.-]/g, '').slice(0, 40) : '',
+    environment: isDevelopmentTrace(stack) ? 'development' : typeof input.environment === 'string' ? input.environment.replace(/[^\w-]/g, '').slice(0, 20) : '',
   };
 }
 

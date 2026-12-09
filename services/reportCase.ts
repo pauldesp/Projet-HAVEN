@@ -15,13 +15,32 @@ export interface ReportCase {
   stay: CaseStay | null;
   settlement: CaseSettlement | null;
   previousStay: (CaseStay & { damageClaim: DamageClaim | null }) | null;
+  /** Tenants of the other rooms who left the home in the days before this arrival (common areas). */
+  previousHomeStays?: CaseStay[];
   related: { id: string; kind: 'REPORT' | 'INCIDENT'; title: string; status: string; createdAt: string }[];
+  /** Housemates named by the reporter (never told who reported them). */
+  reported?: CaseMember[];
+  /** Other tenants sharing the home during the reported stay. */
+  housemates?: (CaseMember & { roomName: string; startDate: string; endDate: string })[];
   guidance: CaseGuidance[];
 }
 export interface CaseGuidance { tone: 'INFO' | 'WARNING' | 'ACTION'; text: string }
 
 const paidStay = (booking: Booking) => booking.paymentStatus === 'PAID' && ['CONFIRMED', 'COMPLETED'].includes(booking.status);
 const day = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/** A report about cleaning or hygiene: the previous tenants' exit inventories must be compared with this arrival. */
+export const isCleaningIssue = (report: Pick<Report, 'supportCategory' | 'description'> | null) =>
+  Boolean(report && /ménage|propret|sale|hygi|insalubre|nuisible|odeur/i.test(`${report.supportCategory || ''}`));
+
+/** Paid stays of the other rooms of the home that ended in the week before the arrival (who used the common areas last). */
+export function pickPreviousHomeStays(homeBookings: Booking[], current: Pick<Booking, 'id' | 'roomId' | 'startDate'>, days = 7) {
+  const arrival = current.startDate.slice(0, 10);
+  const from = new Date(Date.parse(`${arrival}T12:00:00Z`) - days * 86400_000).toISOString().slice(0, 10);
+  return homeBookings
+    .filter(item => item.id !== current.id && item.roomId !== current.roomId && paidStay(item) && item.endDate.slice(0, 10) <= arrival && item.endDate.slice(0, 10) >= from)
+    .sort((a, b) => b.endDate.localeCompare(a.endDate)).slice(0, 4);
+}
 
 /** The paid stay in the same room that ended last, on or before the arrival of the reported stay. */
 export function pickPreviousStay(roomBookings: Booking[], current: Pick<Booking, 'id' | 'roomId' | 'startDate'>) {

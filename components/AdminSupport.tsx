@@ -30,6 +30,7 @@ const STATUS: Record<SupportStatus, { label: string; tone: string }> = {
   OPEN: { label: 'Nouveau', tone: 'bg-blue-50 text-blue-700' }, IN_PROGRESS: { label: 'En cours', tone: 'bg-amber-50 text-amber-800' },
   WAITING_MEMBER: { label: 'Réponse attendue', tone: 'bg-gray-100 text-gray-600' }, CLOSED: { label: 'Clos', tone: 'bg-green-50 text-green-700' },
 };
+const lastAction = (file: SupportCase) => file.lastActivityAt || file.closedAt || file.openedAt;
 const isLate = (file: SupportCase) => file.status !== 'CLOSED' && !file.takenAt && Date.parse(file.dueAt) <= Date.now();
 function deadline(file: SupportCase) {
   if (file.status === 'CLOSED') return { text: `Clos ${moment(file.closedAt)}`, tone: 'text-gray-400' };
@@ -41,9 +42,9 @@ function deadline(file: SupportCase) {
 }
 /** What to do, in plain words, for each kind of file. */
 const GUIDE: Record<string, string[]> = {
-  REPORT: ['Prenez le dossier en charge.', 'Échangez avec les personnes concernées (« Écrire »), regardez le séjour et les états des lieux.', 'Concluez le signalement : la conclusion est envoyée au locataire et, si besoin, au propriétaire.'],
-  DENUNCIATION: ['Prenez le dossier en charge.', 'Écrivez à la personne signalée (« Écrire » dans le cadre rouge) pour entendre sa version, sans citer l’auteur du signalement.', 'Répondez au locataire qui a signalé (« Écrire » à côté de son nom).', 'Si besoin, ouvrez la fiche de la personne signalée pour un avertissement ou une sanction.', 'Concluez le signalement : le dossier est clos.'],
-  CONTACT: ['Cliquez sur « Répondre par e-mail » : votre messagerie s’ouvre avec l’adresse et le message de la personne.', 'La suite de l’échange se fait par e-mail, hors de la plateforme.', 'Une fois votre première réponse envoyée, cliquez sur « Classer : réponse envoyée ».'],
+  REPORT: ['Prenez le dossier en charge.', 'Échangez avec les personnes concernées (« Écrire »), ouvrez « Dossier du signalement » pour le séjour et les états des lieux.', 'Cliquez sur « Conclure le signalement » : écrivez la conclusion, envoyez-la au locataire si vous le souhaitez, et le dossier est clos.'],
+  DENUNCIATION: ['Prenez le dossier en charge.', 'Écrivez à la personne signalée (« Écrire » dans le cadre rouge) pour entendre sa version, sans citer l’auteur du signalement.', 'Si besoin, ouvrez la fiche de la personne signalée pour un avertissement ou une sanction.', 'Cliquez sur « Conclure le signalement » : la conclusion peut être envoyée au locataire qui a signalé, et le dossier est clos.'],
+  CONTACT: ['Cliquez sur « Répondre par e-mail » : votre messagerie s’ouvre avec l’adresse et le message de la personne. Si elle a un compte Haven, vous pouvez aussi lui répondre dans la messagerie Haven.', 'La suite de l’échange se fait par e-mail, ou dans Support › Messages si vous avez choisi la messagerie.', 'Une fois votre première réponse envoyée, cliquez sur « Classer : réponse envoyée ».'],
   FRAUD: ['Regardez la fiche des comptes concernés et leurs paiements.', 'Rien n’a été bloqué : décidez s’il faut avertir, suspendre ou bannir (fiche du membre).', 'Clôturez l’alerte avec une note expliquant votre décision.'],
   SANCTION: ['Lisez la réponse du membre à la sanction.', 'Maintenez ou levez la sanction depuis sa fiche.', 'Clôturez le dossier.'],
   ALERT: ['Lisez l’alerte et vérifiez la situation (paiement, versement, séjour…).', 'Agissez depuis l’écran concerné (Finances, Réservations…).', 'Clôturez avec une note.'],
@@ -52,14 +53,17 @@ const GUIDE: Record<string, string[]> = {
 
 /** Files Haven still has to take in charge: the « À prendre en charge » queue, also the Support badge in the menu. */
 export const toTakeCount = (cases: SupportCase[]) => cases.filter(file => file.source !== 'INCIDENT' && file.status !== 'CLOSED' && !file.takenAt).length;
+/** Files still open for Haven: to take in charge (late ones included) and in progress. */
+export const openCount = (cases: SupportCase[]) => cases.filter(file => file.source !== 'INCIDENT' && file.status !== 'CLOSED').length;
+const counts = (cases: SupportCase[]) => ({ toTake: toTakeCount(cases), open: openCount(cases) });
 const COUNT_EVENT = 'haven-support-to-take';
 
 /** The Support badge: same count as the queue, refreshed every minute and as soon as the support screen reloads. */
 export function useSupportToTake() {
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState({ toTake: 0, open: 0 });
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') call('/api/admin/support').then(data => setCount(toTakeCount(data.cases || []))).catch(() => undefined); };
-    const onChange = (event: Event) => setCount((event as CustomEvent<number>).detail);
+    const refresh = () => { if (document.visibilityState === 'visible') call('/api/admin/support').then(data => setCount(counts(data.cases || []))).catch(() => undefined); };
+    const onChange = (event: Event) => setCount((event as CustomEvent<{ toTake: number; open: number }>).detail);
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     window.addEventListener(COUNT_EVENT, onChange);
@@ -79,9 +83,11 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
   const [openId, setOpenId] = useState<string | null>(null);
   const load = useCallback(async () => {
     setError('');
-    try { const loaded = (await call('/api/admin/support')).cases as SupportCase[]; setCases(loaded); window.dispatchEvent(new CustomEvent(COUNT_EVENT, { detail: toTakeCount(loaded) })); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Support indisponible.'); }
+    try { const loaded = (await call('/api/admin/support')).cases as SupportCase[]; setCases(loaded); window.dispatchEvent(new CustomEvent(COUNT_EVENT, { detail: counts(loaded) })); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Support indisponible.'); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // A report concluded or followed up from its own file refreshes the queue.
+  useEffect(() => { const reload = () => void load(); window.addEventListener('haven-support-reload', reload); return () => window.removeEventListener('haven-support-reload', reload); }, [load]);
   const who = useCallback((file: SupportCase) => {
     if (file.contactName) return file.contactName;
     const member = users.find(user => user.id === file.memberIds[0]);
@@ -93,7 +99,8 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
     value === 'NEW' ? !file.takenAt : value === 'LATE' ? isLate(file) : value === 'IN_PROGRESS' ? Boolean(file.takenAt) : file.assigneeId === myId);
   const words = search.trim().toLocaleLowerCase('fr');
   const shown = all.filter(file => inQueue(file, queue)).filter(file => !words || `${who(file)} ${file.title} ${file.number}`.toLocaleLowerCase('fr').includes(words))
-    .sort((a, b) => Number(b.level === 'URGENT') - Number(a.level === 'URGENT') || a.dueAt.localeCompare(b.dueAt));
+    // Closed files: latest action first. Open ones: most urgent, then nearest deadline.
+    .sort((a, b) => queue === 'CLOSED' ? lastAction(b).localeCompare(lastAction(a)) : Number(b.level === 'URGENT') - Number(a.level === 'URGENT') || a.dueAt.localeCompare(b.dueAt));
   const pages = usePages(shown);
   if (error) return <div className="space-y-3"><p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p><button type="button" onClick={() => void load()} className="text-sm font-semibold underline">Réessayer</button></div>;
   if (!cases) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement du support…</p>;
@@ -115,18 +122,18 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
 
     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
       <div className="hidden grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_9rem_8rem_2rem] gap-3 border-b border-gray-100 bg-gray-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-gray-500 md:grid">
-        <span>Priorité</span><span>Dossier</span><span>Demandeur</span><span>Délai</span><span>Statut</span><span />
+        <span>Priorité</span><span>Dossier</span><span>Demandeur</span><span>Dernière action</span><span>Statut</span><span />
       </div>
       <ul className="divide-y divide-gray-100">
-        {pages.visible.map(file => { const time = deadline(file); const priority = PRIORITY[file.level]; const status = STATUS[file.status]; return <li key={file.id}>
-          <button type="button" onClick={() => setOpenId(file.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-gray-50 md:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_9rem_8rem_2rem]">
+        {pages.visible.map(file => { const late = isLate(file); const priority = PRIORITY[file.level]; const status = STATUS[file.status]; return <li key={file.id}>
+          <button type="button" onClick={() => file.source === 'REPORT' ? onOpenReport(file.sourceId) : setOpenId(file.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-gray-50 md:grid-cols-[7rem_minmax(0,2fr)_minmax(0,1fr)_9rem_8rem_2rem]">
             <span className="order-2 flex items-center gap-1.5 text-xs font-semibold text-haven-ink md:order-none"><span className={`h-2.5 w-2.5 rounded-full ${priority.dot}`} />{priority.label}</span>
             <span className="order-1 col-span-2 min-w-0 md:order-none md:col-span-1">
               <span className="block truncate text-sm font-semibold text-haven-ink">{file.title}</span>
               <span className="block truncate text-xs text-gray-500">{file.number} · {SOURCE_LABELS[file.source]} · {who(file)}{file.escalation ? ' · Principal prévenu' : ''}</span>
             </span>
             <span className="order-3 hidden truncate text-sm text-gray-700 md:order-none md:block">{who(file)}</span>
-            <span className={`order-4 flex items-center gap-1 text-xs md:order-none ${time.tone}`}><Clock size={12} aria-hidden="true" />{time.text}</span>
+            <span className={`order-4 flex items-center gap-1 text-xs md:order-none ${late ? 'font-semibold text-haven-red' : 'text-gray-600'}`}><Clock size={12} aria-hidden="true" />{moment(lastAction(file))}{late ? ' · en retard' : ''}</span>
             <span className="order-5 hidden md:order-none md:block"><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.tone}`}>{status.label}</span>{file.assigneeName && <span className="mt-0.5 block truncate text-[11px] text-gray-400">{file.assigneeId === myId ? 'Vous' : file.assigneeName}</span>}</span>
             <ChevronRight size={16} className="order-6 hidden text-gray-300 md:order-none md:block" aria-hidden="true" />
           </button>
@@ -140,12 +147,60 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
   </section>;
 }
 
+/**
+ * The support follow-up of a report, shown inside the report file (the one page where a report is handled):
+ * file number, status and deadline, taking in charge, warning the Principal, internal notes and history.
+ */
+export function SupportFollowUp({ caseId }: { caseId: string }) {
+  const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[] } | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
+  const load = useCallback(async () => { try { setData(await call(`/api/admin/support/${encodeURIComponent(caseId)}`)); } catch { setData(null); } }, [caseId]);
+  useEffect(() => { void load(); const reload = () => void load(); window.addEventListener('haven-support-reload', reload); return () => window.removeEventListener('haven-support-reload', reload); }, [load]);
+  const act = async (key: string, body: unknown, success: string) => {
+    setBusy(key);
+    try { setData(await call(`/api/admin/support/${encodeURIComponent(caseId)}/action`, body)); toast.success(success); window.dispatchEvent(new Event('haven-support-reload')); return true; }
+    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); return false; }
+    finally { setBusy(''); }
+  };
+  if (!data) return null;
+  const file = data.file; const time = deadline(file); const open = file.status !== 'CLOSED';
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="font-bold text-gray-500">{file.number}</span>
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 font-semibold"><span className={`h-2 w-2 rounded-full ${PRIORITY[file.level].dot}`} />{PRIORITY[file.level].label}</span>
+      <span className={`rounded-full px-2.5 py-1 font-semibold ${STATUS[file.status].tone}`}>{STATUS[file.status].label}</span>
+      <span className={`inline-flex items-center gap-1 ${time.tone}`}><Clock size={12} />{time.text}</span>
+      <span className="text-gray-500">· {file.assigneeName ? `suivi par ${file.assigneeName}` : 'personne ne le suit encore'}</span>
+    </div>
+    {file.escalation && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />Principal prévenu le {moment(file.escalation.at)} : {file.escalation.reason}</p>}
+    {open && <div className="flex flex-wrap gap-2">
+      {!file.takenAt && <button type="button" disabled={!!busy} onClick={() => void act('take', { type: 'TAKE' }, 'Dossier pris en charge.')} className="min-h-10 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Prendre en charge</button>}
+      {!file.escalation && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Prévenir le Principal', consequences: ['Les administrateurs Principal reçoivent un e-mail avec ce dossier.'], label: 'Pourquoi ?', confirmLabel: 'Prévenir' }); if (reason) void act('escalate', { type: 'ESCALATE', text: reason }, 'Principal prévenu.'); }} className="min-h-10 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Prévenir le Principal</button>}
+    </div>}
+    <div className="space-y-2">
+      <textarea value={note} onChange={event => setNote(event.target.value)} rows={2} maxLength={5000} placeholder="Note interne : ce que vous avez vérifié ou décidé — visible seulement par l’équipe" className="w-full rounded-xl border border-gray-200 p-3 text-sm" />
+      <button type="button" disabled={note.trim().length < 2 || !!busy} onClick={async () => { if (await act('note', { type: 'NOTE', text: note }, 'Note ajoutée.')) setNote(''); }} className="min-h-10 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-40">Ajouter la note</button>
+    </div>
+    <details open className="rounded-xl border border-gray-100 p-3">
+      <summary className="cursor-pointer text-sm font-bold text-haven-ink">Historique</summary>
+      <ol className="mt-2 space-y-2 border-l-2 border-gray-100 pl-4">{[...data.timeline].sort((a, b) => b.at.localeCompare(a.at)).map(item => <li key={item.id} className="text-sm">
+        <p className="text-xs text-gray-400">{moment(item.at)} · {item.kind === 'NOTE' ? `Note de ${item.authorName}` : item.authorName}</p>
+        <p className={`whitespace-pre-line ${item.kind === 'NOTE' ? 'rounded-lg bg-amber-50 p-2 text-gray-800' : 'text-gray-600'}`}>{item.text}</p>
+      </li>)}</ol>
+    </details>
+  </div>;
+}
+
 function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenReport, onOpenBooking }: {
   id: string; myId?: string; who: (file: SupportCase) => string; canWrite: boolean; users: User[];
   onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void;
 }) {
   const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[] } | null>(null);
   const [draft, setDraft] = useState('');
+  const [concluding, setConcluding] = useState(false);
+  const [conclusion, setConclusion] = useState('');
+  const [tellReporter, setTellReporter] = useState(true);
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { try { setData(await call(`/api/admin/support/${encodeURIComponent(id)}`)); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Dossier indisponible.'); onClose(); } }, [id, onClose]);
   useEffect(() => { void load(); }, [load]);
@@ -162,6 +217,9 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
   const open = file && file.status !== 'CLOSED';
   // A contact is answered from Haven's real mailbox; the conversation goes on by e-mail, outside the platform.
   const contact = file?.source === 'CONTACT' && file.contactEmail ? file : null;
+  // The same address as a member account: the reply can also go through Haven's messaging.
+  const account = contact ? users.find(user => user.role !== 'ADMIN' && user.email?.trim().toLowerCase() === contact.contactEmail!.trim().toLowerCase()) : undefined;
+  const [channel, setChannel] = useState<'EMAIL' | 'MESSAGE'>('EMAIL');
   // A link to the mail app can only carry plain text: the message is quoted like a classic reply (header, then the text).
   const quoted = contact ? [
     '', '', '',
@@ -174,8 +232,9 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
   const mailto = contact ? `mailto:${encodeURIComponent(contact.contactEmail!)}?subject=${encodeURIComponent(`Haven — ${contact.title}`)}&body=${encodeURIComponent(`Bonjour${contact.contactName ? ` ${contact.contactName.split(' ')[0]}` : ''},${quoted}`)}` : '';
   const fileContact = async () => {
     if (!contact) return;
-    if (!await askConfirm({ title: 'Classer cette prise de contact ?', confirmLabel: 'Classer', consequences: [`Vous avez répondu à ${contact.contactEmail} depuis votre messagerie ; la suite se fait par e-mail.`, 'La demande passe « traitée » et rejoint les dossiers clos.'] })) return;
-    if (await act('note', `/api/admin/support/${id}/action`, { type: 'NOTE', text: `Réponse envoyée par e-mail à ${contact.contactEmail}. La suite se fait par e-mail, hors plateforme.` }, 'Réponse notée.'))
+    const byMessage = channel === 'MESSAGE' && account;
+    if (!await askConfirm({ title: 'Classer cette prise de contact ?', confirmLabel: 'Classer', consequences: [byMessage ? 'Vous avez répondu dans la messagerie Haven ; la suite se fait dans Support › Messages.' : `Vous avez répondu à ${contact.contactEmail} depuis votre messagerie ; la suite se fait par e-mail.`, 'La demande passe « traitée » et rejoint les dossiers clos.'] })) return;
+    if (await act('note', `/api/admin/support/${id}/action`, { type: 'NOTE', text: byMessage ? `Réponse envoyée dans la messagerie Haven à ${account!.firstName} ${account!.lastName}. La suite se fait dans Support › Messages.` : `Réponse envoyée par e-mail à ${contact.contactEmail}. La suite se fait par e-mail, hors plateforme.` }, 'Réponse notée.'))
       await act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Prise de contact classée.');
   };
 
@@ -201,12 +260,33 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
           {!file.takenAt && !contact && <button type="button" disabled={!!busy} onClick={() => void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.')} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Prendre en charge</button>}
           {contact
             ? <><a href={mailto} onClick={() => { if (!file.takenAt) void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.'); }} className="inline-flex min-h-11 items-center rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Répondre par e-mail</a>
+              {account && <AdminMessageMember memberId={account.id} memberName={`${account.firstName} ${account.lastName}`.trim()} subject={`Votre message : ${contact.title}`}
+                initialText={`Bonjour ${account.firstName},\n\n`} label="Répondre dans la messagerie Haven"
+                buttonClassName="inline-flex min-h-11 items-center gap-2 rounded-xl border border-haven-navy bg-white px-4 text-sm font-bold text-haven-navy"
+                onSent={() => { setChannel('MESSAGE'); if (!file.takenAt) void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.'); }} />}
               <button type="button" disabled={!!busy} onClick={() => void fileContact()} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Classer : réponse envoyée</button></>
             : file.source === 'REPORT'
-            ? <button type="button" onClick={() => onOpenReport(file.sourceId)} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Conclure le signalement</button>
+            ? <button type="button" aria-expanded={concluding} onClick={() => setConcluding(open => !open)} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Conclure le signalement</button>
             : <button type="button" disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Clôturer ce dossier ?', confirmLabel: 'Clôturer', consequences: [file.source === 'CONTACT' ? 'La demande de contact passe « traitée ».' : 'Le dossier passe dans « Clos » ; il reste dans l’historique.', 'Rien n’est envoyé automatiquement.'] })) void act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Dossier clôturé.'); }} className="min-h-11 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Clôturer</button>}
           {!file.escalation && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Prévenir le Principal', consequences: ['Les administrateurs Principal reçoivent un e-mail avec ce dossier.'], label: 'Pourquoi ?', confirmLabel: 'Prévenir' }); if (reason) void act('escalate', `/api/admin/support/${id}/action`, { type: 'ESCALATE', text: reason }, 'Principal prévenu.'); }} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">Prévenir le Principal</button>}
         </div>}
+        {canWrite && open && concluding && file.source === 'REPORT' && <section className="space-y-3 rounded-2xl border border-green-200 bg-green-50/50 p-4">
+          <h3 className="text-sm font-bold text-haven-ink">Conclure le signalement</h3>
+          <textarea value={conclusion} onChange={event => setConclusion(event.target.value)} rows={3} maxLength={2000} autoFocus placeholder="Ce qui a été constaté et décidé. Ex. : rappel à l’ordre du colocataire, la situation est revenue au calme." className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm" />
+          {file.memberIds[0] && <label className="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" checked={tellReporter} onChange={event => setTellReporter(event.target.checked)} className="mt-0.5 h-4 w-4 accent-haven-navy" />Envoyer aussi cette conclusion à {nameOf(file.memberIds[0])} dans sa messagerie Haven</label>}
+          <div className="flex flex-wrap gap-2">
+            {(['RESOLVED', 'DISMISSED'] as const).map(status => <button key={status} type="button" disabled={!!busy || conclusion.trim().length < 3} onClick={async () => {
+              setBusy(status);
+              try {
+                await call(`/api/admin/reports/${encodeURIComponent(file.sourceId)}/status`, { status, note: conclusion.trim() });
+                if (tellReporter && file.memberIds[0]) await call(`/api/admin/members/${encodeURIComponent(file.memberIds[0])}/chat`, { content: `À propos de votre signalement « ${file.title} »\n\n${conclusion.trim()}`, ...(file.bookingId ? { bookingId: file.bookingId } : {}) });
+                toast.success(status === 'RESOLVED' ? 'Signalement résolu, dossier clos.' : 'Signalement classé sans suite, dossier clos.');
+                onClose();
+              } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
+              finally { setBusy(''); }
+            }} className={status === 'RESOLVED' ? 'flex min-h-11 items-center gap-2 rounded-xl bg-green-600 px-4 text-sm font-bold text-white disabled:opacity-40' : 'min-h-11 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 disabled:opacity-40'}>{busy === status && <Loader2 size={16} className="animate-spin" />}{status === 'RESOLVED' ? 'Marquer résolu' : 'Classer sans suite'}</button>)}
+          </div>
+        </section>}
 
         <section className="space-y-2">
           <h3 className="text-sm font-bold text-haven-ink">Le problème</h3>
@@ -233,6 +313,8 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
               {canWrite && file.source !== 'FRAUD' && <AdminMessageMember compact memberId={member} memberName={nameOf(member)} subject={`À propos de votre dossier ${file.number}`} />}
             </span>)}
             {file.contactEmail && <span className="inline-flex items-center rounded-xl bg-gray-50 px-3 py-2 text-gray-700">{file.contactName} · {file.contactEmail}</span>}
+            {contact && !account && <span className="self-center text-xs text-gray-500">Aucun compte Haven à cette adresse : réponse par e-mail uniquement.</span>}
+            {account && <button type="button" onClick={() => onOpenMember(account.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Membre Haven : {account.firstName} {account.lastName}<ArrowUpRight size={13} /></button>}
             {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour<ArrowUpRight size={13} /></button>}
             {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du signalement<ArrowUpRight size={13} /></button>}
             {!file.memberIds.length && !file.contactEmail && !file.bookingId && <p className="text-sm text-gray-500">Aucune personne liée.</p>}
@@ -256,7 +338,7 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
 
         <section className="space-y-2">
           <h3 className="text-sm font-bold text-haven-ink">Historique</h3>
-          <ol className="space-y-2 border-l-2 border-gray-100 pl-4">{data!.timeline.map(item => <li key={item.id} className="text-sm">
+          <ol className="space-y-2 border-l-2 border-gray-100 pl-4">{[...data!.timeline].sort((a, b) => b.at.localeCompare(a.at)).map(item => <li key={item.id} className="text-sm">
             <p className="text-xs text-gray-400">{moment(item.at)} · {item.kind === 'NOTE' ? `Note de ${item.authorName}` : item.kind === 'MESSAGE_OUT' ? `Message de ${item.authorName} (Haven)` : item.kind === 'MESSAGE_IN' ? `Message de ${item.authorName}` : item.authorName}</p>
             <p className={`whitespace-pre-line ${item.kind === 'NOTE' ? 'rounded-lg bg-amber-50 p-2 text-gray-800' : item.kind.startsWith('MESSAGE') ? 'rounded-lg bg-gray-50 p-2 text-gray-800' : 'text-gray-600'}`}>{item.text}</p>
             {item.attachments && <AttachmentLinks items={item.attachments} path={attachment => `/api/admin/support/attachments/${attachment}`} />}

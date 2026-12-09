@@ -54,3 +54,13 @@ test('a certified check-out contradicting the report is flagged, and a paid-out 
   assert.match(texts, /réservé avant la caution/);
   assert.match(texts, /déjà partie/);
 });
+
+test('cleaning reports compare with the tenants who left the home the week before', async () => {
+  const { pickPreviousHomeStays, isCleaningIssue } = await import('./reportCase');
+  const stay = (id: string, roomId: string, startDate: string, endDate: string, status = 'CONFIRMED') => ({ id, roomId, startDate, endDate, status, paymentStatus: 'PAID' }) as never;
+  const current = { id: 'now', roomId: 'r1', startDate: '2026-12-09' };
+  const picked = pickPreviousHomeStays([stay('a', 'r2', '2026-12-01', '2026-12-08'), stay('b', 'r3', '2026-11-20', '2026-11-25'), stay('c', 'r1', '2026-12-01', '2026-12-08'), stay('d', 'r2', '2026-12-08', '2026-12-12'), stay('e', 'r3', '2026-12-03', '2026-12-09', 'CANCELLED')], current);
+  assert.deepEqual(picked.map(item => (item as { id: string }).id), ['a']);
+  assert.equal(isCleaningIssue({ supportCategory: 'Ménage / état du logement - Ménage non fait', description: '' }), true);
+  assert.equal(isCleaningIssue({ supportCategory: 'Arnaque / fraude', description: 'sale affaire' }), false);
+});

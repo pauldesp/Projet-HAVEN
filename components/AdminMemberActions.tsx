@@ -71,7 +71,7 @@ export function AdminMemberActions({ userId, status, suspendedUntil, canWrite }:
           className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${kind === 'BAN' ? 'border-red-100 text-haven-red' : 'border-gray-200 text-haven-ink'}`}>{busy === kind && <Loader2 size={14} className="mr-1 inline animate-spin" />}{SANCTION_LABELS[kind]}</button>)}
         {sanctioned && <button type="button" disabled={!!busy} onClick={() => void lift()} className="min-h-11 rounded-xl bg-haven-navy px-3 text-sm font-semibold text-white">Lever la sanction</button>}
       </div>}
-      {history && (history.length ? <ul className="space-y-1 text-sm">{history.map(item => <li key={item.id}><span className="text-gray-500">{day(item.at)} · {item.adminName} · </span>{item.kind === 'LIFTED' ? 'Sanction levée' : SANCTION_LABELS[item.kind]}{item.until ? ` (jusqu’au ${day(item.until)})` : ''} : {item.reason}</li>)}</ul>
+      {history && (history.length ? <ul className="space-y-1 text-sm">{[...history].sort((a, b) => String(b.at).localeCompare(String(a.at))).map(item => <li key={item.id}><span className="text-gray-500">{day(item.at)} · {item.adminName} · </span>{item.kind === 'LIFTED' ? 'Sanction levée' : SANCTION_LABELS[item.kind]}{item.until ? ` (jusqu’au ${day(item.until)})` : ''} : {item.reason}</li>)}</ul>
         : <p className="text-sm text-gray-500">Aucune sanction.</p>)}
       <p className="text-xs text-gray-500">Le recours passe par le support : l’avertissement ou la suspension ouvre un dossier dans « Mes demandes », où le membre peut répondre.</p>
     </div>

@@ -140,7 +140,15 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     for (const doc of openCases.docs) {
       const file = doc.data() as SupportCase;
       if (file.source === 'FRAUD' || file.source === 'SANCTION' || file.source === 'ALERT') continue;
-      if (!stillOpen.has(file.id)) { await doc.ref.update({ status: 'CLOSED', closedAt: at, lastActivityAt: at }); continue; }
+      if (!stillOpen.has(file.id)) {
+        // A report concluded from its own file: its conclusion is written in the file's history.
+        const settled = file.source === 'REPORT' ? (await db.collection('reports').doc(file.sourceId).get()).data() : undefined;
+        await db.runTransaction(async transaction => {
+          transaction.update(doc.ref, { status: 'CLOSED', closedAt: at, lastActivityAt: at });
+          if (settled) event(transaction, { caseId: file.id, kind: 'STATUS', text: `${settled.status === 'DISMISSED' ? 'Classé sans suite' : 'Signalement résolu'}${settled.adminNotes ? ` : ${String(settled.adminNotes).slice(0, 2000)}` : ''}`, authorId: String(settled.updatedBy || 'HAVEN'), authorName: 'Équipe Haven', at });
+        });
+        continue;
+      }
       if (!file.takenAt) {
         const source = file.source === 'REPORT' ? reports.docs.find(item => `REPORT_${item.id}` === file.id)?.data() : file.source === 'INCIDENT' ? incidents.docs.find(item => `INCIDENT_${item.id}` === file.id)?.data() : contacts.docs.find(item => `CONTACT_${item.id}` === file.id)?.data();
         const taken = file.source === 'REPORT' ? source?.status !== 'NEW' && (source?.updatedAt || at) : file.source === 'INCIDENT' ? source?.takenInChargeAt : source?.status === 'IN_PROGRESS' && at;

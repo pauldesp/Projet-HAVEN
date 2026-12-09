@@ -6,6 +6,7 @@ import type { PeriodStats } from '../services/growth';
 import type { Booking, Listing } from '../types';
 import { countNights } from '../services/stay';
 import { ExportButton } from './AdminListKit';
+import { AdminPeriodPicker } from './AdminPeriodPicker';
 
 /**
  * Lot 8: figures for a chosen period (week, month, year or free dates): Haven's fees, lodging collected, occupancy
@@ -45,9 +46,7 @@ export function AdminPeriodStats({ bookings, listings, includeTests }: { booking
     <div className="flex flex-wrap items-end justify-between gap-3">
       <h2 className="text-xl font-bold text-haven-ink">Chiffres</h2>
       <div className="flex flex-wrap items-end gap-2">
-        {(['WEEK', 'MONTH', 'YEAR'] as const).map(kind => <button key={kind} type="button" onClick={() => setPeriod(preset(kind))} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">{kind === 'WEEK' ? 'Semaine' : kind === 'MONTH' ? 'Mois' : 'Année'}</button>)}
-        <label className="text-xs font-semibold text-haven-ink">Du<input type="date" value={period.from} onChange={event => setPeriod({ ...period, from: event.target.value })} className="ml-1 h-11 rounded-xl border border-gray-200 px-2" /></label>
-        <label className="text-xs font-semibold text-haven-ink">au<input type="date" value={period.to} onChange={event => setPeriod({ ...period, to: event.target.value })} className="ml-1 h-11 rounded-xl border border-gray-200 px-2" /></label>
+        <AdminPeriodPicker value={period} onChange={setPeriod} />
       </div>
     </div>
     {error && <p className="text-sm text-red-600">{error}</p>}

@@ -26,7 +26,11 @@ export function useAdminInbox(): AdminInboxState {
   useEffect(() => {
     void reload();
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void reload(); }, 120_000);
-    return () => window.clearInterval(timer);
+    // As soon as the support queue changes (a file taken, concluded or filed), the overview follows.
+    const refresh = () => void reload();
+    window.addEventListener('haven-support-to-take', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('haven-support-to-take', refresh); window.removeEventListener('focus', refresh); };
   }, [reload]);
   const acknowledge = useCallback((ids: string[]) => {
     if (!ids.length) return;

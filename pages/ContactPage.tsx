@@ -1,5 +1,6 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import { Send, CheckCircle2, MessageSquare, HelpCircle, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { apiService } from '../services/api';
@@ -16,6 +17,15 @@ export const ContactPage: React.FC = () => {
     subject: '',
     message: ''
   });
+  // A signed-in member writes with their account address: the team recognises them and can answer in their Haven messages.
+  const { currentUser } = useAuth();
+  const accountEmail = currentUser?.role !== 'ADMIN' ? currentUser?.email || '' : '';
+  useEffect(() => {
+    if (!currentUser || !accountEmail) return;
+    setFormData(previous => ({ ...previous, email: accountEmail,
+      name: previous.name || `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim(),
+      phone: previous.phone || currentUser.phone || '' }));
+  }, [currentUser, accountEmail]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -137,10 +147,12 @@ export const ContactPage: React.FC = () => {
                   type="email"
                   required
                   value={formData.email}
+                  readOnly={Boolean(accountEmail)}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-haven-red/20 focus:border-haven-red transition-all"
+                  className={`w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-haven-red/20 focus:border-haven-red transition-all ${accountEmail ? 'text-gray-500' : ''}`}
                   placeholder="jean@exemple.fr"
                 />
+                {accountEmail && <p className="mt-1 text-xs text-gray-500">L’adresse de votre compte : nous pourrons aussi vous répondre dans vos messages Haven.</p>}
               </div>
             </div>
 

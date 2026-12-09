@@ -5,7 +5,7 @@ import { createRateGuard, mergeErrorGroup, prepareErrorReport, shouldAlert, type
 export const ERROR_RECORDS_PER_MINUTE = 20;
 
 /** alertsEnabled: false in development, where the shared database must not mail the team for local errors. */
-export function createErrorTracking(deps: { db: Firestore; notifyMail: () => void; alertsEnabled: boolean }) {
+export function createErrorTracking(deps: { db: Firestore; notifyMail: () => void; alertsEnabled: boolean; release?: string; environment?: string }) {
   const groups = deps.db.collection('error_reports');
   const outbox = deps.db.collection('reservation_mail_outbox');
   const alertTimes: number[] = [];
@@ -14,7 +14,7 @@ export function createErrorTracking(deps: { db: Firestore; notifyMail: () => voi
   /** Records one occurrence; never throws (error tracking must not create errors). */
   async function record(input: Partial<ErrorReportInput>) {
     try {
-      const report = prepareErrorReport(input);
+      const report = prepareErrorReport(input.source === 'SERVER' ? { ...input, release: input.release || deps.release, environment: input.environment || deps.environment } : input);
       if (!report || !writes.allow()) return;
       const at = new Date().toISOString();
       const hourAgo = Date.now() - 3600_000;

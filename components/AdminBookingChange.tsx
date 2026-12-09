@@ -233,7 +233,7 @@ export function BookingChangeHistory({ bookingId, refresh = 0 }: { bookingId: st
     void authenticatedFetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}/changes`).then(async response => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Historique indisponible.');
-      if (active) setItems(data.changes || []);
+      if (active) setItems([...(data.changes || [])].sort((a: ChangeHistoryItem, b: ChangeHistoryItem) => b.at.localeCompare(a.at)));
     }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Historique indisponible.'); });
     return () => { active = false; };
   }, [bookingId, refresh]);

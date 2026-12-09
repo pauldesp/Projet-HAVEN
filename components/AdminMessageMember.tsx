@@ -8,8 +8,10 @@ import { authenticatedFetch } from '../services/serverApi';
  * « Écrire » next to a member in any back-office file: the message goes to the member's conversation with Haven in
  * « Messages » (back-office section Messages), where the exchange continues, whatever the subject.
  */
-export function AdminMessageMember({ memberId, memberName, subject = '', bookingId, compact = false }: {
+export function AdminMessageMember({ memberId, memberName, subject = '', bookingId, compact = false, label = 'Écrire', buttonClassName, initialText = '', onSent }: {
   memberId: string; memberName: string; subject?: string; bookingId?: string; compact?: boolean;
+  /** Optional trigger wording and style (e.g. a main action in a support file), a first draft, and a callback once sent. */
+  label?: string; buttonClassName?: string; initialText?: string; onSent?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(subject);
@@ -25,14 +27,14 @@ export function AdminMessageMember({ memberId, memberName, subject = '', booking
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Message non envoyé.');
       toast.success(`Message envoyé à ${memberName}. La conversation se poursuit dans Messages.`);
-      setOpen(false); setText('');
+      setOpen(false); setText(''); onSent?.();
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Message non envoyé.'); }
     finally { setSending(false); }
   };
   return <>
-    <button type="button" onClick={event => { event.stopPropagation(); setTitle(subject); setOpen(true); }}
-      className={compact ? 'inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink hover:bg-gray-50' : 'inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/25'}>
-      <MessageSquare size={compact ? 12 : 15} aria-hidden="true" />Écrire
+    <button type="button" onClick={event => { event.stopPropagation(); setTitle(subject); if (!text) setText(initialText); setOpen(true); }}
+      className={buttonClassName || (compact ? 'inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink hover:bg-gray-50' : 'inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/25')}>
+      <MessageSquare size={compact ? 12 : 15} aria-hidden="true" />{label}
     </button>
     {open && createPortal(<div className="fixed inset-0 z-[140] flex items-center justify-center bg-haven-navy/50 p-4" onClick={() => !sending && setOpen(false)}>
       <section role="dialog" aria-modal="true" aria-labelledby="message-member-title" onClick={event => event.stopPropagation()} className="haven-dialog-panel w-full max-w-lg space-y-4 rounded-3xl bg-white p-6 text-haven-ink">

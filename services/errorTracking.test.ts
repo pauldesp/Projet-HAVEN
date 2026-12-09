@@ -63,3 +63,12 @@ test('base injoignable : les erreurs ne s’enregistrent pas en boucle jusqu’�
   } finally { console.error = originalError; }
   assert.equal(attempts, ERROR_RECORDS_PER_MINUTE);
 });
+
+test('an error points to the line of Haven code and says when it only comes from local development', async () => {
+  const { codeLocation, isDevelopmentTrace } = await import('./errorTracking');
+  const dev = `TypeError: x\n    at Object.useContext (http://host:3000/node_modules/.vite/deps/chunk-1.js)\n    at LoginPage (http://host:3000/pages/LoginPage.tsx:21:20)`;
+  assert.equal(codeLocation(dev), 'pages/LoginPage.tsx:21');
+  assert.equal(isDevelopmentTrace(dev), true);
+  assert.equal(codeLocation('Error: y\n    at handler (/app/Haven/services/supportServer.ts:120:5)'), 'services/supportServer.ts:120');
+  assert.equal(isDevelopmentTrace('Error: y\n    at https://havencoloc.fr/assets/index-abc.js:1:200'), false);
+});

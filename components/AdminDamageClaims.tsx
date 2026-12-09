@@ -1,5 +1,6 @@
 import { bookingReference } from '../services/bookingReference';
 import { openInViewer } from './AdminViewer';
+import { AdminMessageMember } from './AdminMessageMember';
 import { askConfirm } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -57,6 +58,10 @@ export function AdminDamageClaims({ name }: { name: (uid: string) => string }) {
           <p className={`text-xs font-semibold ${claim.status === 'CHARGE_FAILED' ? 'text-haven-red' : claim.status === 'SUBMITTED' ? 'text-amber-700' : 'text-gray-500'}`}>{DAMAGE_STATUS_LABELS[claim.status]}</p>
         </div>
         <p className="text-xs text-gray-500">Propriétaire : {name(claim.ownerId)} · Locataire : {name(claim.tenantId)} · départ le {shortDate(claim.stayEndDate)} · déclarée le {shortDate(claim.createdAt)} · {bookingReference({ id: claim.bookingId, reference: (claim as { bookingReference?: string }).bookingReference })}</p>
+        <div className="flex flex-wrap gap-2">
+          <AdminMessageMember compact memberId={claim.ownerId} memberName={name(claim.ownerId)} bookingId={claim.bookingId} label="Écrire au propriétaire" subject={`Caution : ${claim.listingTitle}`} />
+          <AdminMessageMember compact memberId={claim.tenantId} memberName={name(claim.tenantId)} bookingId={claim.bookingId} label="Écrire au locataire" subject={`Caution : ${claim.listingTitle}`} />
+        </div>
         <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3 text-gray-700">{claim.description}</p>
         <div className="flex flex-wrap gap-2">{claim.photos.map((photo, index) => <button key={index} type="button" onClick={() => openInViewer({ kind: 'FILE', title: `Pièce ${index + 1}`, url: photo })}><img src={photo} alt={`Pièce ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" /></button>)}</div>
         <p className="text-gray-700"><span className="font-semibold text-haven-ink">Réponse du locataire : </span>{claim.tenantResponse ? claim.tenantResponse.text : `pas encore de réponse (délai jusqu’au ${new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(damageResponseDeadline(claim)))}).`}</p>

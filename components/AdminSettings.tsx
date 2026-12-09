@@ -117,7 +117,7 @@ function Alerts({ canEdit }: { canEdit: boolean }) {
     </li>)}</ul>
     <button type="button" disabled={busy} onClick={() => void runTest()} className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">{busy && <Loader2 size={14} className="animate-spin" />}Tester toutes les règles</button>
     {test && (test.length ? <ul className="space-y-2 text-sm">{test.map((item, index) => <li key={index} className="rounded-xl bg-amber-50 p-3"><span className="font-semibold text-haven-ink">{item.title}</span><span className="block text-xs text-gray-600">{item.detail}</span></li>)}</ul> : <p className="text-sm text-green-700">Rien à signaler aujourd’hui.</p>)}
-    {data.runs.length > 0 && <div><h3 className="mb-1 text-sm font-bold text-haven-ink">Dernières exécutions</h3><ul className="space-y-1 text-xs text-gray-600">{data.runs.map(run => <li key={run.id}>{new Date(run.at).toLocaleString('fr-FR')} · {run.kind === 'DAILY' ? 'quotidienne' : 'horaire'} · {run.found} trouvé(s), {run.opened} nouveau(x) dossier(s)</li>)}</ul></div>}
+    {data.runs.length > 0 && <div><h3 className="mb-1 text-sm font-bold text-haven-ink">Dernières exécutions</h3><ul className="space-y-1 text-xs text-gray-600">{[...data.runs].sort((a, b) => String(b.at).localeCompare(String(a.at))).map(run => <li key={run.id}>{new Date(run.at).toLocaleString('fr-FR')} · {run.kind === 'DAILY' ? 'quotidienne' : 'horaire'} · {run.found} trouvé(s), {run.opened} nouveau(x) dossier(s)</li>)}</ul></div>}
   </div>;
 }
 

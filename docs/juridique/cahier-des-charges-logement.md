@@ -222,6 +222,8 @@ Le propriétaire doit communiquer clairement les règles applicables au logement
 
 Les règles doivent être cohérentes, raisonnables, compréhensibles et compatibles avec l’expérience locataire attendue sur Haven.
 
+Les animaux ne sont pas autorisés dans les logements proposés sur Haven. Le propriétaire ne peut pas prévoir de règle contraire dans son annonce.
+
 ## 16. Droit de contrôle de Haven
 
 Haven se réserve le droit :

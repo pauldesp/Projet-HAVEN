@@ -142,6 +142,6 @@ function Campaigns() {
         <button type="button" disabled={!ready || busy || !count} onClick={() => void send(false)} className="min-h-11 rounded-xl bg-haven-red px-4 text-sm font-bold text-white disabled:opacity-40">Envoyer</button>
       </div>
     </div>
-    {history.length > 0 && <ul className="space-y-1 text-sm">{history.map(item => <li key={item.id}><span className="text-gray-500">{String(item.sentAt).slice(0, 10)} · {item.sentBy} · </span>{item.subject} · {item.recipients} destinataire(s){item.service ? ' · service' : ''}</li>)}</ul>}
+    {history.length > 0 && <ul className="space-y-1 text-sm">{[...history].sort((a, b) => String(b.sentAt).localeCompare(String(a.sentAt))).map(item => <li key={item.id}><span className="text-gray-500">{String(item.sentAt).slice(0, 10)} · {item.sentBy} · </span>{item.subject} · {item.recipients} destinataire(s){item.service ? ' · service' : ''}</li>)}</ul>}
   </div>;
 }

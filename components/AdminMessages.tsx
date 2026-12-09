@@ -12,7 +12,7 @@ import type { User } from '../types';
  * question, a reminder, a follow-up). The member reads and answers from « Messages » in their space. Support files
  * (reports, contacts, alerts) are handled in Support; this is only for talking with people.
  */
-type ThreadMessage = { id: string; memberId: string; senderId: string; receiverId: string; content: string; timestamp: string; isRead: boolean; authorName?: string };
+type ThreadMessage = { id: string; memberId: string; senderId: string; receiverId: string; content: string; timestamp: string; isRead: boolean; authorName?: string; authorId?: string };
 
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
@@ -73,14 +73,14 @@ export function AdminMessages({ users, messages, canWrite, onOpenMember }: { use
       </ul>
     </aside>
     <div className={`min-w-0 flex-1 ${openId ? 'flex' : 'hidden md:flex'}`}>
-      {open ? <Thread key={open.memberId} memberId={open.memberId} name={nameOf(open.memberId)} list={open.list} canWrite={canWrite} onBack={() => setOpenId(null)} onOpenMember={onOpenMember} />
+      {open ? <Thread key={open.memberId} users={users} memberId={open.memberId} name={nameOf(open.memberId)} list={open.list} canWrite={canWrite} onBack={() => setOpenId(null)} onOpenMember={onOpenMember} />
         : <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-gray-400"><MessageSquare size={40} strokeWidth={1.5} /><p className="text-sm">Choisissez une conversation, ou écrivez à un membre.</p></div>}
     </div>
     {composing && <MemberPicker users={users} onClose={() => setComposing(false)} onPick={id => { setComposing(false); setOpenId(id); }} />}
   </section>;
 }
 
-function Thread({ memberId, name, list, canWrite, onBack, onOpenMember }: { memberId: string; name: string; list: ThreadMessage[]; canWrite: boolean; onBack: () => void; onOpenMember: (id: string) => void }) {
+function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }: { users: User[]; memberId: string; name: string; list: ThreadMessage[]; canWrite: boolean; onBack: () => void; onOpenMember: (id: string) => void }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -112,7 +112,7 @@ function Thread({ memberId, name, list, canWrite, onBack, onOpenMember }: { memb
           return <div key={message.id} className={`flex ${fromHaven ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 shadow-sm ${fromHaven ? 'rounded-br-md bg-haven-navy text-white' : 'rounded-bl-md bg-white text-haven-ink'}`}>
               <p className="whitespace-pre-line text-sm">{message.content}</p>
-              <p className={`mt-1 text-right text-[10px] ${fromHaven ? 'text-white/60' : 'text-gray-400'}`}>{fromHaven ? `${message.authorName || 'Haven'} · ` : ''}{time}{fromHaven && message.isRead ? ' · lu' : ''}</p>
+              <p className={`mt-1 text-right text-[10px] ${fromHaven ? 'text-white/60' : 'text-gray-400'}`}>{fromHaven ? `${(author => author ? `${author.firstName} ${author.lastName}`.trim() : message.authorName || 'Haven')(users.find(user => user.id === message.authorId))} · ` : ''}{time}{fromHaven && message.isRead ? ' · lu' : ''}</p>
             </div>
           </div>;
         })}
@@ -122,8 +122,7 @@ function Thread({ memberId, name, list, canWrite, onBack, onOpenMember }: { memb
     {canWrite && <footer className="border-t border-gray-100 bg-white p-3">
       <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-2xl border border-gray-200 p-2">
         <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={Math.min(6, Math.max(1, draft.split('\n').length))} maxLength={4999}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }}
-          placeholder={`Écrire à ${name}… (Entrée pour envoyer)`} className="max-h-40 min-h-[2.5rem] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none" />
+          placeholder={`Écrire à ${name}…`} className="max-h-40 min-h-[2.5rem] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none" />
         <button type="button" disabled={!draft.trim() || sending} onClick={() => void send()} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-haven-navy text-white disabled:opacity-30">{sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</button>
       </div>
       <p className="mx-auto mt-1 max-w-2xl text-[11px] text-gray-400">{name} le lit dans « Messages », dans son espace.</p>

@@ -12,6 +12,8 @@ import type { CaseMember, CaseStay, ReportCase } from '../services/reportCase';
 import { authenticatedFetch } from '../services/serverApi';
 import { formatEuros } from '../services/money';
 import { inventoryDocumentHtml } from '../services/inventoryDocument';
+import { isCleaningIssue } from '../services/reportCase';
+import { SupportFollowUp } from './AdminSupport';
 import { settlementLabel } from '../services/stripeConnect';
 import { prepareImageForStorage } from '../services/images';
 import { DAMAGE_DEPOSIT_POLICY, DAMAGE_STATUS_LABELS } from '../services/damageDeposit';
@@ -87,6 +89,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [conclusion, setConclusion] = useState('');
+  const [tellReporter, setTellReporter] = useState(true);
   const [claimAmount, setClaimAmount] = useState('');
   const [claimOpen, setClaimOpen] = useState(false);
 
@@ -109,7 +112,11 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
     finally { setBusy(''); }
   };
-  const close = (status: ReportStatus) => run(status, async () => onStatus?.(status, conclusion.trim()), status === 'RESOLVED' ? 'Signalement résolu.' : status === 'DISMISSED' ? 'Signalement classé.' : 'Examen en cours.');
+  const close = (status: ReportStatus) => run(status, async () => {
+    await onStatus?.(status, conclusion.trim());
+    if (status !== 'INVESTIGATING' && tellReporter && file?.reporter) await call(`/api/admin/members/${encodeURIComponent(file.reporter.id)}/chat`, { content: `À propos de votre signalement « ${file.report?.supportCategory || 'signalement'} »\n\n${conclusion.trim()}`, ...(file.stay ? { bookingId: file.stay.booking.id } : {}) });
+    window.dispatchEvent(new Event('haven-support-reload'));
+  }, status === 'RESOLVED' ? 'Signalement résolu.' : status === 'DISMISSED' ? 'Signalement classé.' : 'Examen en cours.');
   const hold = async () => {
     const reason = await askText({ title: 'Bloquer le versement', consequences: ['Le versement de ce séjour au propriétaire est suspendu jusqu’au déblocage.', 'Le locataire n’est ni débité ni remboursé par ce blocage.', 'Le motif est inscrit au journal des actions.'], label: 'Motif', defaultValue: `Signalement à l’arrivée : ${file?.report?.supportCategory || 'examen en cours'}`, minLength: 3, multiline: true, confirmLabel: 'Bloquer', danger: true });
     if (reason && file?.stay) void run('hold', () => call(`/api/admin/settlements/${file.stay!.booking.id}/hold`, { hold: true, reason }), 'Versement bloqué.');
@@ -126,6 +133,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
   };
 
   const report = file?.report;
+  const cleaning = isCleaningIssue(report || null);
   const closed = report && ['RESOLVED', 'DISMISSED'].includes(report.status);
   const claimCents = Math.round(Number(claimAmount.replace(',', '.')) * 100);
   return <div className="fixed inset-0 z-[90] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
@@ -133,6 +141,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
       <header className="flex items-center justify-between gap-4 border-b border-gray-100 p-5">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-wide text-haven-red">{reportId ? 'Dossier du signalement' : 'Dossier du séjour'}{file?.stay?.booking ? ` · ${bookingReference(file.stay.booking)}` : ''}</p>
+          {report && onStatus && !['RESOLVED', 'DISMISSED'].includes(report.status) && <button type="button" onClick={() => document.getElementById('report-conclusion')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="float-right mr-2 mt-1 rounded-xl border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-bold text-green-800">Conclure ↓</button>}
           <h2 className="truncate text-xl font-bold text-haven-ink">{report ? `${report.supportCategory || report.reason}` : file?.stay ? `${file.stay.booking.listingTitle || file.listing?.title || 'Séjour'}${file.stay.booking.roomName ? ` · ${file.stay.booking.roomName}` : ''}` : 'Chargement…'}</h2>
         </div>
         <button type="button" aria-label="Fermer le dossier" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={20} /></button>
@@ -147,6 +156,16 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
             {!!report.photos?.length && <div className="mt-3 flex flex-wrap gap-2">{report.photos.map((photo, index) => <button key={index} type="button" onClick={() => openInViewer({ kind: 'FILE', title: `Photo ${index + 1} du signalement`, url: photo })}><img src={photo} alt={`Photo ${index + 1} du signalement`} className="h-28 w-28 rounded-xl object-cover" /></button>)}</div>}
             {report.adminNotes && <p className="mt-3 text-sm text-gray-600"><span className="font-semibold text-haven-ink">Note Haven : </span>{report.adminNotes}</p>}
           </Section>}
+          {reportId && <Section icon={<History size={16} />} title="Suivi du dossier"><SupportFollowUp caseId={`REPORT_${reportId}`} /></Section>}
+          {cleaning && file.stay && <Section icon={<ClipboardCheck size={16} />} title="À comparer : sorties d’avant / entrée signalée">
+            <div className="space-y-4">
+              {file.previousStay && <div className="rounded-xl border border-gray-100 p-3"><StayBlock stay={file.previousStay} label={`Locataire précédent dans la chambre · ${[file.previousStay.tenant?.firstName, file.previousStay.tenant?.lastName].filter(Boolean).join(' ') || 'inconnu'}`} /></div>}
+              {(file.previousHomeStays || []).map(item => <div key={item.booking.id} className="rounded-xl border border-gray-100 p-3"><StayBlock stay={item} label={`Parti d’une autre chambre · ${[item.tenant?.firstName, item.tenant?.lastName].filter(Boolean).join(' ') || 'inconnu'}`} /></div>)}
+              {!file.previousStay && !(file.previousHomeStays || []).length && <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">Aucun locataire Haven n’est parti de ce logement dans les 7 jours avant cette arrivée : la préparation du logement relevait du propriétaire.</p>}
+              <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3"><StayBlock stay={file.stay} label={`Arrivée signalée · ${[file.stay.tenant?.firstName, file.stay.tenant?.lastName].filter(Boolean).join(' ') || 'locataire'}`} /></div>
+              <p className="text-xs text-gray-500">Ouvrez l’état des lieux de sortie du ou des locataires précédents et l’état des lieux d’entrée signalé : les photos et commentaires datés permettent de savoir qui a laissé le logement dans cet état.</p>
+            </div>
+          </Section>}
           {!!file.related.length && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{report ? 'Aussi sur ce séjour' : 'Sur ce séjour'} : {file.related.map(item => `${item.kind === 'INCIDENT' ? 'incident' : 'signalement'} « ${item.title} » (${STATUS[item.status] || item.status})`).join(' · ')}</p>}
 
           <Section icon={<UserRound size={16} />} title="Personnes">
@@ -156,11 +175,23 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
                 : <Person label="Locataire" member={file.stay?.tenant || null} onOpen={onOpenMember} subject={file.listing ? `Votre séjour à ${file.listing.title}` : 'Votre séjour'} bookingId={file.stay?.booking.id} />}
               <Person label="Propriétaire" member={file.owner} onOpen={onOpenMember} subject={file.listing ? `Votre logement ${file.listing.title}` : 'Votre logement'} bookingId={file.stay?.booking.id} />
             </div>
+            {!!file.reported?.length && <>
+              <p className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-widest text-haven-red">{file.reported.length > 1 ? 'Personnes signalées' : 'Personne signalée'} · ne citez pas l’auteur du signalement</p>
+              <div className="grid gap-3 sm:grid-cols-2">{file.reported.map(person => <Person key={person.id} label="Signalé par le locataire" member={person} onOpen={onOpenMember} subject="Votre séjour avec Haven" />)}</div>
+            </>}
+            {!!file.housemates?.filter(person => !file.reported?.some(item => item.id === person.id)).length && <>
+              <p className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-widest text-gray-400">Colocataires présents pendant ce séjour</p>
+              <div className="grid gap-3 sm:grid-cols-2">{file.housemates.filter(person => !file.reported?.some(item => item.id === person.id)).map(person => <Person key={person.id} muted label={`${person.roomName} · ${day(person.startDate)} → ${day(person.endDate)}`} member={person} onOpen={onOpenMember} subject="Votre séjour avec Haven" />)}</div>
+            </>}
             {file.previousStay && <>
               <p className="mb-2 mt-5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-gray-400"><History size={12} aria-hidden="true" />Avant ce séjour, dans la même chambre</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Person muted label={`Locataire précédent · parti le ${day(file.previousStay.booking.endDate)}`} member={file.previousStay.tenant} onOpen={onOpenMember} subject={file.listing ? `Votre séjour à ${file.listing.title}` : 'Votre séjour précédent'} bookingId={file.previousStay.booking.id} />
               </div>
+            </>}
+            {!!file.previousHomeStays?.length && <>
+              <p className="mb-2 mt-5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-gray-400"><History size={12} aria-hidden="true" />Partis d’une autre chambre juste avant</p>
+              <div className="grid gap-3 sm:grid-cols-2">{file.previousHomeStays.map(item => <Person key={item.booking.id} muted label={`${item.booking.roomName || 'Autre chambre'} · parti le ${day(item.booking.endDate)}`} member={item.tenant} onOpen={onOpenMember} subject={file.listing ? `Votre séjour à ${file.listing.title}` : 'Votre séjour précédent'} bookingId={item.booking.id} />)}</div>
             </>}
           </Section>
 
@@ -173,14 +204,14 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
             </div>
           </Section>}
 
-          <Section icon={<ClipboardCheck size={16} />} title="Séjours et états des lieux">
+          {file.stay && <Section icon={<ClipboardCheck size={16} />} title="Séjours et états des lieux">
             <div className="space-y-4">
               {file.previousStay ? <StayBlock stay={file.previousStay} label="Séjour précédent" /> : <p className="text-sm text-gray-500">Aucun séjour Haven avant celui-ci dans cette chambre.</p>}
               {file.previousStay?.damageClaim && <p className="text-xs text-gray-600">Caution du locataire précédent : {DAMAGE_STATUS_LABELS[file.previousStay.damageClaim.status]} ({formatEuros(file.previousStay.damageClaim.requestedCents / 100)} demandés).</p>}
               {file.stay && <StayBlock stay={file.stay} label={report ? 'Séjour signalé' : 'Ce séjour'} />}
               {file.settlement && <p className="text-xs text-gray-600">Versement au propriétaire : {settlementLabel(file.settlement.state).replace('votre solde', 'son solde').replace('Compte Stripe à compléter', 'Son compte Stripe est à compléter')} · {formatEuros(file.settlement.amountCents / 100)}{file.settlement.adminHold ? ` · bloqué (${file.settlement.holdReason || 'sans motif'})` : ''}</p>}
             </div>
-          </Section>
+          </Section>}
 
           {file.stay?.booking.seriesId && bookings.length > 0 && <Section icon={<Repeat size={16} />} title={`Série de ${file.stay.booking.seriesCount} séjours`}>
             <SeriesStays booking={file.stay.booking} bookings={bookings} onModify={stay => setChanging(stay)} onOpen={id => onOpenBooking?.(id)} />
@@ -211,10 +242,10 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
               <button type="button" disabled={!(claimCents >= 100 && claimCents <= DAMAGE_DEPOSIT_POLICY.amountCents) || !report?.photos?.length || busy === 'claim'} onClick={openClaim} className="flex min-h-11 items-center gap-2 rounded-xl bg-haven-navy px-4 font-bold text-white disabled:opacity-40">{busy === 'claim' && <Loader2 size={16} className="animate-spin" />}Ouvrir la demande</button>
               {!report?.photos?.length && <p className="text-xs text-haven-red">Le signalement n’a pas de photo : demandez-en une au locataire ou au propriétaire.</p>}
             </div>}
-            {report && onStatus && !closed && <div className="mt-4 space-y-2">
+            {report && onStatus && !closed && <div id="report-conclusion" className="mt-4 space-y-2">
               <label className="block text-sm font-semibold text-haven-ink">Conclusion (enregistrée au journal)<textarea value={conclusion} onChange={event => setConclusion(event.target.value)} rows={3} maxLength={2000} placeholder="Ex. : ménage refait par le propriétaire le jour même, demande ouverte sur la caution du locataire précédent." className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-normal" /></label>
               <div className="flex flex-wrap gap-2">
-                {report.status === 'NEW' && <button type="button" disabled={!!busy} onClick={() => void close('INVESTIGATING')} className="min-h-11 rounded-xl bg-amber-600 px-4 text-sm font-bold text-white">Prendre en charge</button>}
+                {file.reporter && <label className="flex w-full items-start gap-2 text-sm text-gray-700"><input type="checkbox" checked={tellReporter} onChange={event => setTellReporter(event.target.checked)} className="mt-0.5 h-4 w-4 accent-haven-navy" />Envoyer aussi cette conclusion à {file.reporter.firstName} dans sa messagerie Haven</label>}
                 <button type="button" disabled={!!busy || conclusion.trim().length < 3} onClick={() => void close('RESOLVED')} className="min-h-11 rounded-xl bg-green-600 px-4 text-sm font-bold text-white disabled:opacity-40">Marquer résolu</button>
                 <button type="button" disabled={!!busy || conclusion.trim().length < 3} onClick={() => void close('DISMISSED')} className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-gray-600 disabled:opacity-40">Classer sans suite</button>
               </div>

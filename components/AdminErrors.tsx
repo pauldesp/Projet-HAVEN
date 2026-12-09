@@ -6,6 +6,14 @@ import { explainError, pageLabel } from '../services/errorExplain';
 
 const when = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
+/** Everything needed to find the cause, in one block to paste in a message (no personal data: it is masked at recording). */
+export function errorSummary(item: ErrorGroup) {
+  return [`Erreur Haven ${item.id} (${item.source === 'CLIENT' ? 'site' : 'serveur'}, ${item.environment === 'development' ? 'développement' : item.environment || 'environnement inconnu'})`,
+    `Message : ${item.message}`, item.context && `Contexte : ${item.context}`, item.path && `Page : ${item.path}`, item.where && `Code : ${item.where}`,
+    item.release && `Version : ${item.release}`, item.browser && `Navigateur : ${item.browser}`, `Occurrences : ${item.count} (première ${item.firstAt}, dernière ${item.lastAt})`,
+    item.stack && `Trace :\n${item.stack}`].filter(Boolean).join('\n');
+}
+
 /** Unexpected errors seen on the site and on the server, grouped; the team marks them resolved once fixed. */
 export function AdminErrors() {
   const [errors, setErrors] = useState<ErrorGroup[] | null>(null);
@@ -52,10 +60,20 @@ export function AdminErrors() {
               <p className="mt-2 text-gray-700">{advice.what}</p>
               <p className="mt-1 text-gray-600"><span className="font-semibold text-haven-ink">Pour le visiteur : </span>{advice.impact}</p>
               <p className="mt-1 text-gray-600"><span className="font-semibold text-haven-ink">À faire : </span>{advice.todo}</p>
+              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-600">
+                {item.environment === 'development' && <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-gray-700">Développement · n’existe pas sur le site en ligne</span>}
+                <span>Référence <strong className="font-mono">{item.id}</strong></span>
+                {item.where && <span>Code : <strong className="font-mono">{item.where}</strong></span>}
+                {item.path && <span>Page : <span className="font-mono">{item.path}</span></span>}
+                {item.release && <span>Version : <span className="font-mono">{item.release}</span></span>}
+              </p>
               <p className="mt-2 break-words font-mono text-[11px] text-gray-400">{item.message}{item.context ? ` · ${item.context}` : ''}{open !== item.id && item.stack ? ' · détails techniques en cliquant' : ''}</p>
             </>; })()}
           </button>
+          <div className="flex shrink-0 flex-wrap gap-2 sm:flex-col">
+          <button type="button" onClick={() => void navigator.clipboard.writeText(errorSummary(item)).then(() => toast.success('Détails copiés : collez-les dans votre message à Claude.'), () => toast.error('Copie impossible : faites plutôt une capture d’écran.'))} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Copier les détails</button>
           <button type="button" onClick={() => void resolve(item.id, item.status === 'OPEN')} className="min-h-11 shrink-0 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">{item.status === 'OPEN' ? 'Marquer résolue' : 'Rouvrir'}</button>
+          </div>
         </div>
         {open === item.id && item.stack && <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-gray-50 p-3 text-xs text-gray-600">{item.stack}</pre>}
       </li>)}

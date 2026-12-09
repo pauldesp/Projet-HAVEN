@@ -110,7 +110,7 @@ Le remboursement est effectué sur la carte utilisée, sous 5 à 10 jours selon 
 
 - occuper la chambre réservée paisiblement, seul (sauf mention contraire de l'annonce), et respecter les autres colocataires, le voisinage et les **règles de la maison** ;
 - ne pas sous-louer ni prêter sa chambre, ni céder sa réservation ;
-- ne pas organiser de fête ni d'événement, ne pas fumer ni introduire d'animal si l'annonce l'interdit ;
+- ne pas organiser de fête ni d'événement, ne pas fumer si l'annonce l'interdit, et ne jamais introduire d'animal dans le logement ;
 - utiliser les parties communes et les équipements avec soin, et ranger et nettoyer derrière soi (vaisselle, cuisine, salle de bain, déchets et tri) ;
 - signaler sans délai tout dommage, panne ou problème depuis « Mes séjours › Incident / signalement ».
 

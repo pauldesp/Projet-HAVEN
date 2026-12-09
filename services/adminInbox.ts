@@ -38,8 +38,9 @@ const addDays = (iso: string | undefined, days: number) => iso ? new Date(Date.p
 
 export function buildTasks(sources: InboxSources, role: AdminRole | null, now = Date.now()): InboxTask[] {
   const tasks: InboxTask[] = [];
-  for (const report of sources.reports) {
-    const fresh = report.status === 'NEW';
+  // A report already taken in charge is followed in Support › En cours: it is not « to handle now » any more.
+  for (const report of sources.reports.filter(item => item.status === 'NEW')) {
+    const fresh = true;
     tasks.push({ id: `REPORT_${report.id}`, priority: fresh ? 'URGENT' : 'HIGH', nature: 'Signalement', title: fresh ? 'Nouveau signalement à prendre en charge' : 'Signalement en cours', detail: report.subject, dueAt: addDays(report.createdAt, fresh ? 1 : 3), section: 'REPORTS', targetId: report.id });
   }
   for (const item of sources.failedInstallments) tasks.push({ id: `INSTALLMENT_${item.bookingId}`, priority: 'URGENT', nature: 'Prélèvement', title: `Prélèvement en échec (${item.attempts} tentative${item.attempts > 1 ? 's' : ''})`, detail: item.title, dueAt: addDays(item.dueDate, 5), section: 'FINANCES', targetId: item.bookingId });
@@ -50,6 +51,8 @@ export function buildTasks(sources: InboxSources, role: AdminRole | null, now = 
   for (const item of sources.transfersToReview) tasks.push({ id: `TRANSFER_${item.bookingId}`, priority: 'HIGH', nature: 'Versement', title: 'Versement au propriétaire à vérifier', detail: item.title, section: 'FINANCES', targetId: item.bookingId });
   for (const request of sources.taxRequests) {
     const late = now >= Date.parse(request.deadlineAt);
+    // Waiting for the owner's answer (reminders are automatic): nothing to do for Haven until the deadline passes.
+    if (!late) continue;
     tasks.push({ id: `TAX_${request.ownerId}`, priority: late ? 'HIGH' : 'NORMAL', nature: 'Fiscalité', title: late ? 'Versements suspendus : informations fiscales manquantes' : 'Informations fiscales attendues', detail: request.name, dueAt: request.deadlineAt, section: 'FINANCES', targetId: request.ownerId });
   }
   for (const contact of sources.contacts) tasks.push({ id: `CONTACT_${contact.id}`, priority: 'NORMAL', nature: 'Contact', title: 'Message à traiter', detail: contact.name, dueAt: addDays(contact.createdAt, 2), section: 'CONTACTS', targetId: contact.id });

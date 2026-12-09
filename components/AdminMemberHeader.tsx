@@ -1,5 +1,5 @@
 import { Check, Clock, Mail, Phone, IdCard, House, Send, XCircle } from 'lucide-react';
-import { UserRole, type User } from '../types';
+import { UserRole, type User, type Booking } from '../types';
 import { AdminMessageMember } from './AdminMessageMember';
 
 /**
@@ -100,4 +100,15 @@ export function bookingStatusChip(status: string) {
   };
   const chip = known[status] || { label: status, tone: 'gray' as Tone };
   return <span className={`inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ring-1 ${TONES[chip.tone]}`}>{chip.label}</span>;
+}
+
+/** One line under a cancelled stay: when, by whom, why, and what was refunded. */
+export function bookingCancellationLine(booking: Pick<Booking, 'cancellation'>) {
+  const c = booking.cancellation;
+  if (!c?.cancelledAt) return null;
+  const when = new Date(c.cancelledAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const who = { TENANT: 'par le locataire', OWNER: 'par le propriétaire', HAVEN: 'par Haven' }[c.cancelledBy] || '';
+  const refund = c.refundStatus === 'NOT_REQUIRED' ? 'rien à rembourser'
+    : `${c.refundAmount.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} remboursés (${c.refundPercent} %)${c.refundStatus === 'PENDING' ? ', en cours' : c.refundStatus === 'FAILED' ? ', échec du remboursement' : ''}`;
+  return <p className="mt-1 text-xs text-red-700">Annulée le {when} {who} · {refund}{c.reason ? <span className="block text-gray-500">« {c.reason} »</span> : null}</p>;
 }

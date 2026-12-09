@@ -8,6 +8,9 @@ export const havenThreadKey = (memberId: string) => `haven_${memberId}`;
 export const isHavenThreadKey = (key: string | undefined) => typeof key === 'string' && key.startsWith('haven_');
 export const memberOfThread = (key: string) => key.replace(/^haven_/, '');
 
+/** Members only see the first name of the team member who writes (« Paul · équipe Haven »), never the full name. */
+export const teamFirstName = (fullName: string) => fullName.trim().split(/\s+/)[0] || 'Haven';
+
 export function havenThreadMessage(input: { id: string; memberId: string; fromHaven: boolean; content: string; authorId: string; authorName: string; at: string }) {
   const content = input.content.trim();
   if (content.length < 1 || content.length >= 5000) throw new Error('Le message doit contenir entre 1 et 4 999 caractères.');

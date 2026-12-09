@@ -25,7 +25,7 @@ export function explainError(message: string, source: 'CLIENT' | 'SERVER' | stri
     impact: 'Le visiteur a vu une page incomplète ou une erreur ; recharger la page suffit en général.',
     todo: 'Rien à corriger si cela reste rare après une mise en ligne. Si elle revient souvent, signalez-la.',
   };
-  if (/dispatcher\.use|invalid hook call|null is not an object \(evaluating '.*use(State|Context|Ref|Effect)/i.test(text)) return {
+  if (/dispatcher\.use|invalid hook call|null is not an object \(evaluating '.*use(State|Context|Ref|Effect)|reading 'use(State|Context|Ref|Effect|Memo|Callback|Reducer)'/i.test(text)) return {
     kind: 'UPDATE', title: 'Page restée ouverte pendant une mise à jour',
     what: 'Le navigateur mélangeait l’ancienne et la nouvelle version du site (fréquent pendant le développement ou juste après une mise en ligne).',
     impact: 'L’écran du visiteur s’est figé ou affiché en erreur ; un rechargement règle le problème.',

@@ -37,10 +37,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
-import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip } from '../components/AdminMemberHeader';
+import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip, bookingCancellationLine } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
-import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -619,7 +619,7 @@ export const AdminDashboard: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
   // Haven ↔ member conversations, live: the « Messages » section and its unread badge.
   const havenThreads = useHavenThreads();
-  const supportToTake = useSupportToTake();
+  const supportCounts = useSupportToTake();
   /** Opens a section from a tile, a task or a notification, with the filter that shows what is waiting. */
   const openSection = (section: string, fromInbox = false) => {
     if (section === 'LISTINGS') setListingFilters(prev => ({ ...prev, status: 'PENDING' }));
@@ -633,7 +633,7 @@ export const AdminDashboard: React.FC = () => {
   const allAdminTabs: { id: typeof activeTab; label: string; icon: typeof Home; group: string; count?: number }[] = [
     { id: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage' },
     { id: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage' },
-    { id: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage' },
+    { id: 'FINANCES', label: 'Finances', icon: Euro, group: 'Pilotage' },
     { id: 'OVERVIEW', label: 'Stats', icon: BarChart3, group: 'Pilotage' },
     { id: 'AUDIENCE', label: 'Audience', icon: Eye, group: 'Pilotage' },
     { id: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage' },
@@ -660,15 +660,15 @@ export const AdminDashboard: React.FC = () => {
   const adminTabs = allAdminTabs.filter(tab => roleCan(myRole, TAB_PERMISSION[tab.id] || 'governance'));
   // Simplified menu (Paul, 5 Dec 2026): 12 entries; related screens become tabs inside one entry.
   type Tab = typeof activeTab;
-  const MENU: { key: string; label: string; icon: typeof Home; group: string; tabs: { id: Tab; label: string }[]; count?: number }[] = [
+  const MENU: { key: string; label: string; icon: typeof Home; group: string; tabs: { id: Tab; label: string; count?: number }[]; count?: number }[] = [
     { key: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage', tabs: [{ id: 'HOME', label: 'Vue d’ensemble' }] },
     { key: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage', tabs: [{ id: 'BOOKINGS', label: 'Réservations' }] },
-    { key: 'FINANCES', label: 'Finances', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'FINANCES', label: 'Finances' }] },
+    { key: 'FINANCES', label: 'Finances', icon: Euro, group: 'Pilotage', tabs: [{ id: 'FINANCES', label: 'Finances' }] },
     { key: 'STATS', label: 'Statistiques', icon: BarChart3, group: 'Pilotage', tabs: [{ id: 'OVERVIEW', label: 'Chiffres' }, { id: 'AUDIENCE', label: 'Audience' }, { id: 'MARGINS', label: 'Prévisions et marges' }] },
     { key: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'GROWTH', label: 'Croissance' }] },
     { key: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue', tabs: [{ id: 'LISTINGS', label: 'Annonces' }], count: pendingListings.length },
     { key: 'USERS', label: 'Membres', icon: Users, group: 'Catalogue', tabs: [{ id: 'USERS', label: 'Membres' }], count: pendingUsers.length },
-    { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'À traiter par Haven' }, { id: 'INCIDENTS', label: 'Gérés par les propriétaires' }, { id: 'MESSAGES', label: unreadForHaven(havenThreads) ? `Messages (${unreadForHaven(havenThreads)})` : 'Messages' }], count: supportToTake + unreadForHaven(havenThreads) },
+    { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'À traiter par Haven', count: supportCounts.open }, { id: 'INCIDENTS', label: 'Gérés par les propriétaires' }, { id: 'MESSAGES', label: 'Messages', count: unreadForHaven(havenThreads) }], count: supportCounts.toTake + unreadForHaven(havenThreads) },
     { key: 'MONITORING', label: 'Surveillance', icon: AlertCircle, group: 'À traiter', tabs: [{ id: 'MONITORING', label: 'Surveillance' }] },
     { key: 'ARTICLES', label: 'Articles', icon: Newspaper, group: 'Contenu', tabs: [{ id: 'ARTICLES', label: 'Articles' }] },
     { key: 'REVIEWS', label: 'Avis', icon: MessageSquare, group: 'Contenu', tabs: [{ id: 'MODERATION', label: 'Avis publiés' }, { id: 'PLATFORM_FEEDBACK', label: 'Avis sur Haven' }] },
@@ -729,7 +729,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
         {activeEntry && activeEntry.tabs.length > 1 && <nav aria-label={`Onglets ${activeEntry.label}`} className="mb-6 flex flex-wrap gap-2">
           {activeEntry.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-            className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${activeTab === tab.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink'}`}>{tab.label}</button>)}
+            className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${activeTab === tab.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink'}`}>{tab.label}{!!tab.count && <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${activeTab === tab.id ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{tab.count}</span>}</button>)}
         </nav>}
 
         <div className="space-y-8 animate-fade-in-up">
@@ -1744,7 +1744,8 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                               <div>
                                 <p className="font-bold text-haven-ink text-sm">{listings.find(listing => listing.id === booking.listingId)?.title || `Réservation #${booking.id.slice(-6)}`}</p>
-                                <p className="text-xs text-gray-500">Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
+                                <p className="text-xs text-gray-500">{booking.reference ? `${booking.reference} · ` : ''}Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
+                                {bookingCancellationLine(booking)}
                               </div>
                             </div>
                             {bookingStatusChip(booking.status)}
@@ -1772,7 +1773,8 @@ export const AdminDashboard: React.FC = () => {
                                 </div>
                                 <div>
                                   <p className="font-bold text-haven-ink text-sm">{(() => { const tenant = users.find(member => member.id === booking.tenantId); return tenant ? `${tenant.firstName} ${tenant.lastName}` : `Locataire #${booking.tenantId.slice(-6)}`; })()}</p>
-                                  <p className="text-xs text-gray-500">Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
+                                  <p className="text-xs text-gray-500">{booking.reference ? `${booking.reference} · ` : ''}Du {new Date(booking.startDate).toLocaleDateString('fr-FR')} au {new Date(booking.endDate).toLocaleDateString('fr-FR')} · {formatEuros(booking.totalPrice)}</p>
+                                {bookingCancellationLine(booking)}
                                 </div>
                               </div>
                               {bookingStatusChip(booking.status)}

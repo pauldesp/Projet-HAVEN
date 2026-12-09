@@ -77,7 +77,8 @@ export function AdminMemberFile({ userId }: { userId: string }) {
   if (error) return <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>;
   if (!file) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" /> Chargement de la fiche complète…</p>;
   const { counters } = file;
-  const events = filter === 'ALL' ? file.events : file.events.filter(event => event.kind === filter);
+  // Newest first, like every history in the back office.
+  const events = (filter === 'ALL' ? file.events : file.events.filter(event => event.kind === filter)).slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
 
   return <section className="space-y-6 border-t border-gray-100 pt-6">
     <AdminTaxProfile userId={userId} />
@@ -98,7 +99,7 @@ export function AdminMemberFile({ userId }: { userId: string }) {
         <button type="button" disabled={note.trim().length < 2 || saving} onClick={() => void addNote()} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-40">{saving ? 'Enregistrement…' : 'Ajouter'}</button>
       </div>
       <ul className="space-y-2">
-        {file.notes.map(item => <li key={item.id} className="rounded-xl bg-amber-50 p-3 text-sm"><p className="whitespace-pre-wrap text-gray-800">{item.text}</p><p className="mt-1 text-xs text-gray-500">{item.authorName} · {when(item.createdAt)}</p></li>)}
+        {[...file.notes].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(item => <li key={item.id} className="rounded-xl bg-amber-50 p-3 text-sm"><p className="whitespace-pre-wrap text-gray-800">{item.text}</p><p className="mt-1 text-xs text-gray-500">{item.authorName} · {when(item.createdAt)}</p></li>)}
         {!file.notes.length && <li className="text-sm text-gray-400">Aucune note.</li>}
       </ul>
     </div>
