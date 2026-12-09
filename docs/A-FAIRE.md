@@ -22,16 +22,16 @@ Légende : **[Paul]** à faire par toi (comptes, contrats, décisions), **[Code]
 
 Constat du 17 novembre : le développement local travaille sur la vraie base Firebase (voir `MISE-EN-PRODUCTION.md`), chaque envoi sur `main` pourra partir directement en ligne une fois Render branché, et les tests (362) ne tournent que si on pense à les lancer, alors que le code est modifié depuis plusieurs outils (Codex, Claude Code, claude.ai).
 
-- [ ] **[Paul + Code] Séparer développement et production** avant l'ouverture : un second projet Firebase (par exemple « haven-dev ») pour le Mac, avec ses propres comptes et données de démonstration ; la base actuelle devient celle de la production, utilisée seulement par Render. Sinon un essai ou un script lancé en local touche les vrais locataires, paiements et pièces d'identité.
-- [ ] **[Code] Mettre la configuration Firebase dans le dépôt** : `firebase.json`, `firestore.indexes.json` (exporter les index existants avec `firebase firestore:indexes`), `firestore.rules`, puis `storage.rules`, publiés par une commande. Indispensable pour recréer un projet identique (développement, ou reprise après incident) : sans les index, certaines recherches échouent dans une base neuve.
-- [ ] **[Code] Vérification automatique sur GitHub** : une action GitHub qui lance `npm run check` (types, tests, compilation) à chaque envoi, avec le résultat visible sur GitHub. Gratuit pour ce volume.
-- [ ] **[Code] Une branche réservée à la production** : Render ne déploie que la branche `production` ; le travail se fait sur `main` et passe en production seulement quand la vérification automatique est verte et que le parcours principal a été essayé. Documenter la marche à suivre pour Paul (comment publier, comment revenir à la version précédente sur Render).
+- [ ] **[Paul + Code] Séparer développement et production** avant l'ouverture : un second projet Firebase (par exemple « haven-dev ») pour le Mac, avec ses propres comptes et données de démonstration ; la base actuelle devient celle de la production, utilisée seulement par Render. Sinon un essai ou un script lancé en local touche les vrais locataires, paiements et pièces d'identité. **Code prêt le 9 décembre** (`HAVEN_FIREBASE=dev`, voir `docs/DEVELOPPEMENT-PRODUCTION.md`) : reste à créer le projet `haven-dev`.
+- [x] **[Code] Mettre la configuration Firebase dans le dépôt** : `firebase.json`, `firestore.indexes.json` (exporter les index existants avec `firebase firestore:indexes`), `firestore.rules`, puis `storage.rules`, publiés par une commande. Indispensable pour recréer un projet identique (développement, ou reprise après incident) : sans les index, certaines recherches échouent dans une base neuve. **Fait le 9 décembre** : `firebase.json`, `firestore.indexes.json` (aucun index composite sur « haven » ; export par `node --env-file=.env scripts/firestore-migrate.mjs indexes`). `storage.rules` viendra avec Storage.
+- [x] **[Code] Vérification automatique sur GitHub** : une action GitHub qui lance `npm run check` (types, tests, compilation) à chaque envoi, avec le résultat visible sur GitHub. Gratuit pour ce volume. **Fait le 9 décembre** : `.github/workflows/check.yml` (sans aucun secret).
+- [ ] **[Code] Une branche réservée à la production** : Render ne déploie que la branche `production` ; le travail se fait sur `main` et passe en production seulement quand la vérification automatique est verte et que le parcours principal a été essayé. Documenter la marche à suivre pour Paul (comment publier, comment revenir à la version précédente sur Render). Configuré dans `render.yaml` et expliqué dans la notice ; la branche sera créée au premier déploiement.
 
 ### Hébergement
 
 - [x] **[Paul] Choisir l'hébergeur** : **Render** (décision du 16 novembre, remplace Cloud Run choisi le 11). Raison : le serveur doit rester allumé en continu (prélèvements, expirations, mails, rapprochement Stripe), et une instance Cloud Run toujours active coûte environ 47 $/mois (simulateur Google, Paris, 1 vCPU, 1 Gio), contre 7 $/mois chez Render (0,5 processeur, 512 Mo, espace Hobby gratuit). Mémoire mesurée le 16 novembre en mode production : 165-180 Mo en fonctionnement, 235-255 Mo au démarrage, donc 512 Mo suffisent. Passer à l'instance 2 Go (25 $/mois) seulement si besoin. Vercel écarté : il ne garde pas de serveur allumé. **Firebase est conservé** pour les comptes et les données (décision du 16 novembre).
 - [x] **[Code] Ajouter le démarrage de production** : `npm start`, `Dockerfile`, vérification des réglages au démarrage. Notice Cloud Run dans `docs/MISE-EN-PRODUCTION.md`, à adapter à Render (tâche suivante).
-- [ ] **[Code] Préparer le déploiement sur Render** : fichier `render.yaml` (service web Node, une seule instance toujours active, `npm ci && npm run build` puis `npm start`, `TZ=Europe/Paris`, région Frankfurt, en Europe comme la base), contrôle de santé sur `/api/health`, et nouvelle notice pas à pas `docs/MISE-EN-PRODUCTION-RENDER.md` écrite pour Paul (non développeur). Point clé : Render n'est pas chez Google, il n'y a donc pas d'identifiants automatiques. Firebase Admin doit lire une clé de compte de service déposée comme « Secret File » Render (par exemple `/etc/secrets/firebase-admin.json`, pointée par `GOOGLE_APPLICATION_CREDENTIALS`). Vérifier que Firestore, Firebase Auth et la sauvegarde fonctionnent avec cette clé, et que `trust proxy` reste correct derrière le proxy de Render. Garder la notice Cloud Run comme alternative.
+- [x] **[Code] Préparer le déploiement sur Render** : fichier `render.yaml` (service web Node, une seule instance toujours active, `npm ci && npm run build` puis `npm start`, `TZ=Europe/Paris`, région Frankfurt, en Europe comme la base), contrôle de santé sur `/api/health`, et nouvelle notice pas à pas `docs/MISE-EN-PRODUCTION-RENDER.md` écrite pour Paul (non développeur). Point clé : Render n'est pas chez Google, il n'y a donc pas d'identifiants automatiques. Firebase Admin doit lire une clé de compte de service déposée comme « Secret File » Render (par exemple `/etc/secrets/firebase-admin.json`, pointée par `GOOGLE_APPLICATION_CREDENTIALS`). Vérifier que Firestore, Firebase Auth et la sauvegarde fonctionnent avec cette clé, et que `trust proxy` reste correct derrière le proxy de Render. Garder la notice Cloud Run comme alternative. **Fait le 9 décembre** : `render.yaml` (Docker, Francfort, une instance, branche `production`, `/api/health`) et `docs/MISE-EN-PRODUCTION-RENDER.md`.
 - [ ] **[Paul] Créer la clé Firebase pour Render** : console Firebase › Paramètres du projet › Comptes de service › Générer une nouvelle clé privée. La déposer directement dans Render (Secret File), jamais dans Git ni dans une conversation, puis supprimer le fichier téléchargé.
 - [ ] **[Paul] Déployer sur Render** en suivant la nouvelle notice.
 - [ ] **[Paul] Acheter et relier le nom de domaine** en HTTPS.
@@ -61,7 +61,7 @@ Constat du 17 novembre : le développement local travaille sur la vraie base Fir
 - [ ] **[Test] Tester la confirmation d'adresse e-mail** avec un compte non confirmé, et une vraie réinitialisation de mot de passe sur un compte de test.
 - [ ] **[Test] Vérifier un séjour de bout en bout** : confirmation et justificatif PDF, consignes à 72 h (ou dès confirmation si tardive), entrée enregistrée, rappel de départ, départ enregistré, invitation à laisser un avis.
 - [ ] **[Test] Vérifier les décisions sur le dossier** (validé, à corriger) et l'annulation avec son remboursement.
-- [ ] **[Code] Configurer la suppression automatique (TTL)** de `auth_mail_limits` sur `expiresAt`.
+- [ ] **[Code] Configurer la suppression automatique (TTL)** de `auth_mail_limits` sur `expiresAt`. Décrite dans `firestore.indexes.json` ; à appliquer sur Firebase avec votre accord.
 
 ### Juridique
 
@@ -73,7 +73,7 @@ Constat du 17 novembre : le développement local travaille sur la vraie base Fir
 - [ ] **[Paul] Trancher avec le juriste** les points encadrés « À valider » : qualification du contrat (location meublée, bail mobilité), loi Hoguet, mandat d'encaissement, TVA sur les frais de service, taxe de séjour, obligations DSA, pénalités d'annulation du propriétaire.
 - [x] **[Paul] Décider** de la part reversée au propriétaire en cas d'annulation tardive du locataire : avec le paiement au nom du propriétaire (25 novembre), il conserve la part non remboursée.
 - [x] **[Code] Faire accepter les nouvelles versions des documents** (lot 7, 5 décembre) : une version « importante » doit être acceptée avant de réserver ou de publier (`components/LegalUpdateGate.tsx`), une version « mineure » est seulement signalée ; publication par `node scripts/legal-documents.mjs publish --resume "…"` ou `--mineur`. Contrat figé en PDF à chaque réservation payée, joint à la confirmation.
-- [ ] **[Code] Faire accepter les Conditions propriétaires** à la publication d'une annonce, et le lien vers la politique de confidentialité à l'inscription, une fois publiées.
+- [x] **[Code] Faire accepter les Conditions propriétaires** à la publication d'une annonce, et le lien vers la politique de confidentialité à l'inscription, une fois publiées. **Fait le 9 décembre** : acceptation enregistrée à la publication d’une annonce, lien vers la politique de confidentialité à l’inscription dès sa publication.
 - [x] **[Code] Statut particulier ou professionnel du propriétaire** (affiché aux locataires) et collecte des informations fiscales DAC7, demandées après la première réservation payée (26 novembre).
 - [x] **[Code] Déclaration DAC7 annuelle** (lot 7) : export par propriétaire et par trimestre, relevé envoyé à chaque propriétaire (Légal et conformité › DAC7).
 - [ ] **[Paul + comptable] DAC7** : confirmer le trimestre retenu (celui du paiement aujourd'hui), puis **[Code]** ajouter l'IBAN et le numéro de TVA si le comptable le demande. Première déclaration avant le 31 janvier suivant l'ouverture.
@@ -173,7 +173,7 @@ Constat du 16 novembre : il n'y a aucun stockage de fichiers. Photos et document
 
 ### Langues
 
-- [ ] **[Code] Masquer le sélecteur de langue** (anglais, espagnol) tant que les pages ne sont pas traduites : la plupart des pages, dont toutes celles réécrites en novembre, sont uniquement en français.
+- [x] **[Code] Masquer le sélecteur de langue** (anglais, espagnol) tant que les pages ne sont pas traduites : la plupart des pages, dont toutes celles réécrites en novembre, sont uniquement en français. **Fait le 9 décembre** : `LANGUAGE_CHOICE_ENABLED` dans `contexts/LanguageContext.tsx` ; le site reste en français.
 - [ ] **[Code] Traduire le site** en anglais si une clientèle internationale est visée (étudiants en échange), puis réafficher le sélecteur.
 
 ### Comptes et connexion
@@ -276,3 +276,9 @@ Choix retenu (11 nov.) : **Capacitor**, qui emballe le site mobile actuel (même
 ## Références
 
 [Checklist de mise en ligne](AVANT-MISE-EN-LIGNE.md) · [Paiement](PAYMENTS.md) · [E-mails](EMAILS.md) · [Modèles Resend](resend-templates/README.md)
+
+## Finances (refonte du 9 décembre)
+
+- [x] Quatre rubriques : Vue d'ensemble, Transactions, Comptabilité, Fiscalité ; fiche financière par réservation.
+- [ ] Faire valider par l'expert-comptable : « Revenus des séjours commencés » (frais Haven datés de l'arrivée), trimestre DAC7, régime de TVA (HT/TTC).
+- [ ] Lancer un premier rapprochement Stripe (Comptabilité › Rapprochement Stripe) pour connaître les frais Stripe des paiements.

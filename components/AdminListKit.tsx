@@ -48,9 +48,9 @@ export function Pager({ page, pages, setPage }: { page: number; pages: number; s
  * Export of the filtered list, never more: the button says how many lines and which columns go out.
  * Exports only exist where the administrator's role can already read the data.
  */
-export function ExportButton({ filename, header, rows, what }: { filename: string; header: string[]; rows: (string | number | null | undefined)[][]; what: string }) {
+export function ExportButton({ filename, header, rows, what, heading }: { filename: string; header: string[]; rows: (string | number | null | undefined)[][]; what: string; heading?: string[] }) {
   const download = () => {
-    const blob = new Blob([toCsv(header, rows)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([toCsv(header, rows, heading)], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = `${filename}-${new Date().toISOString().slice(0, 10)}.csv`;

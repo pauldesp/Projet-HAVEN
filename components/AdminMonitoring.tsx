@@ -8,7 +8,7 @@ import { mailKindLabel, mailStatusLabel, taskStatus } from '../services/adminMon
 import { AdminErrors } from './AdminErrors';
 
 type Mail = { id: string; kind: string; status: string; attempts: number; lastError: string; occurredAt: string; nextAttemptAt: string; sentAt: string; to: string };
-type SystemData = { tasks: TaskHealth[]; counts: Record<string, number>; mails: Mail[]; hasMore?: boolean; mailConfigured: boolean; emailFrom: string; teamRecipient: boolean };
+type SystemData = { tasks: TaskHealth[]; backgroundPaused?: boolean; counts: Record<string, number>; mails: Mail[]; hasMore?: boolean; mailConfigured: boolean; emailFrom: string; teamRecipient: boolean };
 
 const when = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -61,7 +61,7 @@ export function AdminMonitoring() {
       <ul className="grid gap-3 md:grid-cols-2">
         {(Object.keys(SYSTEM_TASKS) as SystemTask[]).map(task => {
           const health = data.tasks.find(item => item.task === task);
-          const status = taskStatus(task, health);
+          const status = taskStatus(task, health, Date.now(), data.backgroundPaused);
           return <li key={task} className="rounded-2xl border border-gray-200 p-4 text-sm">
             <p className="flex items-center gap-2 font-semibold text-haven-ink"><span className={`h-2.5 w-2.5 rounded-full ${status.tone === 'ok' ? 'bg-green-500' : status.tone === 'warning' ? 'bg-orange-500' : status.tone === 'error' ? 'bg-haven-red' : 'bg-gray-300'}`} aria-hidden="true" />{SYSTEM_TASKS[task]}</p>
             <p className="mt-1 text-gray-600">{status.label}</p>

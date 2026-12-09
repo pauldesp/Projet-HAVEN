@@ -1,4 +1,5 @@
 import { askConfirm } from '../components/HavenDialogs';
+import { authenticatedFetch } from '../services/serverApi';
 import { pickFile } from '../services/filePicker';
 import { CleaningPolicyNotice } from '../components/CleaningPolicyNotice';
 import { CLEANING_POLICY_VERSION } from '../services/cleaningPolicy';
@@ -99,9 +100,10 @@ export const PublishListing: React.FC = () => {
   };
 
   const openLegalModal = (type: 'specifications' | 'terms') => {
-    const doc = type === 'specifications' 
-      ? legalDocs.find(d => d.title.toLowerCase().includes('cahier') || d.id === 'specifications')
-      : legalDocs.find(d => d.title.toLowerCase().includes('condition') || d.id === 'cgr' || d.id === 'cgu');
+    // The owner reads the house standards and the owner terms (published from docs/juridique), older documents as a fallback.
+    const doc = type === 'specifications'
+      ? legalDocs.find(d => d.id === 'cahier-des-charges-logement-proprietaire') || legalDocs.find(d => d.title.toLowerCase().includes('cahier') || d.id === 'specifications')
+      : legalDocs.find(d => d.id === 'conditions-proprietaires') || legalDocs.find(d => d.title.toLowerCase().includes('condition') || d.id === 'cgr' || d.id === 'cgu');
     
     if (doc) {
       setActiveLegalDoc({ id: type, title: doc.title, content: doc.content });
@@ -531,6 +533,9 @@ export const PublishListing: React.FC = () => {
       galleryUrls: formData.galleryUrls.slice(0, MAX_LISTING_PHOTOS)
       };
       await addListing(newListing);
+      // The owner terms read and accepted at this step are recorded on the account, with their version (once published).
+      const ownerTerms = legalDocs.find(d => d.id === 'conditions-proprietaires');
+      if (ownerTerms?.lastUpdated && legalReadStatus.terms.validated) void authenticatedFetch('/api/legal/accept', { method: 'POST', body: JSON.stringify({ documentId: ownerTerms.id, version: ownerTerms.lastUpdated }) }).catch(() => undefined);
       setCreatedListingId(newListing.id);
       setCurrentStep('SUCCESS');
       localStorage.removeItem(STORAGE_KEY);

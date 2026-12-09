@@ -1,4 +1,4 @@
-# Haven: production image for Google Cloud Run (see docs/MISE-EN-PRODUCTION.md).
+# Haven: production image for Render (docs/MISE-EN-PRODUCTION-RENDER.md) or Google Cloud Run (docs/MISE-EN-PRODUCTION.md).
 
 # 1. Build the site with every tool (Vite, Tailwind, TypeScript).
 FROM node:24-slim AS build
@@ -9,6 +9,9 @@ COPY . .
 # Public browser key, compiled into the site (optional).
 ARG GOOGLE_MAPS_PLATFORM_KEY=
 ENV GOOGLE_MAPS_PLATFORM_KEY=$GOOGLE_MAPS_PLATFORM_KEY
+# Version shown with each recorded error (Render gives the commit at build time).
+ARG RENDER_GIT_COMMIT=
+ENV RENDER_GIT_COMMIT=$RENDER_GIT_COMMIT
 RUN npm run build
 
 # 2. Run the server with production dependencies only.

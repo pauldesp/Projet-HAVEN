@@ -5,7 +5,7 @@ import { Button } from './Button';
 import { Globe, LayoutDashboard, ChevronDown, ArrowRight, LogOut, User as UserIcon, Settings, Shield, MessageSquare, UserRoundCog, ArrowRightLeft } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Logo } from './Logo';
-import { useLanguage } from '../contexts/LanguageContext';
+import { LANGUAGE_CHOICE_ENABLED, useLanguage } from '../contexts/LanguageContext';
 import { Language } from '../services/translations';
 import { useAuth } from '../contexts/AuthContext';
 import { apiService } from '../services/api';
@@ -96,7 +96,7 @@ export const Header: React.FC = () => {
           </Link>
 
           <nav className="flex items-center gap-2 md:gap-8">
-            {!inBackOffice && <div className="relative" ref={langRef}>
+            {!inBackOffice && LANGUAGE_CHOICE_ENABLED && <div className="relative" ref={langRef}>
               <Button 
                 variant="ghost" 
                 size="sm" 

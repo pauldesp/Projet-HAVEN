@@ -24,6 +24,13 @@ function copyWithSelection(text: string): boolean {
   }
 }
 
+/** Copies text, also on the local .local address (plain HTTP), where browsers hide the clipboard API. */
+export async function copyText(text: string): Promise<boolean> {
+  const clipboard = typeof navigator !== 'undefined' ? (navigator as ShareCapableNavigator).clipboard : undefined;
+  if (clipboard?.writeText) { try { await clipboard.writeText(text); return true; } catch { /* falls back below */ } }
+  return copyWithSelection(text);
+}
+
 export async function shareOrCopy(
   data: ShareData,
   browserNavigator: ShareCapableNavigator = navigator,

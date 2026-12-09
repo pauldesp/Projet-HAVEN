@@ -4,10 +4,13 @@ import react from '@vitejs/plugin-react';
 import { execSync } from 'child_process';
 
 // Version shown with each error in the back office (short commit), to know which code it came from.
-const appVersion = (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return process.env.APP_VERSION || 'inconnue'; } })();
+// On Render the commit is given by RENDER_GIT_COMMIT (no .git folder in the image).
+const appVersion = process.env.APP_VERSION || process.env.RENDER_GIT_COMMIT?.slice(0, 7) || (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return 'inconnue'; } })();
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
+    // Same switch as the server: HAVEN_FIREBASE=dev gives the site the development Firebase project.
+    const firebaseDev = (process.env.HAVEN_FIREBASE || env.HAVEN_FIREBASE) === 'dev';
     return {
       server: {
         port: 3000,
@@ -36,9 +39,10 @@ export default defineConfig(({ mode }) => {
         __APP_VERSION__: JSON.stringify(appVersion)
       },
       resolve: {
-        alias: {
-          '@': path.resolve(__dirname, '.'),
-        }
+        alias: [
+          { find: '@', replacement: path.resolve(__dirname, '.') },
+          ...(firebaseDev ? [{ find: /^\.\/firebase-applet-config\.json$/, replacement: path.resolve(__dirname, 'firebase-applet-config.dev.json') }] : []),
+        ]
       }
     };
 });

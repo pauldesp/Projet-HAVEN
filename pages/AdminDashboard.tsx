@@ -615,7 +615,7 @@ export const AdminDashboard: React.FC = () => {
   const environment = useEnvironment();
   const inbox = useAdminInbox();
   // One switch for test data across Réservations, Finances and Statistiques.
-  const [includeTests, setIncludeTests] = useKeptState('include-tests', true);
+  const [includeTests, setIncludeTests] = useKeptState('include-tests', false);
   const [moreOpen, setMoreOpen] = useState(false);
   // Haven ↔ member conversations, live: the « Messages » section and its unread badge.
   const havenThreads = useHavenThreads();
@@ -1369,7 +1369,7 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'FINANCES' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
-              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} />
+              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={setCaseBookingId} onOpenMember={userId => void openUserDetailModal(userId)} onOpenStats={() => setActiveTab('MARGINS')} />
             </div>
           )}
 

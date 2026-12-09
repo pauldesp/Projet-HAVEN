@@ -32,15 +32,19 @@ type Props = { bookings: Booking[]; payments: Payment[]; settlements: Settlement
 
 export function AdminLedger({ bookings, payments, settlements, payouts, includeTests, name, title }: Props) {
   const [month, setMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
+  const [kind, setKind] = useState<'' | 'PAYMENT' | 'REFUND' | 'OWNER_PAYOUT' | 'HAVEN_TOP_UP'>('');
   const byId = useMemo(() => new Map(bookings.map(booking => [booking.id, booking])), [bookings]);
-  const entries = useMemo(() => buildLedger({ bookings, payments, settlements, payouts }).filter(entry => (includeTests || !entry.isTest) && (!month || entry.at.slice(0, 7) === month)), [bookings, payments, settlements, payouts, includeTests, month]);
+  const entries = useMemo(() => buildLedger({ bookings, payments, settlements, payouts }).filter(entry => (includeTests || !entry.isTest) && (!month || entry.at.slice(0, 7) === month) && (!kind || entry.kind === kind)), [bookings, payments, settlements, payouts, includeTests, month, kind]);
   const pages = usePages(entries);
   const net = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
   const stay = (bookingId?: string) => { const booking = bookingId ? byId.get(bookingId) : undefined; return booking ? `${title(booking)} · ${booking.roomName || 'Chambre'}` : ''; };
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <label className="text-sm font-semibold text-haven-ink">Mois<input type="month" value={month} onChange={event => setMonth(event.target.value)} className="mt-1 block h-11 rounded-xl border border-gray-200 px-3 font-normal" /></label>
-      <ExportButton filename={`registre-${month || 'tout'}`} what="mouvements" header={['Date', 'Mouvement', 'Montant (€)', 'Séjour', 'Référence', 'Locataire', 'Propriétaire', 'Identifiant Stripe', 'Lien Stripe', 'Test']}
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm font-semibold text-haven-ink">Mois<input type="month" value={month} onChange={event => setMonth(event.target.value)} className="mt-1 block h-11 rounded-xl border border-gray-200 px-3 font-normal" /></label>
+        <label className="text-sm font-semibold text-haven-ink">Mouvement<select value={kind} onChange={event => setKind(event.target.value as typeof kind)} className="mt-1 block h-11 rounded-xl border border-gray-200 px-3 font-normal"><option value="">Tous</option><option value="PAYMENT">Paiements</option><option value="REFUND">Remboursements</option><option value="OWNER_PAYOUT">Virements aux propriétaires</option><option value="HAVEN_TOP_UP">Compléments Haven</option></select></label>
+      </div>
+      <ExportButton filename={`registre-${month || 'tout'}`} what="mouvements" heading={[`Haven · Registre des mouvements${kind ? ` (${kind})` : ''}`, month ? `Période : ${monthLabel(month)}` : 'Période : toutes', `Généré le ${new Date().toISOString().slice(0, 16).replace('T', ' ')} (UTC)`, includeTests ? 'Données de test incluses' : 'Données de test exclues']} header={['Date', 'Mouvement', 'Montant (€)', 'Séjour', 'Référence', 'Locataire', 'Propriétaire', 'Identifiant Stripe', 'Lien Stripe', 'Test']}
         rows={entries.map(entry => [entry.at.slice(0, 10), entry.label, (entry.amountCents / 100).toFixed(2), stay(entry.bookingId), entry.bookingId, name(entry.tenantId), name(entry.ownerId), entry.stripeId, entry.stripeUrl, entry.isTest ? 'oui' : 'non'])} />
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -58,7 +62,7 @@ export function AdminLedger({ bookings, payments, settlements, payouts, includeT
       {!entries.length && <li className="p-8 text-center text-sm text-gray-500">Aucun mouvement ce mois-ci.</li>}
     </ul>
     <Pager {...pages} />
-    <p className="text-xs text-gray-500">Paiements des locataires, remboursements, virements aux propriétaires et compléments versés par Haven. Les frais Stripe apparaissent dans « Prévisions et marges ».</p>
+    <p className="text-xs text-gray-500">Paiements des locataires, remboursements, virements aux propriétaires et compléments versés par Haven. Les frais Stripe et la marge de chaque séjour sont dans sa fiche financière (Transactions) et dans Statistiques › Prévisions et marges.</p>
   </div>;
 }
 
@@ -104,7 +108,7 @@ type Reconciliation = { month: string; mode: string; checkedAt: string; payments
 type Dispute = { id: string; amountCents: number; status: string; reason: string; createdAt: string; dueBy: string | null; bookingId: string | null; stripeUrl: string };
 const DISPUTE_STATUS: Record<string, string> = { warning_needs_response: 'Alerte, réponse attendue', warning_under_review: 'Alerte en examen', warning_closed: 'Alerte close', needs_response: 'Réponse attendue', under_review: 'En examen par la banque', won: 'Gagnée', lost: 'Perdue' };
 
-export function AdminReconciliation({ bookings, title }: Props) {
+export function AdminReconciliation({ bookings, title, lastCheck, onChecked }: Props & { lastCheck?: { checkedAt?: string; failedAt?: string; ok?: boolean; month?: string } | null; onChecked?: () => void }) {
   const [month, setMonth] = useState(() => localDateKey(new Date()).slice(0, 7));
   const [result, setResult] = useState<Reconciliation | null>(null);
   const [disputes, setDisputes] = useState<Dispute[] | null>(null);
@@ -113,17 +117,20 @@ export function AdminReconciliation({ bookings, title }: Props) {
   const byId = useMemo(() => new Map(bookings.map(booking => [booking.id, booking])), [bookings]);
   const run = useCallback(async () => {
     setBusy(true); setError('');
-    try { const [recon, list] = await Promise.all([get(`/api/admin/finances/reconciliation?month=${month}`), get('/api/admin/finances/disputes')]); setResult(recon); setDisputes(list.disputes); }
+    // Contestations are followed in Transactions; this section only compares with Stripe, when asked.
+    try { setResult(await get(`/api/admin/finances/reconciliation?month=${month}`)); setDisputes(null); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Rapprochement impossible.'); }
-    finally { setBusy(false); }
-  }, [month]);
-  useEffect(() => { void run(); }, [run]);
+    finally { setBusy(false); onChecked?.(); }
+  }, [month, onChecked]);
   const stay = (id?: string | null) => { const booking = id ? byId.get(id) : undefined; return booking ? `${title(booking)} · ${day(booking.startDate)}` : id ? `Réservation ${id.slice(0, 10)}…` : ''; };
   return <div className="space-y-6">
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-sm font-semibold text-haven-ink">Mois<input type="month" value={month} onChange={event => setMonth(event.target.value)} className="mt-1 block h-11 rounded-xl border border-gray-200 px-3 font-normal" /></label>
-      <button type="button" disabled={busy} onClick={() => void run()} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">{busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}Relancer</button>
+      <button type="button" disabled={busy} onClick={() => void run()} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">{busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}Lancer le contrôle</button>
     </div>
+    <p className="text-sm text-gray-600">{lastCheck?.checkedAt || lastCheck?.failedAt
+      ? (lastCheck.ok === false ? `Dernier contrôle en échec le ${day(lastCheck.failedAt)}.` : `Dernier contrôle effectué le ${day(lastCheck.checkedAt)} (mois ${lastCheck.month ? monthLabel(lastCheck.month) : '—'}).`)
+      : 'Aucun contrôle enregistré : lancez-le pour comparer Haven et Stripe.'}</p>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {result && <section className="space-y-3">
       <h3 className="font-bold text-haven-ink">Rapprochement avec Stripe · {monthLabel(result.month)}{result.mode === 'TEST' ? ' (mode test)' : ''}</h3>

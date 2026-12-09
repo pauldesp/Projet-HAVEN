@@ -1,0 +1,48 @@
+# Haven sur Render (« Blueprint ») : un service web, une seule instance toujours active, à Francfort.
+# Mode d'emploi pas à pas : docs/MISE-EN-PRODUCTION-RENDER.md. Aucun secret ici : ils se saisissent dans Render.
+services:
+  - type: web
+    name: haven
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: starter            # toujours active (la formule gratuite s'endort et couperait les tâches automatiques)
+    numInstances: 1          # une seule instance : les tâches automatiques ne doivent pas tourner en double
+    branch: production       # seule la branche « production » est mise en ligne ; le travail se fait sur « main »
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Europe/Paris
+      - key: PORT
+        value: "8080"
+      # Clé du compte de service Firebase, déposée comme « Secret File » nommé firebase-admin.json.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-admin.json
+      # À saisir dans le tableau de bord Render (jamais dans Git) :
+      - key: APP_ORIGIN
+        sync: false
+      - key: PAYMENT_MODE
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_CONNECT_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_REPLY_TO
+        sync: false
+      - key: HAVEN_TEAM_EMAIL
+        sync: false
+      - key: RESERVATION_EMAIL_ENABLED
+        sync: false
+      - key: RESEND_TEMPLATES_ENABLED
+        sync: false
+      - key: GOOGLE_MAPS_PLATFORM_KEY
+        sync: false

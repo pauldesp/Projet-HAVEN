@@ -1,0 +1,30 @@
+# Vérification automatique : à chaque envoi sur GitHub, les types, les tests et la compilation sont contrôlés.
+# Le résultat (coche verte ou croix rouge) s'affiche à côté de chaque enregistrement sur GitHub.
+# Aucun secret n'est nécessaire : les tests n'utilisent ni Firebase, ni Stripe, ni Resend.
+name: Vérification
+
+on:
+  push:
+    branches: [main, production]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Types, tests et compilation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check

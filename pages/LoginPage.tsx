@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { apiService } from '../services/api';
 import { SecondFactorCode } from '../components/SecondFactorCode';
 import { isSecondFactorRequired } from '../services/secondFactor';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -44,6 +45,9 @@ export const LoginPage: React.FC = () => {
   const [birthDate, setBirthDate] = useState('');
   const [otherContact, setOtherContact] = useState(''); // Phone if identifier is email, vice versa
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  // The privacy policy link appears once the document is published from the back office.
+  const [privacyPublished, setPrivacyPublished] = useState(false);
+  useEffect(() => { void apiService.settings.getLegalDocument('politique-de-confidentialite').then(doc => setPrivacyPublished(Boolean(doc?.content))).catch(() => undefined); }, []);
   
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -414,7 +418,7 @@ export const LoginPage: React.FC = () => {
             <Button type="submit" fullWidth size="lg" disabled={isLoading}>{isLoading ? <Loader2 className="animate-spin" /> : 'Créer mon compte'}</Button>
             {/* Information owed at collection time (GDPR art. 13). */}
             <p className="text-[11px] leading-relaxed text-haven-stone">
-              Haven utilise vos informations pour créer votre compte, vérifier votre identité et gérer vos réservations et paiements. Elles ne sont jamais vendues. Vous pouvez les télécharger ou supprimer votre compte à tout moment depuis « Mon compte ». <Link to="/cookies" className="underline">Cookies et mesure d’audience</Link>.
+              Haven utilise vos informations pour créer votre compte, vérifier votre identité et gérer vos réservations et paiements. Elles ne sont jamais vendues. Vous pouvez les télécharger ou supprimer votre compte à tout moment depuis « Mon compte ». <Link to="/cookies" className="underline">Cookies et mesure d’audience</Link>{privacyPublished && <> · <Link to="/legal/politique-de-confidentialite" className="underline">Politique de confidentialité</Link></>}.
             </p>
           </form>
         );

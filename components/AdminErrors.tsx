@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 import type { ErrorGroup } from '../services/errorTracking';
 import { explainError, pageLabel } from '../services/errorExplain';
+import { copyText } from '../services/share';
 
 const when = (value?: string) => value ? new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -71,7 +72,7 @@ export function AdminErrors() {
             </>; })()}
           </button>
           <div className="flex shrink-0 flex-wrap gap-2 sm:flex-col">
-          <button type="button" onClick={() => void navigator.clipboard.writeText(errorSummary(item)).then(() => toast.success('Détails copiés : collez-les dans votre message à Claude.'), () => toast.error('Copie impossible : faites plutôt une capture d’écran.'))} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Copier les détails</button>
+          <button type="button" onClick={() => void copyText(errorSummary(item)).then(copied => copied ? toast.success('Détails copiés : collez-les dans votre message à Claude.') : toast.error('Copie impossible : faites plutôt une capture d’écran.'))} className="min-h-11 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">Copier les détails</button>
           <button type="button" onClick={() => void resolve(item.id, item.status === 'OPEN')} className="min-h-11 shrink-0 rounded-xl border border-gray-200 px-3 font-semibold text-haven-ink">{item.status === 'OPEN' ? 'Marquer résolue' : 'Rouvrir'}</button>
           </div>
         </div>

@@ -52,8 +52,21 @@ export function createFinanceControl(deps: { db: Firestore; stripe: () => Stripe
   }
 
   /** Haven's records against Stripe for one month; Stripe is only read. */
+  /** The last comparison with Stripe, kept so Finances can say when it was done (or that it never was, or failed). */
+  const lastCheck = () => deps.db.collection('finance_checks').doc('stripe_reconciliation');
   async function reconcile(month: string) {
     if (!MONTH.test(month)) throw new InvoicingError('Mois invalide.', 422);
+    try {
+      const result = await compare(month);
+      await lastCheck().set({ month, mode: result.mode, checkedAt: result.checkedAt, ok: true, gaps: result.gaps.length, paymentsOk: result.payments.ok, refundsOk: result.refunds.ok, failedAt: null, error: null }, { merge: true });
+      return result;
+    } catch (error) {
+      await lastCheck().set({ month, ok: false, failedAt: new Date().toISOString(), error: String(error instanceof Error ? error.message : error).slice(0, 200) }, { merge: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+  async function lastReconciliation() { return (await lastCheck().get()).data() || null; }
+  async function compare(month: string) {
     const from = Math.floor(Date.parse(`${month}-01T00:00:00Z`) / 1000);
     const next = new Date(Date.parse(`${month}-01T00:00:00Z`)); next.setUTCMonth(next.getUTCMonth() + 1);
     const to = Math.floor(next.getTime() / 1000);
@@ -220,5 +233,5 @@ ${preview ? '<p class="preview">APERÇU — document sans valeur de facture tant
       issuer: { name: current.issuerName, address: current.issuerAddress, siren: current.issuerSiren } } as never, true);
   }
 
-  return { settings, saveSettings, reconcile, disputes, invoices, issueDue, documentFor, preview };
+  return { settings, saveSettings, reconcile, lastReconciliation, disputes, invoices, issueDue, documentFor, preview };
 }

@@ -7,7 +7,9 @@ const EXPECTED_EVERY_MS: Partial<Record<SystemTask, number>> = {
   STRIPE_RECONCILIATION: 30 * 60_000, REVIEW_CLOSING: 60 * 60_000, SUPPORT: 5 * 60_000,
 };
 
-export function taskStatus(task: SystemTask, health: TaskHealth | undefined, now = Date.now()): { tone: 'ok' | 'warning' | 'error' | 'idle'; label: string } {
+export function taskStatus(task: SystemTask, health: TaskHealth | undefined, now = Date.now(), backgroundPaused = false): { tone: 'ok' | 'warning' | 'error' | 'idle'; label: string } {
+  // Scheduled sweeps are paused on the development Mac: nothing is late, they run on the live site.
+  if (backgroundPaused && task !== 'STRIPE_WEBHOOK') return { tone: 'idle', label: 'En pause sur le Mac de développement (normal) : tourne en continu sur le site en ligne' };
   if (!health?.lastRunAt) return { tone: 'idle', label: task === 'STRIPE_WEBHOOK' ? 'Aucune notification reçue depuis le démarrage' : 'Aucune exécution enregistrée' };
   if (health.consecutiveFailures >= ALERT_AFTER_FAILURES) return { tone: 'error', label: `En échec (${health.consecutiveFailures} fois de suite), alerte envoyée` };
   if (health.consecutiveFailures > 0) return { tone: 'warning', label: `Échec récent (${health.consecutiveFailures}), nouvel essai automatique` };

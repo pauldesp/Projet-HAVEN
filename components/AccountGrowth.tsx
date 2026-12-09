@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { copyText } from '../services/share';
 import { Gift } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
@@ -19,7 +20,7 @@ export function AccountGrowth() {
     try { const response = await authenticatedFetch('/api/me/marketing', { method: 'POST', body: JSON.stringify({ granted }) }); if (!response.ok) throw new Error(); toast.success(granted ? 'Vous recevrez les nouvelles de Haven.' : 'Vous ne recevrez plus les nouvelles de Haven.'); }
     catch { setConsent(!granted); toast.error('Votre choix n’a pas pu être enregistré.'); }
   };
-  const copy = async () => { if (!referral) return; try { await navigator.clipboard.writeText(referral.code); toast.success('Code copié.'); } catch { /* the code stays visible */ } };
+  const copy = async () => { if (!referral) return; if (await copyText(referral.code)) toast.success('Code copié.'); else toast.error('Copie impossible : le code reste affiché ci-dessus.'); };
   return <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-soft md:p-8">
     <h2 className="flex items-center gap-3 font-heading text-xl font-normal text-haven-ink"><Gift size={22} />Parrainage et nouvelles de Haven</h2>
     {referral && <div className="mt-4 space-y-2 text-sm text-gray-600">

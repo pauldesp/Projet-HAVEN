@@ -93,7 +93,16 @@ import { bookingContractPdf } from './services/bookingContractPdf';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
 import type { DocumentReference } from "firebase-admin/firestore";
 import type { NextFunction, Request, Response } from "express";
-import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
+import productionFirebaseConfig from "./firebase-applet-config.json" with { type: "json" };
+import { readFileSync } from "node:fs";
+// HAVEN_FIREBASE=dev points the Mac at a separate development Firebase project (firebase-applet-config.dev.json), so tests
+// never touch real members, payments or identity documents. The live site always uses the production project.
+const firebaseConfig: typeof productionFirebaseConfig = (() => {
+  if (process.env.HAVEN_FIREBASE !== 'dev') return productionFirebaseConfig;
+  if (process.env.NODE_ENV === 'production') throw new Error('HAVEN_FIREBASE=dev est réservé au Mac de développement.');
+  try { return JSON.parse(readFileSync(new URL('./firebase-applet-config.dev.json', import.meta.url), 'utf8')); }
+  catch { throw new Error('HAVEN_FIREBASE=dev : le fichier firebase-applet-config.dev.json est introuvable (voir docs/DEVELOPPEMENT-PRODUCTION.md).'); }
+})();
 import { createHash, randomUUID } from "node:crypto";
 import helmet from "helmet";
 import compression from "compression";
@@ -382,7 +391,7 @@ const adminModeration = createAdminModeration({ db: adminDb, notifyMail: () => v
 const analytics = createAnalytics({ db: adminDb, collection: process.env.NODE_ENV === 'production' ? 'analytics_daily' : 'analytics_daily_dev' });
 const articles = createArticles(adminDb);
 // The version (short commit) and where the server runs are kept with each error, to find its cause quickly.
-const appVersion = process.env.APP_VERSION || (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } })();
+const appVersion = process.env.APP_VERSION || process.env.RENDER_GIT_COMMIT?.slice(0, 7) || (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } })();
 const errorTracking = createErrorTracking({ db: adminDb, notifyMail: () => void deliverReservationMail(), alertsEnabled: process.env.NODE_ENV === 'production', release: appVersion, environment: process.env.NODE_ENV === 'production' ? 'production' : 'development' });
 const adminFinances = createAdminFinances({ db: adminDb, stripe: getStripe, sweepInstallments: () => recurringSeries.sweep() });
 const financeControl = createFinanceControl({ db: adminDb, stripe: getStripe, isTest: () => connectConfiguration().isTest });
@@ -2010,6 +2019,7 @@ async function startServer() {
   app.get('/api/admin/finances', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', () => adminFinances.overview()));
   // Lot 4: reconciliation with Stripe, disputes, invoicing settings and invoices (issued only once VAT is decided).
   app.get('/api/admin/finances/reconciliation', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', (_admin, req) => financeControl.reconcile(String(req.query.month || ''))));
+  app.get('/api/admin/finances/last-check', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ reconciliation: await financeControl.lastReconciliation() })));
   app.get('/api/admin/finances/disputes', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ disputes: await financeControl.disputes() })));
   app.get('/api/admin/finances/invoicing', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ settings: await financeControl.settings(), invoices: await financeControl.invoices() })));
   app.post('/api/admin/finances/invoicing/settings', sensitiveApiLimiter, requireAuth, financeRoute('governance', (admin, req) => financeControl.saveSettings(admin, req.body || {})));
@@ -2040,6 +2050,8 @@ async function startServer() {
     const payloads = jobs.length ? await adminDb.getAll(...jobs.map(job => adminDb.collection('reservation_mail_payloads').doc(job.id))) : [];
     return {
       tasks: health.docs.map(doc => doc.data()),
+      // On the development Mac the sweeps are paused (services/backgroundTasks.ts): the screen says so instead of « late ».
+      backgroundPaused: !backgroundTasksEnabled(),
       counts,
       hasMore: sorted.length > limit,
       mails: jobs.map((job, index) => ({ id: job.id, kind: job.kind, status: job.status, attempts: job.attempts || 0, lastError: job.lastError || '', occurredAt: job.occurredAt || '',

@@ -3,6 +3,8 @@
 //   node --env-file=.env scripts/firestore-migrate.mjs restore         restores the latest READY backup into a new database "haven"
 //   node --env-file=.env scripts/firestore-migrate.mjs rules           publishes firestore.rules on "haven"
 //   node --env-file=.env scripts/firestore-migrate.mjs switch          points the site at "haven" (firebase-applet-config.json)
+//   node --env-file=.env scripts/firestore-migrate.mjs indexes         exports the indexes and TTL settings of the site's database
+//                                                                      into firestore.indexes.json (read only on Firebase)
 // Why: the database created by AI Studio is a free-tier database. It is capped at the free daily quota even
 // though billing is enabled on the project: past the cap, every read fails until 9 a.m. and the site stops.
 // A database restored from a backup is a normal billed database (only one free-tier database per project).
@@ -41,6 +43,20 @@ if (command === 'status') {
   if (!backup) throw new Error('Aucune sauvegarde prête.');
   const operation = await call(firestore(`${project}/databases:restore`), 'POST', { databaseId: TARGET, backup: backup.name });
   console.log(`Restauration de la sauvegarde du ${backup.snapshotTime} lancée dans « ${TARGET} » (${operation.name}). Comptez quelques minutes ; « status » indique quand la base apparaît.`);
+} else if (command === 'indexes') {
+  // Read only: lets a new database (development copy, or recovery after an incident) be rebuilt identically.
+  const base = `${project}/databases/${config.firestoreDatabaseId}/collectionGroups/-`;
+  const indexes = ((await call(firestore(`${base}/indexes`))).indexes || [])
+    .filter(index => index.state === 'READY' && index.queryScope !== 'COLLECTION_GROUP' || index.queryScope === 'COLLECTION_GROUP')
+    .map(index => ({ collectionGroup: index.name.split('/collectionGroups/')[1].split('/')[0], queryScope: index.queryScope,
+      fields: index.fields.filter(field => field.fieldPath !== '__name__').map(field => field.order ? { fieldPath: field.fieldPath, order: field.order } : field.arrayConfig ? { fieldPath: field.fieldPath, arrayConfig: field.arrayConfig } : { fieldPath: field.fieldPath }) }))
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const fields = ((await call(firestore(`${base}/fields?filter=indexConfig.usesAncestorConfig:false OR ttlConfig:*`))).fields || [])
+    .filter(field => !field.name.endsWith('/fields/*'))
+    .map(field => ({ collectionGroup: field.name.split('/collectionGroups/')[1].split('/')[0], fieldPath: field.name.split('/fields/')[1],
+      ...(field.ttlConfig ? { ttl: true } : {}), indexes: (field.indexConfig?.indexes || []).map(index => ({ queryScope: index.queryScope, ...(index.order ? { order: index.order } : { arrayConfig: index.arrayConfig }) })) }));
+  writeFileSync(new URL('../firestore.indexes.json', import.meta.url), JSON.stringify({ indexes, fieldOverrides: fields }, null, 2) + '\n');
+  console.log(`firestore.indexes.json : ${indexes.length} index composite(s), ${fields.length} réglage(s) de champ, base « ${config.firestoreDatabaseId} ».`);
 } else if (command === 'rules') {
   const source = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   const rules = 'https://firebaserules.googleapis.com/v1';

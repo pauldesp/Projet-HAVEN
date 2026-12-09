@@ -10,8 +10,11 @@ interface LanguageContextType {
   tr: (text: string) => string;
 }
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
+/** Most pages are written in French only: the language choice stays hidden (and French is used) until the site is translated. */
+export const LANGUAGE_CHOICE_ENABLED = false;
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [language, setLanguage] = useState<Language>(() => {
+    if (!LANGUAGE_CHOICE_ENABLED) return 'fr';
     try { const saved = localStorage.getItem('haven-language'); return saved === 'en' || saved === 'es' ? saved : 'fr'; } catch { return 'fr'; }
   });
   useEffect(() => {
