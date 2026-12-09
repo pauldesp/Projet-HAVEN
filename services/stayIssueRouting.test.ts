@@ -19,10 +19,9 @@ test('une panne est adressée au propriétaire avec son séjour, sa photo et sa 
   assert.deepEqual(routed.incident.photos, ['data:image/jpeg;base64,dGVzdA==']);
   assert.equal(routed.incident.description, 'Le radiateur reste froid.');
 });
-test('conflit, insalubrité et ménage non fait sont des signalements pour Haven', () => {
+test('conflit et ménage non fait sont des signalements pour Haven', () => {
   for (const category of [
     { category: 'Voisinage / vie en colocation', subCategory: 'Conflit entre colocataires' },
-    { category: 'Nuisibles / hygiène', subCategory: 'Logement insalubre' },
     { category: 'Ménage / état du logement', subCategory: 'Ménage non fait' }
   ]) {
     const routed = routeStayIssue({ ...issue, ...category });
@@ -36,6 +35,9 @@ test('conflit, insalubrité et ménage non fait sont des signalements pour Haven
     assert.match(routed.report.supportCategory!, new RegExp(category.subCategory));
   }
 });
+test('nuisibles, hygiène et logement insalubre vont au propriétaire', () => {
+  for (const subCategory of ['Insectes', 'Punaises de lit', 'Logement insalubre', 'Moisissure importante']) assert.equal(routeStayIssue({ ...issue, category: 'Nuisibles / hygiène', subCategory }).destination, 'OWNER');
+});
 test('le manque de matériel de ménage reste un incident matériel pour le propriétaire', () => {
   assert.equal(routeStayIssue({ ...issue, category: 'Ménage / état du logement', subCategory: 'Manque de matériel de ménage' }).destination, 'OWNER');
 });
@@ -43,7 +45,7 @@ test('aucun incident incomplet ne peut devenir silencieusement un signalement sa
   for (const key of ['bookingId', 'listingId', 'ownerId', 'reporterId', 'category', 'subCategory', 'description']) {
     assert.throws(() => routeStayIssue({ ...issue, [key]: '' }), /obligatoires/);
   }
-  for (const choice of ['CONFLICT', 'UNSANITARY', 'CLEANING']) assert.equal(havenReportReason(choice).reason, 'OTHER');
+  for (const choice of ['CONFLICT', 'CLEANING']) assert.equal(havenReportReason(choice).reason, 'OTHER');
   assert.throws(() => havenReportReason('unknown'));
 });
 test('un signalement sans réservation ne propose que des motifs liés à l’annonce ou au logement', () => {

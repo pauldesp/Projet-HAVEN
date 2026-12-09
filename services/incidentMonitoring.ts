@@ -1,6 +1,23 @@
 import type { Incident, Report } from '../types';
 
 export function isOpenIncident(incident: Incident): boolean { return incident.status === 'NEW' || incident.status === 'INVESTIGATING'; }
+
+/** Homes Haven should look at: problems that keep coming back (3 or more in 90 days) or an owner who has not answered for 3 days. */
+export function homesToWatch(incidents: Incident[], now = Date.now()) {
+  const DAY = 86_400_000;
+  const byHome = new Map<string, { listingId: string; ownerId: string; recent: number; unanswered: Incident[] }>();
+  for (const incident of incidents) {
+    const at = Date.parse(incident.createdAt);
+    if (!Number.isFinite(at)) continue;
+    const home = byHome.get(incident.listingId) || { listingId: incident.listingId, ownerId: incident.ownerId, recent: 0, unanswered: [] };
+    if (now - at <= 90 * DAY) home.recent += 1;
+    if (incident.status === 'NEW' && now - at >= 3 * DAY) home.unanswered.push(incident);
+    byHome.set(incident.listingId, home);
+  }
+  return [...byHome.values()].filter(home => home.recent >= 3 || home.unanswered.length)
+    .map(home => ({ ...home, oldestDays: home.unanswered.length ? Math.floor((now - Math.min(...home.unanswered.map(item => Date.parse(item.createdAt)))) / DAY) : 0 }))
+    .sort((a, b) => b.oldestDays - a.oldestDays || b.recent - a.recent);
+}
 export type IncidentFilter = {
   status: 'ALL' | 'OPEN' | 'NEW' | 'INVESTIGATING' | 'RESOLVED' | 'DISMISSED' | 'ESCALATED';
   search: string; listingId: string; ownerId: string; from: string; to: string;

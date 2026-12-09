@@ -6,7 +6,8 @@ import { HavenFollowUpNotice } from './HavenFollowUpNotice';
 import { Button } from './Button';
 import { apiService } from '../services/api';
 import { toast } from 'sonner';
-import { filterAndSortIncidents, initialIncidentFilter, isOpenIncident, type IncidentFilter } from '../services/incidentMonitoring';
+import { filterAndSortIncidents, homesToWatch, initialIncidentFilter, isOpenIncident, type IncidentFilter } from '../services/incidentMonitoring';
+import { AdminMessageMember } from './AdminMessageMember';
 import { incidentStatusLabel } from './OwnerIncidentDetail';
 
 const date = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'Non renseignée';
@@ -98,6 +99,18 @@ export function IncidentMonitor({ incidents, listings, users = [], tenant = fals
   return <section className="space-y-5">
     <div><h2 className="text-xl font-bold text-haven-ink">{tenant ? 'Mes incidents' : 'Problèmes gérés par les propriétaires'}</h2><p className="mt-1 text-sm text-gray-500">{tenant ? 'Suivez les réponses du propriétaire. Vous pouvez demander l’intervention de Haven si le problème persiste.' : 'Les propriétaires gèrent ces incidents. Haven consulte leur avancement et intervient uniquement lorsqu’un signalement lui est transmis.'}</p></div>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{error}</p>}
+    {!tenant && (() => { const watch = homesToWatch(hydrated); return watch.length > 0 && <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+      <h3 className="text-sm font-bold text-amber-900">À surveiller · {watch.length} logement{watch.length > 1 ? 's' : ''}</h3>
+      <p className="mt-1 text-xs text-amber-900/80">Problèmes répétés (3 ou plus en 90 jours) ou propriétaire sans réponse depuis 3 jours. Haven peut alors relancer, avertir le propriétaire ou suspendre l’annonce.</p>
+      <ul className="mt-3 space-y-2">{watch.map(home => <li key={home.listingId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm">
+        <span className="min-w-0"><span className="font-semibold text-haven-ink">{listings.find(item => item.id === home.listingId)?.title || 'Logement'}</span><span className="text-gray-500"> · {userName(home.ownerId)}</span>
+          <span className="block text-xs text-gray-600">{[home.recent >= 3 && `${home.recent} problèmes en 90 jours`, home.unanswered.length && `${home.unanswered.length} sans réponse, le plus ancien depuis ${home.oldestDays} jour${home.oldestDays > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span></span>
+        <span className="flex gap-2">
+          <button type="button" onClick={() => change({ listingId: home.listingId, status: 'ALL' })} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-haven-ink">Voir ses problèmes</button>
+          {home.ownerId && <AdminMessageMember compact memberId={home.ownerId} memberName={userName(home.ownerId)} label="Écrire au propriétaire" subject={`Problèmes signalés : ${listings.find(item => item.id === home.listingId)?.title || 'votre logement'}`} />}
+        </span>
+      </li>)}</ul>
+    </section>; })()}
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 w-full sm:min-w-[200px] flex-1 text-xs font-semibold text-gray-500">Rechercher<input value={filter.search} onChange={event => change({ search: event.target.value })} placeholder="Incident, logement ou personne…" className="mt-1 h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-normal"/></label>
       <label className="w-full sm:w-44 text-xs font-semibold text-gray-500">Statut<select value={filter.status} onChange={event => change({ status: event.target.value as IncidentFilter['status'] })} className="mt-1 h-11 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-normal">

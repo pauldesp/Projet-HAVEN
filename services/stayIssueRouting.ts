@@ -2,7 +2,6 @@ import type { Incident, Report, ReportReason } from '../types';
 
 export const HAVEN_REPORT_REASONS = [
   { id: 'CONFLICT', label: 'Conflit / comportement inadapté', reason: 'OTHER' },
-  { id: 'UNSANITARY', label: 'Logement insalubre', reason: 'OTHER' },
   { id: 'CLEANING', label: 'Ménage non fait', reason: 'OTHER' },
   { id: 'INACCURATE', label: 'Annonce mensongère', reason: 'INACCURATE' },
   { id: 'FRAUD', label: 'Arnaque / fraude', reason: 'FRAUD' },
@@ -23,9 +22,13 @@ export const LISTING_REPORT_REASONS = [
 
 export type ReportReasonOption = { id: string; label: string; reason: ReportReason };
 
+/**
+ * Who handles a problem during a stay (Paul, 9 December): Haven only for life in the flatshare (behaviour, conflicts)
+ * and cleaning left undone on arrival; everything about the home itself — repairs, pests, hygiene, unhealthy housing —
+ * goes to its owner. Owner problems stay visible to Haven, which acts if they repeat or are left unanswered.
+ */
 export function stayIssueDestination(category: string, subCategory: string): 'OWNER' | 'HAVEN' {
-  return category === 'Voisinage / vie en colocation' || category === 'Nuisibles / hygiène' ||
-    subCategory === 'Ménage non fait' || subCategory === 'Logement insalubre' ? 'HAVEN' : 'OWNER';
+  return category === 'Voisinage / vie en colocation' || subCategory === 'Ménage non fait' ? 'HAVEN' : 'OWNER';
 }
 
 export function routeStayIssue(input: {

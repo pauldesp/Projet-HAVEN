@@ -755,7 +755,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'GROWTH' && <AdminGrowth />}
           {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
-            <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement d’un locataire, ménage non fait à l’arrivée, hygiène, fraude, contacts et messages. Les pannes et problèmes techniques du logement sont gérés par les propriétaires (onglet « Gérés par les propriétaires »).</p>
+            <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement et conflits entre colocataires, ménage non fait à l’arrivée, fraude, contacts et messages. Tout ce qui concerne le logement (pannes, nuisibles, hygiène, insalubrité) est géré par les propriétaires (onglet « Gérés par les propriétaires »), où Haven garde un œil sur les problèmes répétés ou sans réponse.</p>
             <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
           </div>}
@@ -1748,7 +1748,7 @@ export const AdminDashboard: React.FC = () => {
                                 {bookingCancellationLine(booking)}
                               </div>
                             </div>
-                            {bookingStatusChip(booking.status)}
+                            <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setUserDetailModal(previous => ({ ...previous, isOpen: false })); setCaseBookingId(booking.id); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
                           </div>
                         ))}
                       </div>
@@ -1777,7 +1777,7 @@ export const AdminDashboard: React.FC = () => {
                                 {bookingCancellationLine(booking)}
                                 </div>
                               </div>
-                              {bookingStatusChip(booking.status)}
+                              <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setUserDetailModal(previous => ({ ...previous, isOpen: false })); setCaseBookingId(booking.id); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
                             </div>
                           ))}
                         </div>

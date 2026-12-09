@@ -1967,6 +1967,28 @@ async function startServer() {
     await Promise.all(unread.docs.map(doc => doc.ref.update({ isRead: true })));
     return { read: unread.size };
   }));
+  // A team message sent by mistake (wrong member, wrong text) is withdrawn: it disappears for the member too, and the
+  // withdrawal stays in the administrative log with an excerpt.
+  app.delete('/api/admin/members/:id/chat/:messageId', sensitiveApiLimiter, requireAuth, financeRoute('support.write', async (admin, req) => {
+    const memberId = String(req.params.id), messageId = String(req.params.messageId);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId) || !/^[a-zA-Z0-9_-]{1,160}$/.test(messageId)) throw new SupportError('Message invalide.', 422);
+    const ref = adminDb.collection('messages').doc(messageId);
+    const message = (await ref.get()).data();
+    if (!message || message.bookingId !== havenThreadKey(memberId) || message.senderId !== HAVEN_TEAM) throw new SupportError('Seuls les messages de l’équipe dans cette conversation peuvent être retirés.', 404);
+    await ref.delete();
+    await writeAdminAudit(admin as AdminActor, { action: 'HAVEN_MESSAGE_WITHDRAWN', category: 'SUPPORT', targetType: 'USER', targetId: memberId, summary: `Message retiré${message.isRead ? ' (déjà lu par le membre)' : ''} : « ${String(message.content || '').slice(0, 160)} »` });
+    return { withdrawn: true, wasRead: Boolean(message.isRead) };
+  }));
+  // « Marquer non lu »: the member's last message to the team becomes unread again (opened but not handled yet).
+  app.post('/api/admin/members/:id/chat/unread', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async (_admin, req) => {
+    const memberId = String(req.params.id);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new SupportError('Membre invalide.', 422);
+    const received = await adminDb.collection('messages').where('bookingId', '==', havenThreadKey(memberId)).where('receiverId', '==', HAVEN_TEAM).get();
+    const last = received.docs.sort((a, b) => String(b.data().timestamp).localeCompare(String(a.data().timestamp)))[0];
+    if (!last) throw new SupportError('Ce membre ne vous a encore rien écrit : rien à marquer non lu.', 409);
+    await last.ref.update({ isRead: false });
+    return { unread: 1 };
+  }));
   app.post('/api/admin/members/:id/message', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.messageMember(admin, String(req.params.id), req.body || {})));
   app.post('/api/admin/support/:id/reply', sensitiveApiLimiter, requireAuth, financeRoute('support.write', (admin, req) => support.reply(admin, String(req.params.id), req.body || {})));
   // The member's side: their requests to Haven, without internal notes.

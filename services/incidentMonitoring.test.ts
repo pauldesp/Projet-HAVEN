@@ -57,3 +57,12 @@ test('une intervention de Haven est volontaire, liée à l’incident et ne clô
   assert.throws(() => prepareIncidentEscalation(first, 'tenant-1', ' ', 'report'), /Expliquez/);
   assert.throws(() => prepareIncidentEscalation({ ...first, status: 'RESOLVED' }, 'tenant-1', 'motif', 'report'), /clôturé/);
 });
+
+test('a home is watched when problems repeat or the owner does not answer for 3 days', async () => {
+  const { homesToWatch } = await import('./incidentMonitoring');
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const make = (id: string, listingId: string, daysAgo: number, status = 'RESOLVED') => ({ id, listingId, ownerId: 'o', bookingId: 'b', reporterId: 'r', title: 't', description: 'd', status, createdAt: new Date(now - daysAgo * 86_400_000).toISOString(), photos: [] }) as never;
+  const watched = homesToWatch([make('a', 'L1', 10), make('b', 'L1', 20), make('c', 'L1', 30), make('d', 'L2', 4, 'NEW'), make('e', 'L3', 1, 'NEW'), make('f', 'L4', 200), make('g', 'L4', 210), make('h', 'L4', 5)], now);
+  assert.deepEqual(watched.map(home => home.listingId), ['L2', 'L1']);
+  assert.equal(watched[0].oldestDays, 4);
+});

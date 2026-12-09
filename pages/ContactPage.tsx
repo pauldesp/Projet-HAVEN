@@ -120,7 +120,7 @@ export const ContactPage: React.FC = () => {
           <div className="mt-10 space-y-4 rounded-2xl border border-gray-100 bg-gray-50 p-6">
             <h3 className="font-bold text-haven-ink">Un problème pendant votre séjour ?</h3>
             <p className="text-sm text-gray-600"><strong>Incident dans le logement :</strong> panne, fuite ou équipement à réparer sont transmis au propriétaire depuis votre séjour.</p>
-            <p className="text-sm text-gray-600"><strong>Intervention de Haven :</strong> conflit, logement insalubre, ménage non fait ou incident non résolu passent par un signalement.</p>
+            <p className="text-sm text-gray-600"><strong>Intervention de Haven :</strong> conflit entre colocataires, ménage non fait à l’arrivée ou incident non résolu par le propriétaire passent par un signalement.</p>
             <Link to="/dashboard" className="inline-block text-sm font-bold text-haven-red underline underline-offset-4">Accéder à mon espace et à mes séjours</Link>
           </div>
         </div>

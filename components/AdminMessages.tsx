@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { ArrowLeft, Loader2, MessageSquare, PenSquare, Search, Send, UserRound, X } from 'lucide-react';
+import { ArrowLeft, MailOpen, Trash2, Loader2, MessageSquare, PenSquare, Search, Send, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../firebase';
 import { authenticatedFetch } from '../services/serverApi';
 import type { User } from '../types';
+import { askConfirm } from './HavenDialogs';
 
 /**
  * Haven's conversations with members, in the site's messaging: one thread per member, whatever the subject (a
@@ -14,6 +15,12 @@ import type { User } from '../types';
  */
 type ThreadMessage = { id: string; memberId: string; senderId: string; receiverId: string; content: string; timestamp: string; isRead: boolean; authorName?: string; authorId?: string };
 
+const fetchJson = async (path: string, method: string) => {
+  const response = await authenticatedFetch(path, { method });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Action impossible.');
+  return data;
+};
 const call = async (path: string, body?: unknown) => {
   const response = await authenticatedFetch(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
   const data = await response.json().catch(() => ({}));
@@ -36,6 +43,7 @@ export const unreadForHaven = (messages: ThreadMessage[] | null) => (messages ||
 export function AdminMessages({ users, messages, canWrite, onOpenMember }: { users: User[]; messages: ThreadMessage[] | null; canWrite: boolean; onOpenMember: (id: string) => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [onlyUnread, setOnlyUnread] = useState(false);
   const [composing, setComposing] = useState(false);
   const nameOf = (id: string) => { const user = users.find(item => item.id === id); return user ? `${user.firstName} ${user.lastName}`.trim() : 'Membre'; };
   const threads = useMemo(() => {
@@ -47,7 +55,9 @@ export function AdminMessages({ users, messages, canWrite, onOpenMember }: { use
     }).sort((a, b) => b.last.timestamp.localeCompare(a.last.timestamp));
   }, [messages]);
   const words = search.trim().toLocaleLowerCase('fr');
-  const shown = threads.filter(thread => !words || `${nameOf(thread.memberId)} ${thread.last.content}`.toLocaleLowerCase('fr').includes(words));
+  const unreadThreads = threads.filter(thread => thread.unread > 0).length;
+  // The open conversation stays in the list even once read, so it does not vanish under the cursor.
+  const shown = threads.filter(thread => !onlyUnread || thread.unread > 0 || thread.memberId === openId).filter(thread => !words || `${nameOf(thread.memberId)} ${thread.last.content}`.toLocaleLowerCase('fr').includes(words));
   const open = openId ? { memberId: openId, list: threads.find(thread => thread.memberId === openId)?.list || [] } : null;
   if (!messages) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement des messages…</p>;
 
@@ -56,6 +66,10 @@ export function AdminMessages({ users, messages, canWrite, onOpenMember }: { use
       <div className="space-y-2 border-b border-gray-100 p-3">
         <label className="relative block"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" /><span className="sr-only">Rechercher</span>
           <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Rechercher une conversation" className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 pl-9 pr-3 text-sm" /></label>
+        <div className="flex gap-1.5" role="group" aria-label="Filtrer les conversations">
+          {([[false, 'Toutes'], [true, `Non lues${unreadThreads ? ` (${unreadThreads})` : ''}`]] as const).map(([value, label]) => <button key={label} type="button" aria-pressed={onlyUnread === value} onClick={() => setOnlyUnread(value)}
+            className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${onlyUnread === value ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:bg-gray-50'}`}>{label}</button>)}
+        </div>
         {canWrite && <button type="button" onClick={() => setComposing(true)} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-haven-navy text-sm font-semibold text-white"><PenSquare size={15} />Nouveau message</button>}
       </div>
       <ul className="flex-1 overflow-y-auto">
@@ -69,7 +83,7 @@ export function AdminMessages({ users, messages, canWrite, onOpenMember }: { use
             </span>
           </button>
         </li>)}
-        {!shown.length && <li className="p-8 text-center text-sm text-gray-500">{threads.length ? 'Aucune conversation ne correspond.' : 'Aucune conversation pour l’instant. « Nouveau message » pour écrire à un membre.'}</li>}
+        {!shown.length && <li className="p-8 text-center text-sm text-gray-500">{onlyUnread && !words ? 'Aucune conversation non lue : tout est traité.' : threads.length ? 'Aucune conversation ne correspond.' : 'Aucune conversation pour l’instant. « Nouveau message » pour écrire à un membre.'}</li>}
       </ul>
     </aside>
     <div className={`min-w-0 flex-1 ${openId ? 'flex' : 'hidden md:flex'}`}>
@@ -85,8 +99,23 @@ function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }:
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const unread = list.some(message => message.receiverId === 'HAVEN' && !message.isRead);
+  const [keptUnread, setKeptUnread] = useState(false);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [list.length]);
-  useEffect(() => { if (unread) void call(`/api/admin/members/${encodeURIComponent(memberId)}/chat/read`).catch(() => undefined); }, [unread, memberId]);
+  useEffect(() => { if (unread && !keptUnread) void call(`/api/admin/members/${encodeURIComponent(memberId)}/chat/read`).catch(() => undefined); }, [unread, memberId, keptUnread]);
+  const withdraw = async (message: ThreadMessage) => {
+    const ok = await askConfirm({ title: 'Retirer ce message ?', confirmLabel: 'Retirer', danger: true, consequences: [
+      `Il disparaît de la conversation, chez vous et chez ${name}.`,
+      message.isRead ? `${name} l’a déjà lu : il a pu en prendre connaissance.` : `${name} ne l’a pas encore lu.`,
+      'Le retrait est inscrit au journal administratif avec un extrait du message.'] });
+    if (!ok) return;
+    try { await fetchJson(`/api/admin/members/${encodeURIComponent(memberId)}/chat/${encodeURIComponent(message.id)}`, 'DELETE'); toast.success('Message retiré.'); }
+    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Retrait impossible.'); }
+  };
+  const markUnread = async () => {
+    setKeptUnread(true);
+    try { await call(`/api/admin/members/${encodeURIComponent(memberId)}/chat/unread`); toast.success('Conversation remise en non lu.'); onBack(); }
+    catch (cause) { setKeptUnread(false); toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); }
+  };
   const send = async () => {
     if (!draft.trim() || sending) return;
     setSending(true);
@@ -100,6 +129,7 @@ function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }:
       <button type="button" onClick={onBack} aria-label="Retour" className="rounded-full p-2 text-gray-500 hover:bg-gray-100 md:hidden"><ArrowLeft size={18} /></button>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-haven-navy text-sm font-bold text-white">{initials(name)}</span>
       <p className="min-w-0 flex-1 truncate font-bold text-haven-ink">{name}</p>
+      {list.some(message => message.receiverId === 'HAVEN') && <button type="button" onClick={() => void markUnread()} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><MailOpen size={14} />Marquer non lu</button>}
       <button type="button" onClick={() => onOpenMember(memberId)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><UserRound size={14} />Fiche</button>
     </header>
     <div className="flex-1 space-y-2 overflow-y-auto bg-gray-50/60 px-3 py-4 sm:px-6">
@@ -110,9 +140,10 @@ function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }:
           const fromHaven = message.senderId === 'HAVEN';
           const time = new Date(message.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
           return <div key={message.id} className={`flex ${fromHaven ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 shadow-sm ${fromHaven ? 'rounded-br-md bg-haven-navy text-white' : 'rounded-bl-md bg-white text-haven-ink'}`}>
+            <div className={`group relative max-w-[85%] rounded-2xl px-4 py-2.5 shadow-sm ${fromHaven ? 'rounded-br-md bg-haven-navy text-white' : 'rounded-bl-md bg-white text-haven-ink'}`}>
+              {fromHaven && canWrite && <button type="button" onClick={() => void withdraw(message)} aria-label="Retirer ce message" title="Retirer ce message" className="absolute -left-9 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-gray-300 hover:bg-gray-100 hover:text-haven-red sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"><Trash2 size={15} /></button>}
               <p className="whitespace-pre-line text-sm">{message.content}</p>
-              <p className={`mt-1 text-right text-[10px] ${fromHaven ? 'text-white/60' : 'text-gray-400'}`}>{fromHaven ? `${(author => author ? `${author.firstName} ${author.lastName}`.trim() : message.authorName || 'Haven')(users.find(user => user.id === message.authorId))} · ` : ''}{time}{fromHaven && message.isRead ? ' · lu' : ''}</p>
+              <p className={`mt-1 text-right text-[10px] ${fromHaven ? 'text-white/60' : 'text-gray-400'}`}>{fromHaven ? `${(author => author?.firstName || message.authorName || 'Haven')(users.find(user => user.id === message.authorId))} · Équipe Haven · ` : ''}{time}{fromHaven && message.isRead ? ' · lu' : ''}</p>
             </div>
           </div>;
         })}

@@ -6,6 +6,7 @@ const ACTIONS: Record<string, string> = {
   USER_APPROVED: 'Dossier validé', USER_REJECTED: 'Dossier refusé', USER_BANNED: 'Compte banni', USER_SUSPENDED: 'Compte suspendu', USER_PENDING: 'Dossier remis à examiner',
   USER_CORRECTION_REQUESTED: 'Correction demandée au membre', USER_SIGNED_OUT: 'Membre déconnecté de ses appareils',
   IDENTITY_DOCUMENT_VIEWED: 'Justificatif consulté',
+  HAVEN_MESSAGE_WITHDRAWN: 'Message de l’équipe retiré',
   MEMBER_DATA_EXPORTED: 'Données personnelles exportées', MEMBER_ERASED: 'Compte effacé et anonymisé', MEMBER_PASSWORD_RESET_SENT: 'Lien de mot de passe envoyé',
   MEMBER_SANCTION_LIFTED: 'Sanction levée', MEMBER_SIGNED_OUT: 'Membre déconnecté de ses appareils',
   ADMIN_GRANTED: 'Accès administrateur donné', ADMIN_REVOKED: 'Accès administrateur retiré', ADMIN_ROLE_CHANGED: 'Rôle d’administrateur modifié',
