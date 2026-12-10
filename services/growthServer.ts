@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import type { Booking, BookingAvailability, Listing } from '../types';
 import { isRoomAvailableForStay } from './availability';
@@ -218,40 +218,10 @@ export function createGrowth(deps: { db: Firestore; notifyMail: () => void; appO
     return sent;
   }
 
-  // ---- Business development: prospects and partners ----
-  const STAGES = ['A_CONTACTER', 'CONTACTE', 'INTERESSE', 'INSCRIT', 'PERDU'] as const;
-  async function prospects() { return (await db.collection('prospects').get()).docs.map(doc => doc.data()).sort((a, b) => String(a.nextActionAt || '9').localeCompare(String(b.nextActionAt || '9'))); }
-  async function saveProspect(admin: AdminActorRef, input: Record<string, unknown>) {
-    const id = typeof input.id === 'string' && ID.test(input.id) ? input.id : randomUUID();
-    const name = clean(input.name, 120);
-    if (name.length < 2) throw new GrowthError('Indiquez un nom.');
-    const stage = (STAGES as readonly string[]).includes(String(input.stage)) ? String(input.stage) : 'A_CONTACTER';
-    const ref = db.collection('prospects').doc(id);
-    const before = (await ref.get()).data();
-    const note = clean(input.note, 1000);
-    await ref.set({ id, type: input.type === 'PARTNER' ? 'PARTNER' : 'OWNER', name, company: clean(input.company, 120), city: clean(input.city, 80), email: clean(input.email, 254), phone: clean(input.phone, 30), stage,
-      nextActionAt: /^\d{4}-\d{2}-\d{2}$/.test(String(input.nextActionAt)) ? input.nextActionAt : null, partnerCode: normalizeCode(input.partnerCode) || null,
-      createdAt: before?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(), updatedBy: admin.name,
-      ...(note ? { notes: FieldValue.arrayUnion({ at: new Date().toISOString(), by: admin.name, text: note }) } : {}) }, { merge: true });
-    return prospects();
-  }
-  /** Partner requests of the contact form become prospects (once each). */
-  async function importPartnerContacts(admin: AdminActorRef) {
-    const contacts = await db.collection('contact_requests').get();
-    let added = 0;
-    for (const doc of contacts.docs) {
-      const contact = doc.data();
-      if (!/partenaire|partner/i.test(`${contact.subject || ''} ${contact.type || ''}`)) continue;
-      const ref = db.collection('prospects').doc(`contact_${doc.id}`);
-      if ((await ref.get()).exists) continue;
-      await ref.set({ id: ref.id, type: 'PARTNER', name: contact.name || 'Partenaire', company: contact.company || '', city: contact.city || '', email: contact.email || '', phone: contact.phone || '', stage: 'A_CONTACTER', nextActionAt: null, partnerCode: null,
-        createdAt: contact.timestamp || new Date().toISOString(), updatedAt: new Date().toISOString(), updatedBy: admin.name, notes: [{ at: contact.timestamp || '', by: 'Formulaire', text: String(contact.message || '').slice(0, 1000) }] });
-      added += 1;
-    }
-    return { added, prospects: await prospects() };
-  }
+  // Prospection (CRM) removed from the back office on 9 December 2026 (Paul manages it in an external tool). The
+  // `prospects` collection is kept untouched in the database.
 
-  // ---- Marketing consent and campaigns ----
+  // ---- Marketing consent (choice in Mon compte, unsubscribe link of the reminder e-mails) ----
   async function secret() {
     const ref = db.collection('system_secrets').doc('marketing');
     const existing = (await ref.get()).data()?.value;
@@ -279,38 +249,8 @@ export function createGrowth(deps: { db: Firestore; notifyMail: () => void; appO
     return true;
   }
 
-  type Segment = 'ALL' | 'TENANTS' | 'OWNERS';
-  /** Members a campaign goes to: marketing campaigns only to members who agreed; service messages to every active member. */
-  async function audience(segment: Segment, city: string, service: boolean) {
-    const [users, listings, bookings] = await Promise.all([db.collection('users').where('status', 'in', ['APPROVED', 'PENDING']).get(), db.collection('listings').get(), db.collection('bookings').where('paymentStatus', '==', 'PAID').get()]);
-    const owners = new Set(listings.docs.map(doc => doc.data().ownerId));
-    const tenants = new Set(bookings.docs.map(doc => doc.data().tenantId));
-    const slug = citySlug(city);
-    return users.docs.filter(doc => doc.data().role !== 'ADMIN' && doc.data().email && (service || doc.data().marketingConsent?.granted === true)
-      && (segment === 'ALL' || (segment === 'OWNERS' ? owners.has(doc.id) : tenants.has(doc.id))) && (!slug || citySlug(doc.data().city || doc.data().residenceCity) === slug)).map(doc => doc.id);
-  }
-  async function campaignPreview(input: Record<string, unknown>) {
-    const recipients = await audience((['ALL', 'TENANTS', 'OWNERS'].includes(String(input.segment)) ? input.segment : 'ALL') as Segment, clean(input.city, 80), input.service === true);
-    return { recipients: recipients.length };
-  }
-  async function sendCampaign(admin: AdminActorRef, input: Record<string, unknown>, test: boolean) {
-    const subject = clean(input.subject, 150), text = typeof input.text === 'string' ? input.text.trim().slice(0, 8000) : '';
-    if (subject.length < 3 || text.length < 20) throw new GrowthError('Objet et message requis.');
-    const service = input.service === true;
-    const recipients = test ? [admin.uid] : await audience((['ALL', 'TENANTS', 'OWNERS'].includes(String(input.segment)) ? input.segment : 'ALL') as Segment, clean(input.city, 80), service);
-    const id = randomUUID();
-    for (const uid of recipients) {
-      const stop = service || test ? '' : await unsubscribeLink(uid);
-      await notice(`campaign-${id}-${uid}`, uid, `${test ? '[TEST] ' : ''}${subject}`, `${text}${stop ? `\n\nVous recevez ce message car vous avez accepté les nouvelles de Haven. Se désinscrire : ${stop}` : ''}`);
-    }
-    if (!test) {
-      await db.collection('campaigns').doc(id).set({ id, subject, text, segment: input.segment || 'ALL', city: clean(input.city, 80), service, recipients: recipients.length, sentAt: new Date().toISOString(), sentBy: admin.name });
-      await audit(admin, service ? 'SERVICE_MESSAGE_SENT' : 'CAMPAIGN_SENT', id, `« ${subject} » envoyé à ${recipients.length} membre(s).`);
-    }
-    deps.notifyMail();
-    return { sent: recipients.length };
-  }
-  async function campaigns() { return (await db.collection('campaigns').get()).docs.map(doc => doc.data()).sort((a, b) => String(b.sentAt).localeCompare(String(a.sentAt))); }
+  // Campaigns removed from the back office on 9 December 2026: nothing can create or send one any more. The `campaigns`
+  // history and every member's marketing choice are kept untouched.
 
   /** Reminder for a booking that expired unpaid in the last day, to members who accepted Haven's news (once). */
   async function remindAbandoned() {
@@ -330,5 +270,5 @@ export function createGrowth(deps: { db: Firestore; notifyMail: () => void; appO
     return sent;
   }
 
-  return { promos, savePromo, check, quote, onPaid, myReferral, credit, cities, setCity, cityStatus, recordEmptySearch, joinWaitlist, leaveWaitlist, notifyWaitlist, prospects, saveProspect, importPartnerContacts, setConsent, unsubscribe, campaignPreview, sendCampaign, campaigns, remindAbandoned };
+  return { promos, savePromo, check, quote, onPaid, myReferral, credit, cities, setCity, cityStatus, recordEmptySearch, joinWaitlist, leaveWaitlist, notifyWaitlist, setConsent, unsubscribe, remindAbandoned };
 }

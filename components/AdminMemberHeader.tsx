@@ -35,24 +35,26 @@ export function AdminMemberHeader({ user, onClose }: { user: User; onClose: () =
   const status = memberStatus(user);
   const hasPhoto = Boolean(user.avatarUrl) && !/ui-avatars|placeholder/i.test(user.avatarUrl || '');
   const age = user.birthDate ? Math.floor((Date.now() - Date.parse(`${user.birthDate}T12:00:00`)) / (365.25 * 86_400_000)) : null;
-  return <div className="relative shrink-0 overflow-hidden border-b border-gray-100 bg-gradient-to-br from-haven-navy to-[#24345f] px-4 py-5 text-white sm:px-8 sm:py-6">
-    <div className="flex items-center gap-4 pr-10">
+  // Phone: one compact band (small photo, name, status, Écrire) so the documents to check get the screen.
+  return <div className="relative shrink-0 overflow-hidden border-b border-gray-100 bg-gradient-to-br from-haven-navy to-[#24345f] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white sm:px-8 sm:py-6">
+    <div className="flex items-center gap-3 pr-10 sm:gap-4">
       {hasPhoto
-        ? <img src={user.avatarUrl} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-2 ring-white/30 sm:h-20 sm:w-20" />
-        : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl font-bold ring-2 ring-white/20 sm:h-20 sm:w-20">{initials(user)}</div>}
-      <div className="min-w-0">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-white/60">Fiche membre</p>
-        <h3 className="truncate font-heading text-2xl font-normal sm:text-3xl">{user.firstName} {user.lastName}</h3>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full bg-white/15 px-3 py-1 font-semibold">{roleLabel(user.role)}</span>
-          <span className={`rounded-full px-3 py-1 font-bold ring-1 ${TONES[status.tone]}`}>{status.label}</span>
+        ? <img src={user.avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover ring-2 ring-white/30 sm:h-20 sm:w-20 sm:rounded-2xl" />
+        : <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-base font-bold ring-2 ring-white/20 sm:h-20 sm:w-20 sm:rounded-2xl sm:text-2xl">{initials(user)}</div>}
+      <div className="min-w-0 flex-1">
+        <p className="hidden text-[11px] font-bold uppercase tracking-widest text-white/60 sm:block">Fiche membre</p>
+        <h3 className="truncate font-heading text-xl font-normal leading-tight sm:text-3xl">{user.firstName} {user.lastName}</h3>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] sm:mt-2 sm:gap-2 sm:text-xs">
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold sm:px-3 sm:py-1">{roleLabel(user.role)}</span>
+          <span className={`rounded-full px-2.5 py-0.5 font-bold ring-1 sm:px-3 sm:py-1 ${TONES[status.tone]}`}>{status.label}</span>
           {age !== null && <span className="text-white/70">{age} ans</span>}
-          {user.createdAt && <span className="text-white/70">· membre depuis le {frenchDate(user.createdAt)}</span>}
+          {user.createdAt && <span className="hidden text-white/70 sm:inline">· membre depuis le {frenchDate(user.createdAt)}</span>}
+          {user.role !== UserRole.ADMIN && <span className="sm:hidden"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} buttonClassName="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-white" /></span>}
         </div>
-        {user.role !== UserRole.ADMIN && <div className="mt-3"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} /></div>}
+        {user.role !== UserRole.ADMIN && <div className="mt-3 hidden sm:block"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} /></div>}
       </div>
     </div>
-    <button type="button" onClick={onClose} aria-label="Fermer la fiche" className="absolute right-3 top-3 rounded-full p-2 text-white/70 transition-colors hover:bg-white/10 hover:text-white sm:right-5 sm:top-5"><XCircle size={24} /></button>
+    <button type="button" onClick={onClose} aria-label="Fermer la fiche" className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] rounded-full p-2 text-white/70 transition-colors hover:bg-white/10 hover:text-white sm:right-5 sm:top-5"><XCircle size={24} /></button>
   </div>;
 }
 
@@ -77,15 +79,15 @@ export function AdminVerificationSteps({ user, residenceLabel }: { user: User; r
       <span className="text-xs font-semibold text-gray-500">{doneCount} / {steps.length} étapes</span>
     </div>
     <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${doneCount / steps.length * 100}%` }} /></div>
-    <ol className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+    <ol className="grid grid-cols-1 gap-2 sm:grid-cols-5 sm:gap-3">
       {steps.map(step => {
         const Icon = step.icon;
-        return <li key={step.label} className={`rounded-2xl border p-3 ${step.done ? 'border-green-100 bg-green-50/60' : 'border-amber-100 bg-amber-50/60'}`}>
-          <div className="flex items-center gap-2">
+        return <li key={step.label} className={`flex items-center gap-3 rounded-2xl border px-3 py-2.5 sm:block sm:py-3 ${step.done ? 'border-green-100 bg-green-50/60' : 'border-amber-100 bg-amber-50/60'}`}>
+          <div className="flex shrink-0 items-center gap-2">
             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${step.done ? 'bg-green-600 text-white' : 'bg-amber-100 text-amber-700'}`}>{step.done ? <Check size={15} strokeWidth={3} /> : <Clock size={14} />}</span>
-            <span className="flex min-w-0 items-center gap-1 text-sm font-bold text-haven-ink"><Icon size={14} className="shrink-0 text-gray-400" aria-hidden="true" /><span className="truncate">{step.label}</span></span>
+            <span className="flex min-w-0 items-center gap-1 text-sm font-bold text-haven-ink"><Icon size={14} className="shrink-0 text-gray-400" aria-hidden="true" /><span className="sm:truncate">{step.label}</span></span>
           </div>
-          <p className={`mt-1.5 break-words text-xs ${step.done ? 'text-green-800' : 'text-amber-800'}`}>{step.detail}</p>
+          <p className={`ml-auto min-w-0 break-words text-right text-xs sm:ml-0 sm:mt-1.5 sm:text-left ${step.done ? 'text-green-800' : 'text-amber-800'}`}>{step.detail}</p>
         </li>;
       })}
     </ol>

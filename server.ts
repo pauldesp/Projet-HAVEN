@@ -1883,11 +1883,10 @@ async function startServer() {
   app.post('/api/admin/growth/promos', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => ({ promos: await growth.savePromo(admin, req.body || {}) })));
   app.get('/api/admin/growth/cities', sensitiveApiLimiter, requireAuth, financeRoute('listings.read', async () => ({ cities: await growth.cities() })));
   app.post('/api/admin/growth/cities', sensitiveApiLimiter, requireAuth, financeRoute('listings.write', async (admin, req) => ({ cities: await growth.setCity(admin, req.body?.name, req.body?.open) })));
-  app.get('/api/admin/growth/prospects', sensitiveApiLimiter, requireAuth, financeRoute('support.read', async () => ({ prospects: await growth.prospects() })));
-  app.post('/api/admin/growth/prospects', sensitiveApiLimiter, requireAuth, financeRoute('support.write', async (admin, req) => req.body?.import === true ? growth.importPartnerContacts(admin) : { prospects: await growth.saveProspect(admin, req.body || {}) }));
-  app.get('/api/admin/growth/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('content.read', async () => ({ campaigns: await growth.campaigns() })));
-  app.post('/api/admin/growth/campaigns/preview', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (_admin, req) => growth.campaignPreview(req.body || {})));
-  app.post('/api/admin/growth/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => growth.sendCampaign(admin, req.body || {}, req.body?.test === true)));
+  // Prospection and campaigns were removed from the back office (9 Dec 2026): their former routes answer « 410 Gone »
+  // for every administrator, so nothing can be read, created, imported or sent through them. Data stays in the database.
+  const removedFeature = (_req: express.Request, res: express.Response) => sendApiError(res, 410, 'Cette fonction a été retirée du back-office.');
+  app.all(['/api/admin/growth/prospects', '/api/admin/growth/campaigns', '/api/admin/growth/campaigns/preview'], sensitiveApiLimiter, requireAuth, removedFeature);
   app.get('/api/admin/operations/settings', sensitiveApiLimiter, requireAuth, financeRoute('admin.read', async () => ({ switches: (await operations.siteStatus()).switches, banner: await operations.bannerSettings(), alerts: await operations.alertSettings(), runs: await operations.runs() })));
   app.post('/api/admin/operations/switches', sensitiveApiLimiter, requireAuth, financeRoute('governance', (admin, req) => operations.setSwitches(admin, req.body || {})));
   app.post('/api/admin/operations/banner', sensitiveApiLimiter, requireAuth, financeRoute('content.write', (admin, req) => operations.setBanner(admin, req.body || {})));
@@ -2061,18 +2060,22 @@ async function startServer() {
   }));
   // Audience: daily totals of the period and of the one before, with the paid stays of both.
   app.get('/api/admin/analytics', sensitiveApiLimiter, requireAuth, financeRoute('stats.read', async (_admin, req) => {
-    const days = Math.min(365, Math.max(7, Number(req.query.days) || 30));
     await analytics.flush().catch(() => undefined); // include the last minute
     const shift = (date: string, offset: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() + offset); return value.toISOString().slice(0, 10); };
     const today = parisDayAndHour().date;
-    const from = shift(today, -(days - 1)), previousFrom = shift(from, -days), previousTo = shift(from, -1);
-    const [current, previous, paidSnapshot] = await Promise.all([
-      analytics.read(from, today), analytics.read(previousFrom, previousTo),
-      adminDb.collection('bookings').where('paidAt', '>=', `${previousFrom}T00:00:00`).get(),
+    // Statistiques (9 Dec): any period of the back office, both days included, 400 days at most. `days` still works.
+    const dateQuery = (value: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? String(value) : '';
+    let from = dateQuery(req.query.from), to = dateQuery(req.query.to);
+    if (!from || !to || to < from) { const days = Math.min(365, Math.max(7, Number(req.query.days) || 30)); from = shift(today, -(days - 1)); to = today; }
+    if (Date.parse(to) - Date.parse(from) > 400 * 86_400_000) throw new AdminFinanceError('Période trop longue (400 jours au plus).', 400);
+    const [current, paidSnapshot] = await Promise.all([
+      analytics.read(from, to),
+      adminDb.collection('bookings').where('paidAt', '>=', `${shift(from, -1)}T00:00:00`).get(),
     ]);
     const paid = paidSnapshot.docs.map(doc => doc.data() as Booking).filter(booking => booking.paymentStatus === 'PAID' && booking.paidAt)
-      .map(booking => ({ date: parisDayAndHour(new Date(booking.paidAt!)).date, amount: Number(booking.totalPrice) || 0, commission: Number(booking.platformFee) || 0, isTest: booking.paymentIsTest === true || booking.paymentProvider === 'SIMULATION' }));
-    return { from, to: today, previousFrom, previousTo, current, previous, paid };
+      .map(booking => ({ date: parisDayAndHour(new Date(booking.paidAt!)).date, amount: Number(booking.totalPrice) || 0, commission: Number(booking.platformFee) || 0, isTest: booking.paymentIsTest === true || booking.paymentProvider === 'SIMULATION' }))
+      .filter(item => item.date >= from && item.date <= to);
+    return { from, to, current, paid };
   }));
 
   // Articles management (admins): list, create, update, delete, upload an image.
@@ -3535,6 +3538,8 @@ async function startServer() {
         },
         appType: "spa",
       });
+      // Same as production: an unknown /api address is a 404, never the site's page.
+      app.all('/api/*all', (_req, res) => sendApiError(res, 404, 'Adresse inconnue.'));
       app.use(vite.middlewares);
       console.log("Vite middleware initialized successfully.");
     } catch (e) {

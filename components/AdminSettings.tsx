@@ -1,3 +1,4 @@
+import { AdminPromoCodes } from './AdminPromoCodes';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,19 +20,20 @@ const call = async (path: string, body?: unknown) => {
   return data;
 };
 const field = 'mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 text-sm font-normal disabled:bg-gray-50';
-type Section = 'RULES' | 'SWITCHES' | 'ALERTS' | 'HELP';
+type Section = 'RULES' | 'SWITCHES' | 'ALERTS' | 'HELP' | 'PROMOS';
 const ALERT_LABELS: Record<string, string> = {
   MISSING_INVENTORY: 'État des lieux manquant 24 h après l’arrivée ou le départ', REPEATED_PROBLEMS: '3 incidents ou signalements en 30 jours sur un logement',
   BAD_REVIEW: 'Avis de 2/5 ou moins', INCONSISTENCY: 'Incohérences séjours, calendrier et paiements (chaque jour)', HIGH_DEMAND: '10 recherches sans résultat ou plus en une semaine sur une ville (chaque jour)',
 };
 
-export function AdminSettings({ isPrincipal, canWriteContent, canWriteMonitoring }: { isPrincipal: boolean; canWriteContent: boolean; canWriteMonitoring: boolean }) {
+export function AdminSettings({ isPrincipal, canWriteContent, canWriteMonitoring, canReadPromos = false, canWritePromos = false }: { isPrincipal: boolean; canWriteContent: boolean; canWriteMonitoring: boolean; canReadPromos?: boolean; canWritePromos?: boolean }) {
   const [section, setSection] = useKeptState<Section>('settings-section', 'RULES');
   return <section className="space-y-5">
-    <div><h2 className="text-xl font-bold text-haven-ink">Paramètres</h2><p className="mt-1 text-sm text-gray-500">Règles métier, interrupteurs, bandeau d’information, alertes automatiques et questions de l’aide.</p></div>
-    <nav className="flex flex-wrap gap-2">{([['RULES', 'Règles métier'], ['SWITCHES', 'Interrupteurs et bandeau'], ['ALERTS', 'Alertes automatiques'], ['HELP', 'Aide']] as [Section, string][]).map(([id, text]) =>
+    <div><h2 className="text-xl font-bold text-haven-ink">Paramètres</h2><p className="mt-1 text-sm text-gray-500">Règles métier, codes promo, interrupteurs, bandeau d’information, alertes automatiques et questions de l’aide.</p></div>
+    <nav className="flex flex-wrap gap-2">{([['RULES', 'Règles métier'], ...(canReadPromos ? [['PROMOS', 'Codes promo']] : []), ['SWITCHES', 'Interrupteurs et bandeau'], ['ALERTS', 'Alertes automatiques'], ['HELP', 'Aide']] as [Section, string][]).map(([id, text]) =>
       <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${section === id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 text-haven-ink'}`}>{text}</button>)}</nav>
     {section === 'RULES' && <Rules canEdit={isPrincipal} />}
+    {section === 'PROMOS' && canReadPromos && <AdminPromoCodes canEdit={canWritePromos} />}
     {section === 'SWITCHES' && <Switches isPrincipal={isPrincipal} canWriteContent={canWriteContent} />}
     {section === 'ALERTS' && <Alerts canEdit={canWriteMonitoring} />}
     {section === 'HELP' && <Help canEdit={canWriteContent} />}

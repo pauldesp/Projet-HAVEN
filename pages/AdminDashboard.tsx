@@ -8,10 +8,8 @@ import { AdminSupport, useSupportToTake, SupportTemplates } from '../components/
 import { AdminListingFile } from '../components/AdminListingFile';
 import { AdminMemberActions } from '../components/AdminMemberActions';
 import { AdminCompliance, LegalVersions } from '../components/AdminCompliance';
-import { AdminGrowth } from '../components/AdminGrowth';
-import { AdminMarginsPage } from '../components/AdminFinanceControl';
 import { AdminSettings } from '../components/AdminSettings';
-import { AdminPeriodStats } from '../components/AdminPeriodStats';
+import { AdminStats, type StatsView } from '../components/AdminStats';
 import { ContactConversation } from '../components/ContactConversation';
 import { ADMIN_ROLE_LABELS, adminRoleOf, roleCan, type AdminPermission } from '../services/adminRoles';
 import { AdminPlatformFeedback } from '../components/AdminPlatformFeedback';
@@ -30,7 +28,6 @@ import { AdminMonitoring } from '../components/AdminMonitoring';
 import { AdminMemberFile } from '../components/AdminMemberFile';
 import { AdminReportCase } from '../components/AdminReportCase';
 import { AdminModeration } from '../components/AdminModeration';
-import { AdminAudience } from '../components/AdminAudience';
 import { AdminArticles } from '../components/AdminArticles';
 import { AdminListingReview } from '../components/AdminListingReview';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -40,7 +37,7 @@ import { db } from '../firebase';
 import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip, bookingCancellationLine } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
-import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, TrendingUp, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -52,7 +49,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'MESSAGES' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'MESSAGES' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'SUPPLY' | 'STAYS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -65,6 +62,15 @@ export const AdminDashboard: React.FC = () => {
   const [caseReportId, setCaseReportId] = useState<string | null>(null);
   const [caseBookingId, setCaseBookingId] = useState<string | null>(null);
   const [listingFileId, setListingFileId] = useState<string | null>(null);
+  // Statistiques → Finances: the transactions of one listing (or the overview), through the kept filters of Finances.
+  const openFinancesFor = (listingId?: string) => {
+    try { sessionStorage.setItem('haven-admin:finances-tab', JSON.stringify(listingId ? 'TRANSACTIONS' : 'OVERVIEW')); sessionStorage.setItem('haven-admin:finances-tx-listing', JSON.stringify(listingId || '')); } catch { /* private mode */ }
+    setActiveTab('FINANCES'); window.scrollTo({ top: 0 });
+  };
+  // Croissance was removed (9 Dec): promo codes live in Paramètres, cities in Statistiques.
+  useEffect(() => { if (activeTab === 'GROWTH') { try { sessionStorage.setItem('haven-admin:settings-section', JSON.stringify('PROMOS')); } catch { /* private mode */ } setActiveTab('SETTINGS'); } }, [activeTab, setActiveTab]);
+  // « Prévisions et marges » now lives in Statistiques › Offre et occupation.
+  useEffect(() => { if (activeTab === 'MARGINS') { try { sessionStorage.setItem('haven-admin:stats-supply', JSON.stringify('FORECAST')); } catch { /* private mode */ } setActiveTab('SUPPLY'); } }, [activeTab, setActiveTab]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [, setIsUsersLoading] = useState(false);
@@ -636,7 +642,6 @@ export const AdminDashboard: React.FC = () => {
     { id: 'FINANCES', label: 'Finances', icon: Euro, group: 'Pilotage' },
     { id: 'OVERVIEW', label: 'Stats', icon: BarChart3, group: 'Pilotage' },
     { id: 'AUDIENCE', label: 'Audience', icon: Eye, group: 'Pilotage' },
-    { id: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage' },
     { id: 'SETTINGS', label: 'Paramètres', icon: Shield, group: 'Pilotage' },
     { id: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue et membres', count: pendingListings.length },
     { id: 'USERS', label: 'Utilisateurs', icon: Users, group: 'Catalogue et membres', count: pendingUsers.length },
@@ -653,7 +658,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'COMPLIANCE', label: 'Conformité', icon: Shield, group: 'Contenu' },
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
-    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
+    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', SUPPLY: 'stats.read', STAYS: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
     LISTINGS: 'listings.read', USERS: 'members.read', MESSAGES: 'support.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
@@ -664,8 +669,7 @@ export const AdminDashboard: React.FC = () => {
     { key: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage', tabs: [{ id: 'HOME', label: 'Vue d’ensemble' }] },
     { key: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage', tabs: [{ id: 'BOOKINGS', label: 'Réservations' }] },
     { key: 'FINANCES', label: 'Finances', icon: Euro, group: 'Pilotage', tabs: [{ id: 'FINANCES', label: 'Finances' }] },
-    { key: 'STATS', label: 'Statistiques', icon: BarChart3, group: 'Pilotage', tabs: [{ id: 'OVERVIEW', label: 'Chiffres' }, { id: 'AUDIENCE', label: 'Audience' }, { id: 'MARGINS', label: 'Prévisions et marges' }] },
-    { key: 'GROWTH', label: 'Croissance', icon: TrendingUp, group: 'Pilotage', tabs: [{ id: 'GROWTH', label: 'Croissance' }] },
+    { key: 'STATS', label: 'Statistiques', icon: BarChart3, group: 'Pilotage', tabs: [{ id: 'OVERVIEW', label: 'Vue d’ensemble' }, { id: 'SUPPLY', label: 'Offre et occupation' }, { id: 'STAYS', label: 'Locataires et réservations' }, { id: 'AUDIENCE', label: 'Audience et acquisition' }] },
     { key: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue', tabs: [{ id: 'LISTINGS', label: 'Annonces' }], count: pendingListings.length },
     { key: 'USERS', label: 'Membres', icon: Users, group: 'Catalogue', tabs: [{ id: 'USERS', label: 'Membres' }], count: pendingUsers.length },
     { key: 'SUPPORT', label: 'Support', icon: LifeBuoy, group: 'À traiter', tabs: [{ id: 'SUPPORT', label: 'À traiter par Haven', count: supportCounts.open }, { id: 'INCIDENTS', label: 'Gérés par les propriétaires' }, { id: 'MESSAGES', label: 'Messages', count: unreadForHaven(havenThreads) }], count: supportCounts.toTake + unreadForHaven(havenThreads) },
@@ -691,7 +695,7 @@ export const AdminDashboard: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-20 lg:flex lg:pb-0">
+    <div className="haven-admin min-h-screen bg-gray-50 pb-20 lg:flex lg:pb-0">
       {/* Computer: a dashboard side menu, grouped by kind of work, with what is waiting. */}
       <aside className="hidden lg:sticky lg:top-20 lg:flex lg:h-[calc(100dvh-5rem)] lg:w-64 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-gray-100 lg:bg-white lg:px-4 lg:py-6">
         <div className="mb-6 flex items-center gap-3 px-2">
@@ -752,8 +756,7 @@ export const AdminDashboard: React.FC = () => {
             onOpen={section => openSection(section)} />}
           {activeTab === 'PLATFORM_FEEDBACK' && <AdminPlatformFeedback />}
           {activeTab === 'COMPLIANCE' && <AdminCompliance canGovern={myRole === 'PRINCIPAL'} />}
-          {activeTab === 'GROWTH' && <AdminGrowth />}
-          {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} />}
+          {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} canReadPromos={roleCan(myRole, 'finances.read')} canWritePromos={roleCan(myRole, 'finances.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
             <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement et conflits entre colocataires, ménage non fait à l’arrivée, fraude, contacts et messages. Tout ce qui concerne le logement (pannes, nuisibles, hygiène, insalubrité) est géré par les propriétaires (onglet « Gérés par les propriétaires »), où Haven garde un œil sur les problèmes répétés ou sans réponse.</p>
             <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
@@ -1369,7 +1372,7 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'FINANCES' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
-              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={setCaseBookingId} onOpenMember={userId => void openUserDetailModal(userId)} onOpenStats={() => setActiveTab('MARGINS')} />
+              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={setCaseBookingId} onOpenMember={userId => void openUserDetailModal(userId)} onOpenStats={() => { try { sessionStorage.setItem('haven-admin:stats-supply', JSON.stringify('FORECAST')); } catch { /* private mode */ } setActiveTab('SUPPLY'); }} />
             </div>
           )}
 
@@ -1534,10 +1537,9 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'AUDIENCE' && <AdminAudience listings={listings} />}
+          {(['OVERVIEW', 'SUPPLY', 'STAYS', 'AUDIENCE'] as const).includes(activeTab as StatsView) && <AdminStats view={activeTab as StatsView} bookings={bookings} listings={listings} users={users} includeTests={includeTests}
+            canEditCities={roleCan(myRole, 'listings.write')} canReadFinances={roleCan(myRole, 'finances.read')} onNavigate={setActiveTab} onOpenListing={setListingFileId} onOpenFinances={openFinancesFor} />}
           {activeTab === 'ARTICLES' && <AdminArticles />}
-          {activeTab === 'OVERVIEW' && <AdminPeriodStats bookings={bookings} listings={listings} includeTests={includeTests} />}
-          {activeTab === 'MARGINS' && <AdminMarginsPage bookings={bookings} listings={listings} users={users} includeTests={includeTests} />}
         </div>
       </div>
 
@@ -1796,7 +1798,8 @@ export const AdminDashboard: React.FC = () => {
               )}
             </div>
             
-            <div className="p-4 sm:p-8 border-t border-gray-100 bg-gray-50 shrink-0">
+            {/* Phone: closed with the cross of the header, so the whole height goes to the record. */}
+            <div className="hidden p-4 sm:block sm:p-8 border-t border-gray-100 bg-gray-50 shrink-0">
               <Button 
                 variant="primary" 
                 fullWidth 

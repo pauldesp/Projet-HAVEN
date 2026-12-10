@@ -282,3 +282,14 @@ Choix retenu (11 nov.) : **Capacitor**, qui emballe le site mobile actuel (même
 - [x] Quatre rubriques : Vue d'ensemble, Transactions, Comptabilité, Fiscalité ; fiche financière par réservation.
 - [ ] Faire valider par l'expert-comptable : « Revenus des séjours commencés » (frais Haven datés de l'arrivée), trimestre DAC7, régime de TVA (HT/TTC).
 - [ ] Lancer un premier rapprochement Stripe (Comptabilité › Rapprochement Stripe) pour connaître les frais Stripe des paiements.
+
+## Statistiques (refonte du 9 décembre)
+
+- [x] Quatre rubriques : Vue d'ensemble, Offre et occupation (villes et demande, performance par logement, occupation à venir, prévisions et marges), Locataires et réservations, Audience et acquisition. « Villes et demande » déplacé depuis Croissance.
+- [ ] Décider s'il faut enregistrer la date de première mise en ligne de chaque annonce (aujourd'hui seule la dernière validation est connue, ce qui limite l'historique d'occupation).
+- [ ] Faire valider par l'expert-comptable la règle « Revenus des séjours commencés » (commune avec Finances).
+
+## Croissance retirée du menu (9 décembre)
+
+- [x] Codes promo dans Paramètres › Codes promo ; villes dans Statistiques › Offre et occupation ; Prospection et Campagnes retirées (écrans et routes serveur, réponse « 410 »). Collections `prospects` et `campaigns` conservées en base.
+- [ ] Décider du sort de la relance automatique « réservation non payée » (e-mail marketing envoyé aux membres qui ont accepté les nouvelles de Haven) : conservée pour l'instant.

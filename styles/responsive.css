@@ -17,6 +17,12 @@ body { margin: 0; }
 :where(.flex, .grid) > :where(div, section, article, form) { min-width: 0; }
 :where(button, a, label) > svg { flex-shrink: 0; }
 .haven-content { overflow-wrap: anywhere; }
+/* Back office: words are never cut in the middle (« Fich-e »): columns and buttons keep whole words, and only an
+   over-long token (e-mail, link, reference) breaks. `anywhere` let flex items and table cells shrink to one letter. */
+.haven-admin { overflow-wrap: break-word; }
+/* In a wrapping row, the stretching text keeps a real width: when the row is too narrow it moves to its own line
+   instead of shrinking to a column of letters beside a button or an amount. */
+.haven-admin .flex-wrap > .flex-1 { flex-basis: min(12rem, 100%); }
 :root .haven-dialog-panel { min-width: 0; max-height: calc(100dvh - 1.5rem); }
 :root .haven-dialog-panel:not(.flex) { overflow-y: auto; overscroll-behavior-y: contain; }
 .haven-dialog-panel > :is(header, footer) { flex-shrink: 0; }
@@ -135,5 +141,14 @@ select:not([multiple]):not([size]) {
   .haven-table--rows-members td[data-label='Statut'] { grid-column: 4; grid-row: 1; }
   .haven-table--rows-members td[data-label='Rôle'] { grid-column: 2 / 4; grid-row: 2; font-size: 13px; color: #626878; }
   .haven-table--rows-members td[data-label='Actions'] { grid-column: 4; grid-row: 2; justify-self: end; }
+  /* Narrow phones: first name, last name and role stacked, never cut in the middle of a word. */
+  .haven-table--rows-members > tbody > tr { grid-template-columns: 2.75rem minmax(0, 1fr) auto; }
+  .haven-table--rows-members td[data-label='Profil'] { grid-row: 1 / span 3; }
+  .haven-table--rows-members td[data-label='Prénom'] { grid-column: 2; grid-row: 1; }
+  .haven-table--rows-members td[data-label='Nom'] { grid-column: 2; grid-row: 2; }
+  .haven-table--rows-members td[data-label='Rôle'] { grid-column: 2; grid-row: 3; }
+  .haven-table--rows-members td[data-label='Statut'] { grid-column: 3; grid-row: 1; }
+  .haven-table--rows-members td[data-label='Actions'] { grid-column: 3; grid-row: 2 / span 2; }
+  .haven-table--rows-members :is(td[data-label='Prénom'], td[data-label='Nom']) { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .haven-table--rows-members td[data-label='E-mail'], .haven-table--rows-members td[data-label='Téléphone'], .haven-table--rows-members td[data-label='Ville'] { display: none; }
 }

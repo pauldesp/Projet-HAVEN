@@ -240,12 +240,3 @@ export function AdminInvoices({ bookings, title, canGovern }: Props & { canGover
 }
 
 /** Statistiques › Prévisions et marges: the same view as before, with the finance data it needs. */
-export function AdminMarginsPage({ bookings, listings, users, includeTests }: { bookings: Booking[]; listings: { id: string; title: string }[]; users: { id: string; firstName: string; lastName: string }[]; includeTests: boolean }) {
-  const [data, setData] = useState<{ payments: Payment[]; settlements: SettlementLike[]; payouts: OwnerPayout[] } | null>(null);
-  useEffect(() => { void get('/api/admin/finances').then(setData).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Données indisponibles.')); }, []);
-  if (!data) return <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement…</p>;
-  const name = (id?: string) => { const user = users.find(item => item.id === id); return user ? `${user.firstName} ${user.lastName}` : 'Inconnu'; };
-  const title = (booking: Booking) => booking.listingTitle || listings.find(item => item.id === booking.listingId)?.title || 'Logement';
-  return <section className="space-y-4 rounded-3xl border border-gray-100 bg-white p-4 sm:p-6"><h2 className="text-xl font-bold text-haven-ink">Prévisions et marges</h2>
-    <AdminMargins bookings={bookings} payments={data.payments} settlements={(data.settlements as SettlementLike[]).map(item => ({ ...item, bookingId: item.bookingId }))} payouts={data.payouts} includeTests={includeTests} name={name} title={title} /></section>;
-}
