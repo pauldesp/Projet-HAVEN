@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { ArrowLeft, MailOpen, Trash2, Loader2, MessageSquare, PenSquare, Search, Send, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, MailOpen, Trash2, Loader2, MessageSquare, PenSquare, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '../firebase';
 import { authenticatedFetch } from '../services/serverApi';
@@ -123,40 +123,61 @@ function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }:
     catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Message non envoyé.'); }
     finally { setSending(false); }
   };
-  const days = [...new Set(list.map(message => dayLabel(message.timestamp)))];
-  return <div className="flex min-w-0 flex-1 flex-col">
-    <header className="flex items-center gap-3 border-b border-gray-100 px-3 py-2.5 sm:px-4">
-      <button type="button" onClick={onBack} aria-label="Retour" className="rounded-full p-2 text-gray-500 hover:bg-gray-100 md:hidden"><ArrowLeft size={18} /></button>
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-haven-navy text-sm font-bold text-white">{initials(name)}</span>
-      <p className="min-w-0 flex-1 truncate font-bold text-haven-ink">{name}</p>
-      {list.some(message => message.receiverId === 'HAVEN') && <button type="button" onClick={() => void markUnread()} title="Marquer non lu" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><MailOpen size={14} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Marquer non lu</span></button>}
-      <button type="button" onClick={() => onOpenMember(memberId)} title="Fiche du membre" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><UserRound size={14} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Fiche</span></button>
+  // iMessage-like layout (Paul, 10 Dec): bubbles grouped by sender, a centred time when the conversation resumes,
+  // a tap on a bubble shows its time (and, for the team's own messages, « Retirer »), « Lu » under the last one sent.
+  const [picked, setPicked] = useState<string | null>(null);
+  const firstName = name.split(' ')[0] || name;
+  const at = (message: ThreadMessage) => new Date(message.timestamp).getTime();
+  const stamp = (value: number) => {
+    const date = new Date(value), time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const day = dayLabel(new Date(value).toISOString());
+    return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${time}`;
+  };
+  const lastSent = [...list].reverse().find(message => message.senderId === 'HAVEN');
+  return <div className="flex min-w-0 flex-1 flex-col bg-white">
+    <header className="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center border-b border-gray-100 bg-gray-50/80 px-2 py-2 backdrop-blur">
+      <button type="button" onClick={onBack} aria-label="Retour" className="flex h-10 w-10 items-center justify-center rounded-full text-haven-navy hover:bg-gray-100 md:invisible"><ArrowLeft size={20} /></button>
+      <button type="button" onClick={() => onOpenMember(memberId)} aria-label={`Fiche de ${name}`} className="mx-auto flex min-w-0 max-w-full flex-col items-center gap-0.5 rounded-xl px-2 py-0.5 hover:bg-gray-100">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-b from-gray-400 to-gray-500 text-sm font-semibold text-white">{initials(name)}</span>
+        <span className="flex max-w-full items-center gap-0.5 text-xs text-haven-ink"><span className="truncate">{name}</span><span aria-hidden="true" className="text-gray-400">›</span></span>
+      </button>
+      {list.some(message => message.receiverId === 'HAVEN') ? <button type="button" onClick={() => void markUnread()} aria-label="Marquer non lu" title="Marquer non lu" className="flex h-10 w-10 items-center justify-center justify-self-end rounded-full text-haven-navy hover:bg-gray-100"><MailOpen size={19} /></button> : <span />}
     </header>
-    <div className="flex-1 space-y-2 overflow-y-auto bg-gray-50/60 px-3 py-4 sm:px-6">
-      {!list.length && <p className="py-10 text-center text-sm text-gray-400">Écrivez le premier message à {name}.</p>}
-      {days.map(day => <div key={day} className="mx-auto max-w-2xl space-y-2">
-        <p className="py-1 text-center text-[11px] font-semibold uppercase tracking-wider text-gray-400 first-letter:uppercase">{day}</p>
-        {list.filter(message => dayLabel(message.timestamp) === day).map(message => {
+    <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-6" onClick={event => { if (event.target === event.currentTarget) setPicked(null); }}>
+      {!list.length && <p className="py-10 text-center text-sm text-gray-400">Écrivez le premier message à {firstName}.</p>}
+      <div className="mx-auto max-w-2xl">
+        {list.map((message, index) => {
+          const previous = list[index - 1], next = list[index + 1];
           const fromHaven = message.senderId === 'HAVEN';
-          const time = new Date(message.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-          return <div key={message.id} className={`flex ${fromHaven ? 'justify-end' : 'justify-start'}`}>
-            <div className={`group relative max-w-[85%] rounded-2xl px-4 py-2.5 shadow-sm ${fromHaven ? 'rounded-br-md bg-haven-navy text-white' : 'rounded-bl-md bg-white text-haven-ink'}`}>
-              {fromHaven && canWrite && <button type="button" onClick={() => void withdraw(message)} aria-label="Retirer ce message" title="Retirer ce message" className="absolute -left-9 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-gray-300 hover:bg-gray-100 hover:text-haven-red sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"><Trash2 size={15} /></button>}
-              <p className="whitespace-pre-line text-sm">{message.content}</p>
-              <p className={`mt-1 text-right text-[10px] ${fromHaven ? 'text-white/60' : 'text-gray-400'}`}>{fromHaven ? `${(author => author?.firstName || message.authorName || 'Haven')(users.find(user => user.id === message.authorId))} · Équipe Haven · ` : ''}{time}{fromHaven && message.isRead ? ' · lu' : ''}</p>
+          const resumes = !previous || at(message) - at(previous) > 60 * 60_000 || dayLabel(previous.timestamp) !== dayLabel(message.timestamp);
+          const firstOfGroup = resumes || previous.senderId !== message.senderId || at(message) - at(previous) > 10 * 60_000;
+          const lastOfGroup = !next || next.senderId !== message.senderId || at(next) - at(message) > 10 * 60_000 || dayLabel(next.timestamp) !== dayLabel(message.timestamp);
+          const author = fromHaven ? (users.find(user => user.id === message.authorId)?.firstName || message.authorName || 'Haven') : '';
+          const open = picked === message.id;
+          return <div key={message.id}>
+            {resumes && <p className="pb-2 pt-4 text-center text-[11px] text-gray-400 first:pt-1"><span className="font-semibold">{stamp(at(message)).replace(/ \d\d:\d\d$/, '')}</span> {new Date(message.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</p>}
+            <div className={`flex ${fromHaven ? 'justify-end' : 'justify-start'} ${firstOfGroup ? 'mt-2' : 'mt-0.5'}`}>
+              <button type="button" onClick={() => setPicked(open ? null : message.id)} aria-expanded={open}
+                className={`max-w-[78%] whitespace-pre-line break-words px-3.5 py-2 text-left text-[15px] leading-snug ${fromHaven ? 'bg-haven-navy text-white' : 'bg-[#E9E9EB] text-gray-900'}
+                  rounded-[18px] ${lastOfGroup ? (fromHaven ? 'rounded-br-[6px]' : 'rounded-bl-[6px]') : ''}`}>{message.content}</button>
             </div>
+            {open && <p className={`mt-1 flex items-center gap-3 text-[11px] text-gray-400 ${fromHaven ? 'justify-end' : 'justify-start'}`}>
+              <span>{stamp(at(message))}{fromHaven ? ` · ${author} · Équipe Haven` : ''}</span>
+              {fromHaven && canWrite && <button type="button" onClick={() => void withdraw(message)} className="inline-flex items-center gap-1 font-semibold text-haven-red"><Trash2 size={12} />Retirer</button>}
+            </p>}
+            {!open && fromHaven && lastOfGroup && <p className="mt-1 text-right text-[11px] text-gray-400">{author} · Équipe Haven{message.id === lastSent?.id ? ` · ${message.isRead ? 'Lu' : 'Distribué'}` : ''}</p>}
           </div>;
         })}
-      </div>)}
+      </div>
       <div ref={bottom} />
     </div>
-    {canWrite && <footer className="border-t border-gray-100 bg-white p-3">
-      <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-2xl border border-gray-200 p-2">
+    {canWrite && <footer className="border-t border-gray-100 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-[22px] border border-gray-300 py-1 pl-4 pr-1">
         <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={Math.min(6, Math.max(1, draft.split('\n').length))} maxLength={4999}
-          placeholder={`Écrire à ${name}…`} className="max-h-40 min-h-[2.5rem] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none" />
-        <button type="button" disabled={!draft.trim() || sending} onClick={() => void send()} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-haven-navy text-white disabled:opacity-30">{sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</button>
+          aria-label={`Message à ${name}`} placeholder="Message" className="max-h-40 min-h-[2.25rem] flex-1 resize-none bg-transparent py-1.5 text-[16px] leading-snug outline-none" />
+        <button type="button" disabled={!draft.trim() || sending} onClick={() => void send()} aria-label="Envoyer" className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-haven-navy text-white disabled:bg-gray-300">{sending ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={18} strokeWidth={2.5} />}</button>
       </div>
-      <p className="mx-auto mt-1 max-w-2xl text-[11px] text-gray-400">{name} le lit dans « Messages », dans son espace.</p>
+      <p className="mx-auto mt-1 max-w-2xl px-2 text-[11px] text-gray-400">{firstName} le lit dans « Messages », dans son espace. Entrée = retour à la ligne.</p>
     </footer>}
   </div>;
 }

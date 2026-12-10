@@ -3,7 +3,7 @@ import { htmlTitle, openInViewer } from './AdminViewer';
 import { AdminMessageMember } from './AdminMessageMember';
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, ClipboardCheck, History, Home, Info, Loader2, Mail, Phone, Repeat, UserRound, X, Zap } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ClipboardCheck, History, Home, Info, Loader2, Mail, Phone, Repeat, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, InventoryReport, Listing, ReportStatus, User } from '../types';
 import { AdminBookingChange, BookingChangeHistory, SeriesStays, changeOptions } from './AdminBookingChange';
@@ -26,6 +26,36 @@ const call = async (path: string, body?: unknown) => {
 };
 const day = (value?: string) => value ? new Date(value.length === 10 ? `${value}T12:00:00Z` : value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const STATUS: Record<string, string> = { NEW: 'Nouveau', INVESTIGATING: 'En cours', WAITING_OWNER: 'En attente du propriétaire', RESOLVED: 'Résolu', DISMISSED: 'Classé', CONFIRMED: 'Confirmé', COMPLETED: 'Terminé', CANCELLED: 'Annulé', PENDING: 'En attente', RESOLVED_INCIDENT: 'Résolu' };
+
+const OPEN_STATUSES = ['NEW', 'INVESTIGATING', 'WAITING_OWNER', 'PENDING'];
+/**
+ * Other reports and incidents of the same stay (Paul, 10 Dec: important but hard to read). Folded to one line that says
+ * how many and how many are still open; unfolded, one line each, open ones first, newest first.
+ */
+function RelatedOnStay({ items, also }: { items: ReportCase['related']; also: boolean }) {
+  const open = items.filter(item => OPEN_STATUSES.includes(item.status));
+  const sorted = [...items].sort((a, b) => Number(OPEN_STATUSES.includes(b.status)) - Number(OPEN_STATUSES.includes(a.status)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const date = (value: string) => value ? new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+  return <details className="group rounded-2xl border border-amber-200 bg-amber-50/70 text-sm">
+    <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+      <AlertTriangle size={16} className="shrink-0 text-amber-700" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold text-amber-950">{items.length} {items.length > 1 ? 'autres problèmes' : 'autre problème'} {also ? 'aussi ' : ''}sur ce séjour</span>
+        <span className="block text-xs text-amber-900">{open.length ? <strong>{open.length} en cours</strong> : 'Tous traités'} · <span className="underline group-open:hidden">voir le détail</span><span className="hidden underline group-open:inline">masquer</span></span>
+      </span>
+      <ChevronDown size={18} className="shrink-0 text-amber-800 transition-transform group-open:rotate-180" aria-hidden="true" />
+    </summary>
+    <ul className="divide-y divide-amber-100 border-t border-amber-200 px-4">
+      {sorted.map(item => { const [category, detail] = item.title.split(' - '); const isOpen = OPEN_STATUSES.includes(item.status); return <li key={`${item.kind}-${item.id}`} className="flex items-start gap-3 py-2.5">
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-haven-ink">{detail || category}</span>
+          <span className="block text-xs text-gray-600">{item.kind === 'INCIDENT' ? 'Incident (propriétaire)' : 'Signalement (Haven)'}{detail ? ` · ${category}` : ''}{item.createdAt ? ` · ${date(item.createdAt)}` : ''}</span>
+        </span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${isOpen ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-600'}`}>{STATUS[item.status] || item.status}</span>
+      </li>; })}
+    </ul>
+  </details>;
+}
 
 /** Shrinks a report photo to the size accepted for a deposit claim. */
 async function claimPhoto(dataUrl: string) {
@@ -166,7 +196,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
               <p className="text-xs text-gray-500">Ouvrez l’état des lieux de sortie du ou des locataires précédents et l’état des lieux d’entrée signalé : les photos et commentaires datés permettent de savoir qui a laissé le logement dans cet état.</p>
             </div>
           </Section>}
-          {!!file.related.length && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{report ? 'Aussi sur ce séjour' : 'Sur ce séjour'} : {file.related.map(item => `${item.kind === 'INCIDENT' ? 'incident' : 'signalement'} « ${item.title} » (${STATUS[item.status] || item.status})`).join(' · ')}</p>}
+          {!!file.related.length && <RelatedOnStay items={file.related} also={Boolean(report)} />}
 
           <Section icon={<UserRound size={16} />} title="Personnes">
             <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-gray-400">{report ? 'Concernés par le signalement' : 'Ce séjour'}</p>
