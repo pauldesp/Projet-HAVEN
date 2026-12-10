@@ -16,7 +16,6 @@ type Listener = (content: ViewerContent | null) => void;
 const listeners = new Set<Listener>();
 
 /** True when the back-office viewer is on screen to receive content (elsewhere, callers fall back to a new tab). */
-export const viewerAvailable = () => listeners.size > 0;
 
 /** Opens the viewer from anywhere in the back office (the host is mounted once in the dashboard). */
 export function openInViewer(content: ViewerContent) { listeners.forEach(listener => listener(content)); }
@@ -61,4 +60,3 @@ export function AdminViewerHost() {
 }
 
 /** Small ↗ marker for the few links that still open a new tab (Stripe, public pages). */
-export function NewTabMark() { return <ExternalLink size={12} className="shrink-0 opacity-70" aria-label="(s’ouvre dans un nouvel onglet)" />; }

@@ -1,5 +1,4 @@
 import type { Booking, Listing } from '../types';
-import { countNights } from './stay';
 
 /**
  * Lot 6 (rules decided by Paul on 5 December 2026): flatshares, listings and members.
@@ -85,12 +84,5 @@ export function sanctionEffect(kind: SanctionKind, at: string) {
   return { status: 'SUSPENDED' as const, until: new Date(Date.parse(at) + days * DAY).toISOString() };
 }
 
-export const isSuspended = (user: { status?: string; suspendedUntil?: string }, now = Date.now()) =>
-  user.status === 'SUSPENDED' && Boolean(user.suspendedUntil) && now < Date.parse(user.suspendedUntil!);
 
-/** The access instructions are shown until the end of the departure day (Paris), never after. */
-export function stayStillRunning(booking: Pick<Booking, 'endDate'>, now = Date.now()) {
-  return now < Date.parse(`${booking.endDate}T23:59:59+01:00`);
-}
 
-export const nightsOf = (booking: Pick<Booking, 'startDate' | 'endDate'>) => countNights(booking.startDate, booking.endDate);

@@ -1,5 +1,4 @@
 import type { Booking, Listing } from '../types';
-import { countNights } from './stay';
 
 /**
  * Lot 8 (Paul, 5 December 2026): discounts and referral always come out of Haven's fee (the owner's share never
@@ -84,70 +83,6 @@ export function inconsistencies(bookings: Booking[], availability: { bookingId: 
 
 /** 10 searches without result or more in a week for the same city. */
 export const highDemand = (emptySearches: Record<string, number>) => Object.entries(emptySearches).filter(([, count]) => count >= 10).map(([city, count]) => ({ city, count }));
-
-// ---- Statistics by period ----
-export interface PeriodStats {
-  feeCents: number; lodgingCents: number; stays: number; nightsBooked: number; nightsOpen: number; occupancy: number; revparCents: number;
-  loyalty: number; averageSeriesStays: number;
-  byListing: { listingId: string; title: string; city: string; nightsBooked: number; nightsOpen: number; occupancy: number; lodgingCents: number; feeCents: number; revparCents: number }[];
-  byCity: { city: string; nightsBooked: number; nightsOpen: number; occupancy: number; lodgingCents: number; feeCents: number }[];
-}
-
-/**
- * Nights and money of the stays overlapping a period, in proportion to the nights inside it. RevPAR: lodging
- * collected ÷ room-nights open. Loyalty: share of tenants with 2 stays or more (all time).
- */
-export function periodStats(bookings: Booking[], listings: Listing[], from: string, to: string): PeriodStats {
-  const days: string[] = [];
-  for (let time = Date.parse(`${from}T00:00:00Z`); time < Date.parse(`${to}T00:00:00Z`); time += 24 * HOUR) days.push(new Date(time).toISOString().slice(0, 10));
-  const paid = bookings.filter(held);
-  const perListing = new Map<string, { nightsBooked: number; nightsOpen: number; lodgingCents: number; feeCents: number }>();
-  for (const listing of listings) {
-    if (listing.status !== 'APPROVED' && listing.status !== 'ARCHIVED') continue;
-    const entry = { nightsBooked: 0, nightsOpen: 0, lodgingCents: 0, feeCents: 0 };
-    for (const room of listing.rooms || []) {
-      const blocked = new Set([...(room.blockedDates || []), ...(listing.blockedDates || [])]);
-      for (const day of days) {
-        const taken = paid.some(item => item.listingId === listing.id && item.roomId === room.id && item.startDate <= day && item.endDate > day);
-        if (taken) { entry.nightsBooked += 1; entry.nightsOpen += 1; } else if (!blocked.has(day)) entry.nightsOpen += 1;
-      }
-    }
-    perListing.set(listing.id, entry);
-  }
-  let stays = 0;
-  for (const booking of paid) {
-    const nights = countNights(booking.startDate, booking.endDate);
-    const inside = days.filter(day => booking.startDate <= day && booking.endDate > day).length;
-    if (!inside || !nights) continue;
-    stays += 1;
-    const entry = perListing.get(booking.listingId);
-    if (!entry) continue;
-    entry.lodgingCents += Math.round(booking.basePrice * 100 * inside / nights);
-    entry.feeCents += Math.round(booking.platformFee * 100 * inside / nights);
-  }
-  const rows = listings.filter(listing => perListing.has(listing.id)).map(listing => {
-    const entry = perListing.get(listing.id)!;
-    return { listingId: listing.id, title: listing.title, city: listing.city, ...entry, occupancy: entry.nightsOpen ? Math.round(entry.nightsBooked / entry.nightsOpen * 100) : 0, revparCents: entry.nightsOpen ? Math.round(entry.lodgingCents / entry.nightsOpen) : 0 };
-  });
-  const cities = new Map<string, { city: string; nightsBooked: number; nightsOpen: number; lodgingCents: number; feeCents: number }>();
-  for (const row of rows) {
-    const city = cities.get(row.city) || { city: row.city, nightsBooked: 0, nightsOpen: 0, lodgingCents: 0, feeCents: 0 };
-    city.nightsBooked += row.nightsBooked; city.nightsOpen += row.nightsOpen; city.lodgingCents += row.lodgingCents; city.feeCents += row.feeCents;
-    cities.set(row.city, city);
-  }
-  const totals = rows.reduce((sum, row) => ({ nightsBooked: sum.nightsBooked + row.nightsBooked, nightsOpen: sum.nightsOpen + row.nightsOpen, lodgingCents: sum.lodgingCents + row.lodgingCents, feeCents: sum.feeCents + row.feeCents }), { nightsBooked: 0, nightsOpen: 0, lodgingCents: 0, feeCents: 0 });
-  const perTenant = new Map<string, number>();
-  for (const booking of paid) perTenant.set(booking.tenantId, (perTenant.get(booking.tenantId) || 0) + 1);
-  const series = new Map<string, number>();
-  for (const booking of bookings) if (booking.seriesId && booking.status !== 'CANCELLED') series.set(booking.seriesId, (series.get(booking.seriesId) || 0) + 1);
-  return {
-    ...totals, stays, occupancy: totals.nightsOpen ? Math.round(totals.nightsBooked / totals.nightsOpen * 100) : 0, revparCents: totals.nightsOpen ? Math.round(totals.lodgingCents / totals.nightsOpen) : 0,
-    loyalty: perTenant.size ? Math.round([...perTenant.values()].filter(count => count >= 2).length / perTenant.size * 100) : 0,
-    averageSeriesStays: series.size ? Math.round([...series.values()].reduce((sum, count) => sum + count, 0) / series.size * 10) / 10 : 0,
-    byListing: rows.sort((a, b) => b.feeCents - a.feeCents),
-    byCity: [...cities.values()].map(city => ({ ...city, occupancy: city.nightsOpen ? Math.round(city.nightsBooked / city.nightsOpen * 100) : 0 })).sort((a, b) => b.feeCents - a.feeCents),
-  };
-}
 
 /** Each room's price against the median of the other homes of the same city, with a plain recommendation. */
 export function priceAdvice(listing: Listing, listings: Listing[], occupancyRate: number) {

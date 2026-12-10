@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasIncompleteRoom, hasRoomWithoutOption, hasUnnamedRoom } from '../services/roomValidation';
-
-test('requires a non-empty name for every room', () => {
-  assert.equal(hasUnnamedRoom([{ name: 'Chambre Horizon' }, { name: '  ' }]), true);
-  assert.equal(hasUnnamedRoom([{ name: 'Chambre Horizon' }, { name: 'Chambre Azur' }]), false);
-});
+import { hasIncompleteRoom, hasRoomWithoutOption } from '../services/roomValidation';
 
 test('requires a positive nightly price and surface for every room', () => {
   assert.equal(hasIncompleteRoom([{ name: 'Chambre Horizon', pricePerDay: 0, size: 12 }]), true);

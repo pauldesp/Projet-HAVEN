@@ -211,6 +211,8 @@ export const TenantDashboard: React.FC = () => {
   const handleBookingCancelled = (bookingId: string, cancellation: NonNullable<Booking['cancellation']>) => {
     setBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status: 'CANCELLED', cancellation } : booking));
     toast.success(cancellation.refundAmount > 0 ? `Séjour annulé. ${formatEuros(cancellation.refundAmount)} seront remboursés.` : 'Séjour annulé. Les dates ont été libérées.');
+    // The cancelled stay leaves the list: back to the top instead of staying on the footer.
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleInventoryComplete = async (data: any) => {

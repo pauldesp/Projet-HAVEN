@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Booking, Listing } from '../types';
-import { citySlug, discountOnFee, highDemand, inconsistencies, isBadReview, missingInventories, periodStats, priceAdvice, promoProblem, repeatedProblems, waitlistMatches } from './growth';
+import { citySlug, discountOnFee, highDemand, inconsistencies, isBadReview, missingInventories, priceAdvice, promoProblem, repeatedProblems, waitlistMatches } from './growth';
 import { LEGACY_RULES, rulesAt, serviceFee, validateRules } from './businessRules';
 import { getCancellationTerms } from './cancellationPolicy';
 
@@ -43,13 +43,8 @@ test('alerts: missing reports, repeated problems, bad reviews, inconsistencies, 
   assert.deepEqual(highDemand({ Nantes: 12, Lyon: 3 }), [{ city: 'Nantes', count: 12 }]);
 });
 
-test('statistics: occupancy, RevPAR, loyalty, and price advice', () => {
+test('price advice against the other homes of the city', () => {
   const listing = { id: 'L1', title: 'Coloc', city: 'La Rochelle', status: 'APPROVED', rooms: [{ id: 'R1', pricePerDay: 50 }, { id: 'R2', pricePerDay: 80 }] } as unknown as Listing;
-  const stats = periodStats([stay('A'), stay('B', { startDate: '2027-01-25', endDate: '2027-02-05' })], [listing], '2027-01-01', '2027-02-01');
-  assert.equal(stats.nightsOpen, 62);
-  assert.equal(stats.nightsBooked, 10 + 7);
-  assert.equal(stats.byCity[0].city, 'La Rochelle');
-  assert.equal(stats.loyalty, 100);
   const others = [{ id: 'L2', city: 'La Rochelle', status: 'APPROVED', rooms: [{ id: 'x', pricePerDay: 50 }, { id: 'y', pricePerDay: 55 }, { id: 'z', pricePerDay: 60 }] }] as unknown as Listing[];
   assert.match(priceAdvice(listing, others, 20)[1].advice, /baisse/);
 });

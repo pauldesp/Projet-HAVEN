@@ -570,7 +570,8 @@ export const OwnerDashboard: React.FC = () => {
           onClose={() => setCancellationBooking(null)}
           onCancelled={(bookingId, cancellation) => {
             setOwnerBookings(previous => previous.map(booking => booking.id === bookingId ? { ...booking, status: 'CANCELLED', cancellation } : booking));
-            toast.success(cancellation.refundAmount > 0 ? `Séjour annulé. ${cancellation.refundAmount} € seront remboursés au locataire.` : 'Demande de réservation annulée.');
+            toast.success(cancellation.refundAmount > 0 ? `Séjour annulé. ${formatEuros(cancellation.refundAmount)} seront remboursés au locataire.` : 'Demande de réservation annulée.');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
       )}

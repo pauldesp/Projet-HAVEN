@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Booking, Listing } from '../types';
-import { canDeclareCollective, duplicateCandidates, isSuspended, occupancy, presentOn, sanctionEffect, splitCollectiveDamage, stayStillRunning } from './flatshare';
+import { canDeclareCollective, duplicateCandidates, occupancy, presentOn, sanctionEffect, splitCollectiveDamage } from './flatshare';
 import { canReleaseArrivalInstructions } from './reservationFulfillment';
 
 const stay = (id: string, over: Partial<Booking> = {}): Booking => ({ id, listingId: 'L1', roomId: 'R1', roomName: 'Chambre 1', tenantId: `T-${id}`, ownerId: 'O1', startDate: '2027-01-10', endDate: '2027-01-20',
@@ -42,9 +42,6 @@ test('duplicates: same address, same photo, or same title in the same city', () 
 test('sanctions and access details', () => {
   assert.deepEqual(sanctionEffect('SUSPEND_7', '2026-12-05T10:00:00.000Z'), { status: 'SUSPENDED', until: '2026-12-12T10:00:00.000Z' });
   assert.deepEqual(sanctionEffect('WARNING', '2026-12-05T10:00:00.000Z'), { status: null, until: null });
-  assert.equal(isSuspended({ status: 'SUSPENDED', suspendedUntil: '2026-12-12T10:00:00Z' }, Date.parse('2026-12-11T00:00:00Z')), true);
-  assert.equal(isSuspended({ status: 'SUSPENDED', suspendedUntil: '2026-12-12T10:00:00Z' }, Date.parse('2026-12-13T00:00:00Z')), false);
-  assert.equal(stayStillRunning({ endDate: '2027-01-20' }, Date.parse('2027-01-20T20:00:00Z')), true);
   assert.equal(canReleaseArrivalInstructions({ status: 'CONFIRMED', paymentStatus: 'PAID', endDate: '2027-01-20' }, '2027-01-08T10:00:00Z', Date.parse('2027-01-21T12:00:00Z')), false);
   assert.equal(canReleaseArrivalInstructions({ status: 'CONFIRMED', paymentStatus: 'PAID', endDate: '2027-01-20' }, '2027-01-08T10:00:00Z', Date.parse('2027-01-15T12:00:00Z')), true);
 });

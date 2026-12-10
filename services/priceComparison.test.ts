@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRICE_COMPARISON, comparisonNotice, comparisonStayLabel, havenIsCheapest } from './priceComparison';
-
-test('the compared stay states city, guests and full dates', () => {
-  assert.equal(comparisonStayLabel(), 'Séjour de 5 nuits à La Rochelle pour 1 personne, du dimanche 20 juin au vendredi 25 juin 2027');
-});
+import { PRICE_COMPARISON, comparisonNotice, havenIsCheapest } from './priceComparison';
 
 test('the notice gives the survey date, the scope of prices and the sources once filled in', () => {
   const filled = { ...PRICE_COMPARISON, surveyedOn: '2026-06-02', hotel: { ...PRICE_COMPARISON.hotel, establishment: 'hotelF1 La Rochelle Nord' }, haven: { ...PRICE_COMPARISON.haven, example: 'Coloc Martin · chambre Horizon' } };

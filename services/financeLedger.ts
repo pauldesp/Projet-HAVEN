@@ -42,15 +42,6 @@ export function stayMoney(booking: Booking, settlement?: SettlementLike): StayMo
   return { paidCents, refundedCents, feeCents, stripeFeeCents, goodwillCents, topUpCents, ownerCents, marginCents: feeCents - stripeFeeCents - goodwillCents - topUpCents };
 }
 
-/** Revenue recognised in a month: fees of the paid stays arriving that month. */
-export function recognisedRevenue(bookings: Booking[], month: string, settlements: SettlementLike[] = []) {
-  const byId = new Map(settlements.map(item => [item.bookingId, item]));
-  const stays = bookings.filter(booking => booking.paymentStatus === 'PAID' && booking.startDate.slice(0, 7) === month);
-  return stays.reduce((total, booking) => {
-    const money = stayMoney(booking, byId.get(booking.id));
-    return { stays: total.stays + 1, feeCents: total.feeCents + money.feeCents, marginCents: total.marginCents + money.marginCents };
-  }, { stays: 0, feeCents: 0, marginCents: 0 });
-}
 
 export interface ForecastMonth { month: string; toCollectCents: number; feeToRecogniseCents: number; stays: number }
 

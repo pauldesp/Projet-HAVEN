@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Booking, Payment } from '../types';
-import { buildLedger, forecast, recognisedRevenue, stayMoney, stripeUrl } from './financeLedger';
+import { buildLedger, forecast, stayMoney, stripeUrl } from './financeLedger';
 import { assertCanIssue, invoiceAmounts, invoiceNumber } from './invoicing';
 
 const stay = (over: Partial<Booking> = {}): Booking => ({ id: 'B1', listingId: 'L1', roomId: 'R1', tenantId: 'T1', ownerId: 'O1', startDate: '2027-01-10', endDate: '2027-01-20',
@@ -22,12 +22,6 @@ test('cancellations: a full refund returns the fee, a 50 % one keeps it', () => 
 test('a shortened stay counts what was paid, refunded and kept', () => {
   const money = stayMoney(stay({ basePrice: 300, platformFee: 45, totalPrice: 385, changeRefunds: [{ id: 'x', changeId: 'c', ownerCents: 20000, havenCents: 3000, at: '', status: 'COMPLETED' }] }));
   assert.deepEqual([money.paidCents, money.refundedCents, money.feeCents, money.ownerCents], [61500, 23000, 4500, 34000]);
-});
-
-test('revenue is recognised in the month of arrival', () => {
-  const bookings = [stay(), stay({ id: 'B2', startDate: '2027-02-02', endDate: '2027-02-05' })];
-  assert.equal(recognisedRevenue(bookings, '2027-01').feeCents, 7500);
-  assert.equal(recognisedRevenue(bookings, '2026-12').stays, 0);
 });
 
 test('forecast: series stays to charge and fees to recognise, by month', () => {

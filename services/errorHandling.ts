@@ -9,8 +9,6 @@ export const httpError = (message: unknown, status: number | string) => {
   return new HavenError(typeof message === 'string' && message.trim() ? message : (messages[code] || messages['500']).message, code);
 };
 const KNOWN_CODES = /^(401|402|403|404|409|422|429|451|500|503)$/;
-/** Removes legacy "(Erreur 403)" mentions from a text before display. */
-export const withoutErrorCode = (text: string) => text.replace(/\s*\(?Erreur \d{3}\)?\.?\s*$/i, '').trim();
 
 export interface UserFacingError {
   code: string;

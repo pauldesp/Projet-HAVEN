@@ -11,7 +11,6 @@ import { countNights } from './stay';
  * - DAC7: yearly export of what each owner received, and a statement sent to each owner.
  */
 export const ACCEPTANCE_DOCUMENTS = ['conditions-generales', 'conditions-generales-de-reservation', 'conditions-proprietaires'] as const;
-export type AcceptanceDocument = typeof ACCEPTANCE_DOCUMENTS[number];
 export const DOCUMENT_TITLES: Record<string, string> = {
   'conditions-generales': 'Conditions générales d’utilisation', 'conditions-generales-de-reservation': 'Conditions générales de réservation',
   'conditions-proprietaires': 'Conditions propriétaires', 'cahier-des-charges-logement-proprietaire': 'Cahier des charges du logement',
@@ -88,7 +87,6 @@ export const RETENTION_RULES = [
   { id: 'MESSAGES', label: 'Messages', period: '3 ans après le dernier séjour concerné', action: 'Suppression', years: 3 },
   { id: 'REPORTS', label: 'Signalements traités', period: '3 ans', action: 'Suppression', years: 3 },
 ] as const;
-export type RetentionRule = typeof RETENTION_RULES[number]['id'];
 
 export const yearsBefore = (now: number, years: number) => { const date = new Date(now); date.setUTCFullYear(date.getUTCFullYear() - years); return date.toISOString(); };
 

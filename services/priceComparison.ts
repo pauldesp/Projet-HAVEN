@@ -26,11 +26,6 @@ export function havenIsCheapest(data = PRICE_COMPARISON) {
 
 const longDate = (value: string, withWeekday = false) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fr-FR', { ...(withWeekday ? { weekday: 'long' } : {}), day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** The stay compared, as shown above the cards. */
-export function comparisonStayLabel(data = PRICE_COMPARISON) {
-  const { stay } = data;
-  return `Séjour de ${stay.nights} nuits à ${stay.city} pour ${stay.guests} personne, du ${longDate(stay.startDate, true).replace(/ \d{4}$/, '')} au ${longDate(stay.endDate, true)}`;
-}
 
 /** "du 22 au 27 novembre 2026" (months repeated only when they differ). */
 function stayDates(start: string, end: string) {

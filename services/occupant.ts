@@ -52,4 +52,3 @@ export function normalizeOccupant(input: unknown, firstArrival: string, options:
 export const guardianDeclarationRecord = (declaredAt: string): GuardianDeclaration =>
   ({ version: GUARDIAN_DECLARATION_VERSION, text: GUARDIAN_DECLARATION_TEXT, declaredAt });
 
-export const occupantFullName = (occupant: Pick<Occupant, 'firstName' | 'lastName'>) => `${occupant.firstName} ${occupant.lastName}`;

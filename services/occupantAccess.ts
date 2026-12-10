@@ -32,5 +32,3 @@ export function occupantAccessProblem(access: OccupantAccess | undefined, bookin
   return null;
 }
 
-/** Path of the stay space in the application (hash routing: the token never reaches server logs). */
-export const occupantStayRoute = (token: string) => `/sejour/${token}`;

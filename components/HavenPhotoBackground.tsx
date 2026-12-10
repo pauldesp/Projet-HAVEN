@@ -8,7 +8,8 @@ export function HavenPhotoBackground({ imageClassName = '' }: { imageClassName?:
     <img
       src="/haven-colocation-contemporaine.jpg"
       alt="Salon d’une colocation : jeux vidéo et travail entre colocataires"
-      fetchPriority="high"
+      // React 18 only passes the lowercase attribute to the browser (camelCase triggered a console warning).
+      {...{ fetchpriority: 'high' }}
       className={`absolute inset-0 w-full h-full object-cover brightness-[0.58] contrast-[1.02] saturate-[0.85] ${imageClassName}`}
     />
     </picture>

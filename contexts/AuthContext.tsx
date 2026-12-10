@@ -4,7 +4,6 @@ import { User, UserRole, UserStatus } from '../types';
 import { auth, db, googleProvider } from '../firebase';
 
 // Demo data seeding, loaded on demand after a sign-in only.
-const seedFirestore = () => import('../services/seedFirestore').then(module => module.seedFirestore());
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, signInWithPopup, getRedirectResult, User as FirebaseUser } from 'firebase/auth';
 import { requestPasswordResetEmail } from '../services/authEmailApi';
 import { doc, getDoc, setDoc, onSnapshot, runTransaction } from 'firebase/firestore';
@@ -61,7 +60,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return pendingProfile;
     });
     if (isNewMember) trackSignup();
-    seedFirestore().catch(console.error);
     if (auth.currentUser?.uid === firebaseUser.uid) setCurrentUser(profile);
     return profile;
   }, []);
@@ -153,11 +151,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const login = async (email: string, password?: string): Promise<boolean> => {
     if (!password) return false;
     setIsLoading(true);
-    console.log("Attempting login for", email);
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      console.log("Firebase auth success", userCredential.user.uid);
-      seedFirestore().catch(console.error);
       // Safari (content blockers, private relay) sometimes cannot open Firestore's channel although sign-in worked:
       // read the profile through Haven's server instead of failing the whole sign-in.
       let userDoc: Awaited<ReturnType<typeof getDoc>> | null = null;
@@ -213,7 +208,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       };
       await setDoc(doc(db, 'users', userCredential.user.uid), newUser);
       trackSignup();
-      seedFirestore().catch(console.error);
       setCurrentUser(newUser);
       setIsLoading(false);
       return true;

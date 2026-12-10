@@ -56,7 +56,6 @@ const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage').then(module =
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const AdminSecurityGate = lazy(() => import('./components/AdminSecurityGate').then(module => ({ default: module.AdminSecurityGate })));
 const AdminGovernancePage = lazy(() => import('./pages/AdminGovernancePage').then(module => ({ default: module.AdminGovernancePage })));
-const TestDashboard = lazy(() => import('./pages/TestDashboard').then(module => ({ default: module.TestDashboard })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(module => ({ default: module.ProfilePage })));
 const ContactPage = lazy(() => import('./pages/ContactPage').then(module => ({ default: module.ContactPage })));
 const ChatPage = lazy(() => import('./pages/ChatPage').then(module => ({ default: module.ChatPage })));
@@ -176,7 +175,6 @@ const AppContent: React.FC = () => {
           <Route path="/help" element={<HelpPage />} />
           <Route path="/trust-and-safety" element={<TrustAndSafetyPage />} />
           <Route path="/cookies" element={<CookiePolicyPage />} />
-          <Route path="/debug/tests" element={<ProtectedRoute roles={[UserRole.ADMIN]}><TestDashboard /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <RouteScrollReset />
