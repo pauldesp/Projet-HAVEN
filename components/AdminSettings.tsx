@@ -114,8 +114,8 @@ function Alerts({ canEdit }: { canEdit: boolean }) {
   return <div className="space-y-4">
     <p className="text-sm text-gray-600">Chaque alerte ouvre un dossier dans Support (une seule fois) et prévient l’équipe par e-mail. Le test montre ce qui serait trouvé maintenant, sans rien ouvrir ni envoyer.</p>
     <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white text-sm">{Object.entries(ALERT_LABELS).map(([rule, text]) => <li key={rule} className="flex items-center justify-between gap-3 p-3">
-      <span className="text-haven-ink">{text}</span>
-      <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" disabled={!canEdit} checked={data.alerts[rule] !== false} onChange={event => void toggle(rule, event.target.checked)} />{data.alerts[rule] !== false ? 'Active' : 'Arrêtée'}</label>
+      <span className="min-w-0 text-haven-ink">{text}</span>
+      <label className="flex w-[5.5rem] shrink-0 items-center justify-end gap-2 whitespace-nowrap text-xs font-semibold"><input type="checkbox" disabled={!canEdit} checked={data.alerts[rule] !== false} onChange={event => void toggle(rule, event.target.checked)} />{data.alerts[rule] !== false ? 'Active' : 'Arrêtée'}</label>
     </li>)}</ul>
     <button type="button" disabled={busy} onClick={() => void runTest()} className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink">{busy && <Loader2 size={14} className="animate-spin" />}Tester toutes les règles</button>
     {test && (test.length ? <ul className="space-y-2 text-sm">{test.map((item, index) => <li key={index} className="rounded-xl bg-amber-50 p-3"><span className="font-semibold text-haven-ink">{item.title}</span><span className="block text-xs text-gray-600">{item.detail}</span></li>)}</ul> : <p className="text-sm text-green-700">Rien à signaler aujourd’hui.</p>)}

@@ -46,7 +46,7 @@ function Person({ label, member, onOpen, subject, bookingId, muted = false }: { 
     <p className="text-xs text-gray-500">{label}</p>
     <p className="mt-0.5 font-bold text-haven-ink">{member.firstName} {member.lastName}</p>
     <div className="mt-2 flex flex-wrap gap-2">
-      {member.email && <a href={`mailto:${member.email}`} className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Mail size={12} />{member.email}</a>}
+      {member.email && <a href={`mailto:${member.email}`} title={member.email} className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Mail size={12} /><span className="truncate">{member.email}</span></a>}
       {member.phone && <a href={`tel:${member.phone}`} className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Phone size={12} />{member.phone}</a>}
       <button type="button" onClick={() => onOpen(member.id)} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink">Fiche 360°</button>
       <AdminMessageMember compact memberId={member.id} memberName={`${member.firstName} ${member.lastName}`.trim()} subject={subject} bookingId={bookingId} />

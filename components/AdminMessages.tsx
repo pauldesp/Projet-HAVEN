@@ -129,8 +129,8 @@ function Thread({ users, memberId, name, list, canWrite, onBack, onOpenMember }:
       <button type="button" onClick={onBack} aria-label="Retour" className="rounded-full p-2 text-gray-500 hover:bg-gray-100 md:hidden"><ArrowLeft size={18} /></button>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-haven-navy text-sm font-bold text-white">{initials(name)}</span>
       <p className="min-w-0 flex-1 truncate font-bold text-haven-ink">{name}</p>
-      {list.some(message => message.receiverId === 'HAVEN') && <button type="button" onClick={() => void markUnread()} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><MailOpen size={14} />Marquer non lu</button>}
-      <button type="button" onClick={() => onOpenMember(memberId)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><UserRound size={14} />Fiche</button>
+      {list.some(message => message.receiverId === 'HAVEN') && <button type="button" onClick={() => void markUnread()} title="Marquer non lu" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><MailOpen size={14} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Marquer non lu</span></button>}
+      <button type="button" onClick={() => onOpenMember(memberId)} title="Fiche du membre" className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink"><UserRound size={14} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Fiche</span></button>
     </header>
     <div className="flex-1 space-y-2 overflow-y-auto bg-gray-50/60 px-3 py-4 sm:px-6">
       {!list.length && <p className="py-10 text-center text-sm text-gray-400">Écrivez le premier message à {name}.</p>}

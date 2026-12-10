@@ -53,7 +53,7 @@ function Card({ title, subtitle, children, className = '' }: { title: string; su
 
 /** A key figure, without any comparison with an earlier period (excluded by Paul). */
 function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return <div className="min-w-0 rounded-3xl border border-gray-100 bg-white p-5 shadow-card">
+  return <div className="min-w-0 rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-5">
     <p className="text-sm text-gray-500">{label}</p>
     <p className="mt-2 font-heading text-3xl font-normal tracking-tight text-haven-ink sm:text-4xl">{value}</p>
     {hint && <p className="mt-2 text-xs text-gray-400">{hint}</p>}
@@ -313,7 +313,7 @@ export function AdminAudience({ listings, period, includeTests, demand, onOpenLi
       {view.total.sessions === 0 && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-5 text-sm text-gray-500">Aucune visite enregistrée sur cette période. Les chiffres apparaissent ici environ une minute après les visites.</p>}
 
       <h3 className="text-lg font-bold text-haven-ink">1. Combien de visites, et d’où viennent-elles ? <span className="text-sm font-normal text-gray-500">({periodText})</span></h3>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Visites" value={number(view.total.sessions)} hint={`${number(view.total.pageviews)} pages vues. Une visite n’est pas une personne : la même personne peut venir plusieurs fois.`} />
         <Kpi label="Inscriptions" value={number(view.total.signups)} hint="Comptes créés depuis le site." />
         <Kpi label="Réservations payées" value={number(view.paidCount)} hint={`Source : les paiements (autre système que l’audience), datés du paiement. ${formatEuros(view.revenue)} payés par les locataires.`} />
@@ -326,9 +326,9 @@ export function AdminAudience({ listings, period, includeTests, demand, onOpenLi
           <div className="mt-2 flex justify-end"><ExportButton filename={`audience-${period.from}`} what="jours" heading={['Haven · Audience par jour', `Période : du ${period.from} au ${last} inclus`, 'Visites de test non identifiables (toutes comptées)', includeTests ? 'Réservations de test incluses' : 'Réservations de test exclues']}
             header={['Jour', 'Visites', 'Pages vues', 'Réservations payées']} rows={view.dates.map(date => [date, view.byDate.get(date)?.sessions || 0, view.byDate.get(date)?.pageviews || 0, view.paidByDate.get(date) || 0])} /></div>
           <div className="mt-3 max-h-72 overflow-y-auto rounded-xl border border-gray-100">
-            <table className="w-full text-left text-xs">
+            <table className="haven-table haven-table--compact haven-table--stats w-full text-left text-xs">
               <thead className="sticky top-0 bg-gray-50 text-gray-500"><tr><th className="p-2">Jour</th><th className="p-2 text-right">Visites</th><th className="p-2 text-right">Pages vues</th><th className="p-2 text-right">Réservations payées</th></tr></thead>
-              <tbody className="divide-y divide-gray-100">{[...view.dates].reverse().map(date => <tr key={date}><td className="p-2 first-letter:uppercase">{dayLabel(date, true)}</td><td className="p-2 text-right">{number(view.byDate.get(date)?.sessions || 0)}</td><td className="p-2 text-right">{number(view.byDate.get(date)?.pageviews || 0)}</td><td className="p-2 text-right">{number(view.paidByDate.get(date) || 0)}</td></tr>)}</tbody>
+              <tbody className="divide-y divide-gray-100">{[...view.dates].reverse().map(date => <tr key={date}><td data-label="Jour" className="p-2 first-letter:uppercase">{dayLabel(date, true)}</td><td data-label="Visites" className="p-2 text-right">{number(view.byDate.get(date)?.sessions || 0)}</td><td data-label="Pages vues" className="p-2 text-right">{number(view.byDate.get(date)?.pageviews || 0)}</td><td data-label="Réservations payées" className="p-2 text-right">{number(view.paidByDate.get(date) || 0)}</td></tr>)}</tbody>
             </table>
           </div>
         </details>

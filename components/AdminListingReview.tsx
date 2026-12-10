@@ -188,7 +188,7 @@ export function AdminListingReview({ listing, owner, ownerName, processing, erro
             {listing.status !== 'REJECTED' && <Button fullWidth variant="outline" onClick={startRefusal} disabled={processing} className="text-red-700">Refuser et demander des corrections</Button>}
           </div>}
 
-          <div className="mt-6 flex flex-wrap gap-2 border-t border-gray-200 pt-4">
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-gray-200 pt-4 [&>*]:w-full sm:[&>*]:w-auto">
             <Button variant="ghost" size="sm" onClick={onEdit} disabled={processing}>Modifier l’annonce</Button>
             {onException && <Button variant="ghost" size="sm" onClick={onException} disabled={processing} className="text-amber-700">{listing.verificationException ? 'Retirer la dérogation de test' : 'Validation exceptionnelle (test)'}</Button>}
           </div>

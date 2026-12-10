@@ -15,6 +15,7 @@ import { AdminCollectiveDamage } from './AdminCollectiveDamage';
 import { AdminInvoices, AdminLedger, AdminReconciliation } from './AdminFinanceControl';
 import { AdminDac7 } from './AdminCompliance';
 import { AdminPeriodPicker } from './AdminPeriodPicker';
+import { ScrollableRow } from './ScrollableRow';
 import { openInViewer, htmlTitle } from './AdminViewer';
 import {
   TRANSACTION_LABELS, adminSettlementLabel, bookingFinance, buildTransactions, exportHeading, financeActions, financeIndicators, financePeriods,
@@ -39,7 +40,7 @@ const call = async (path: string, body?: unknown) => {
 const euros = (cents: number) => formatEuros(cents / 100);
 const shortDate = (value?: string | null) => value ? new Date(value.length === 10 ? `${value}T12:00:00Z` : value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date à confirmer';
 const periodText = (period: Period) => `du ${shortDate(period.from)} au ${shortDate(new Date(Date.parse(`${period.to}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`;
-const chip = (active: boolean) => `min-h-10 rounded-full border px-4 text-sm font-semibold ${active ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:bg-gray-50'}`;
+const chip = (active: boolean) => `min-h-10 whitespace-nowrap rounded-full border px-4 text-sm font-semibold ${active ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:bg-gray-50'}`;
 
 export function AdminFinances({ bookings, listings, users, canGovern = false, includeTests = false, onOpenBooking, onOpenMember, onOpenStats }: {
   bookings: Booking[]; listings: Listing[]; users: User[]; canGovern?: boolean; includeTests?: boolean;
@@ -128,10 +129,10 @@ export function AdminFinances({ bookings, listings, users, canGovern = false, in
       </div>
     </div>
 
-    <nav className="flex flex-wrap gap-2" aria-label="Rubriques financières">
+    <ScrollableRow as="nav" ariaLabel="Rubriques financières" label="rubriques" fadeFrom="from-white" className="flex gap-2">
       {([['OVERVIEW', 'Vue d’ensemble'], ['TRANSACTIONS', 'Transactions'], ['ACCOUNTING', 'Comptabilité'], ['TAX', 'Fiscalité']] as [Tab, string][]).map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={chip(tab === id)}>{label}{id === 'OVERVIEW' && actions.some(item => item.tone !== 'info') ? <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-haven-red px-1.5 text-xs text-white">{actions.filter(item => item.tone !== 'info').length}</span> : null}</button>)}
-    </nav>
+        <button key={id} type="button" aria-pressed={tab === id} aria-current={tab === id ? 'true' : undefined} onClick={() => setTab(id)} className={`shrink-0 ${chip(tab === id)}`}>{label}{id === 'OVERVIEW' && actions.some(item => item.tone !== 'info') ? <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-haven-red px-1.5 text-xs text-white">{actions.filter(item => item.tone !== 'info').length}</span> : null}</button>)}
+    </ScrollableRow>
 
     {tab === 'OVERVIEW' && <div className="space-y-8">
       <section className="space-y-3">
@@ -169,11 +170,12 @@ export function AdminFinances({ bookings, listings, users, canGovern = false, in
         </div>
         <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100">
           {upcoming.map(item => { const booking = byId.get(item.bookingId); return <li key={`${item.kind}-${item.bookingId}`}>
-            <button type="button" onClick={() => setFileId(item.bookingId)} className="flex w-full flex-wrap items-center gap-3 p-4 text-left text-sm hover:bg-gray-50">
-              <span className="w-28 shrink-0 font-semibold text-haven-ink">{item.date ? shortDate(item.date) : 'Date à confirmer'}</span>
-              <span className="min-w-0 flex-1"><span className="block font-semibold text-haven-ink">{item.label}</span><span className="block truncate text-xs text-gray-500">{name(item.personId)} · {booking ? `${bookingReference(booking)} · ${title(booking)}` : ''}</span></span>
-              <span className="text-xs text-gray-500">{item.status}</span>
-              <span className="w-24 text-right font-bold text-haven-ink">{euros(item.cents)}</span>
+            {/* Phone: date and amount on top, then what it is and for whom; wide screens: one line. */}
+            <button type="button" onClick={() => setFileId(item.bookingId)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 p-4 text-left text-sm hover:bg-gray-50 md:grid-cols-[7rem_minmax(0,1fr)_auto_6rem] md:items-center">
+              <span className="font-semibold text-haven-ink">{item.date ? shortDate(item.date) : 'Date à confirmer'}</span>
+              <span className="text-right font-bold text-haven-ink md:order-last">{euros(item.cents)}</span>
+              <span className="col-span-2 min-w-0 md:col-span-1"><span className="block font-semibold text-haven-ink">{item.label}</span><span className="block truncate text-xs text-gray-500">{name(item.personId)} · {booking ? `${bookingReference(booking)} · ${title(booking)}` : ''}</span></span>
+              <span className="col-span-2 text-xs text-gray-500 md:col-span-1">{item.status}</span>
             </button></li>; })}
           {!upcoming.length && <li className="p-6 text-center text-sm text-gray-500">Rien de prévu sur les {upcomingDays} prochains jours.</li>}
         </ul>
@@ -186,9 +188,9 @@ export function AdminFinances({ bookings, listings, users, canGovern = false, in
     </div>}
 
     {tab === 'TRANSACTIONS' && <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Type d’opération">
-        {(['ALL', 'PAYMENT', 'INSTALLMENT', 'TRANSFER', 'PAYOUT', 'REFUND', 'DEPOSIT', 'DISPUTE'] as const).map(type => <button key={type} type="button" onClick={() => setTxType(type)} className={chip(txType === type)}>{type === 'ALL' ? 'Toutes' : type === 'TRANSFER' ? 'Versements' : type === 'PAYMENT' ? 'Paiements' : type === 'INSTALLMENT' ? 'Échéances' : type === 'PAYOUT' ? 'Virements bancaires' : type === 'REFUND' ? 'Remboursements' : type === 'DEPOSIT' ? 'Cautions' : 'Contestations'}</button>)}
-      </div>
+      <ScrollableRow ariaLabel="Type d’opération" label="types" fadeFrom="from-white" className="flex gap-2">
+        {(['ALL', 'PAYMENT', 'INSTALLMENT', 'TRANSFER', 'PAYOUT', 'REFUND', 'DEPOSIT', 'DISPUTE'] as const).map(type => <button key={type} type="button" aria-pressed={txType === type} aria-current={txType === type ? 'true' : undefined} onClick={() => setTxType(type)} className={`shrink-0 ${chip(txType === type)}`}>{type === 'ALL' ? 'Toutes' : type === 'TRANSFER' ? 'Versements' : type === 'PAYMENT' ? 'Paiements' : type === 'INSTALLMENT' ? 'Échéances' : type === 'PAYOUT' ? 'Virements bancaires' : type === 'REFUND' ? 'Remboursements' : type === 'DEPOSIT' ? 'Cautions' : 'Contestations'}</button>)}
+      </ScrollableRow>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex items-center gap-2">{txPeriod ? <><AdminPeriodPicker value={txPeriod} onChange={setTxPeriod} /><button type="button" onClick={() => setTxPeriod(null)} className="text-sm font-semibold text-gray-500 underline">Toutes les dates</button></>
           : <button type="button" onClick={() => setTxPeriod(presets.MONTH.period)} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Toutes les dates · choisir une période</button>}</div>
@@ -286,13 +288,13 @@ function TransactionList({ rows, name, listingName, byId, onOpen }: { rows: Retu
       <span>Date</span><span>Type</span><span>Réservation · logement</span><span>Personne</span><span className="text-right">Montant</span><span>Statut</span>
     </div>
     <ul className="divide-y divide-gray-100">{rows.map(row => { const booking = row.bookingId ? byId.get(row.bookingId) : undefined; return <li key={row.id}>
-      <button type="button" disabled={!booking} onClick={() => booking && onOpen(booking.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 text-left text-sm hover:bg-gray-50 disabled:cursor-default md:grid-cols-[7rem_8rem_minmax(0,1.2fr)_minmax(0,1fr)_7rem_minmax(0,1.3fr)] md:items-center">
-        <span className="text-gray-500">{row.date ? shortDate(row.date) : 'Date à confirmer'}</span>
-        <span className="font-semibold text-haven-ink md:order-none">{TRANSACTION_LABELS[row.type]}{row.isTest ? <span className="ml-1 text-xs font-normal text-amber-700">test</span> : null}</span>
-        <span className="col-span-2 min-w-0 truncate text-gray-700 md:col-span-1">{booking ? `${bookingReference(booking)} · ` : ''}{listingName(row.listingId)}</span>
-        <span className="truncate text-gray-600">{name(row.personId)}</span>
-        <span className={`text-right font-bold ${row.cents < 0 ? 'text-haven-red' : 'text-haven-ink'}`}>{euros(row.cents)}</span>
-        <span className={`col-span-2 text-xs md:col-span-1 ${row.problem ? 'font-semibold text-haven-red' : 'text-gray-500'}`}>{row.status}{row.stripeUrl ? <a href={row.stripeUrl} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()} className="ml-2 inline-flex items-center gap-0.5 text-gray-400 underline">Stripe<ExternalLink size={10} /></a> : null}</span>
+      <button type="button" disabled={!booking} onClick={() => booking && onOpen(booking.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 py-3 text-left text-sm hover:bg-gray-50 disabled:cursor-default md:grid-cols-[7rem_8rem_minmax(0,1.2fr)_minmax(0,1fr)_7rem_minmax(0,1.3fr)] md:items-center md:gap-y-1">
+        <span className="order-1 font-semibold text-haven-ink md:order-2">{TRANSACTION_LABELS[row.type]}{row.isTest ? <span className="ml-1 text-xs font-normal text-amber-700">test</span> : null}</span>
+        <span className={`order-2 text-right font-bold md:order-5 ${row.cents < 0 ? 'text-haven-red' : 'text-haven-ink'}`}>{euros(row.cents)}</span>
+        <span className="order-3 col-span-2 text-xs text-gray-500 md:order-1 md:col-span-1 md:text-sm">{row.date ? shortDate(row.date) : 'Date à confirmer'}<span className="md:hidden">{booking ? ` · ${bookingReference(booking)}` : ''}</span></span>
+        <span className="order-4 col-span-2 min-w-0 truncate text-xs text-gray-700 md:order-3 md:col-span-1 md:text-sm"><span className="hidden md:inline">{booking ? `${bookingReference(booking)} · ` : ''}</span>{listingName(row.listingId)}</span>
+        <span className="order-5 col-span-2 truncate text-xs text-gray-600 md:order-4 md:col-span-1 md:text-sm">{name(row.personId)}</span>
+        <span className={`order-6 col-span-2 text-xs md:col-span-1 ${row.problem ? 'font-semibold text-haven-red' : 'text-gray-500'}`}>{row.status}{row.stripeUrl ? <a href={row.stripeUrl} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()} className="ml-2 inline-flex items-center gap-0.5 text-gray-400 underline">Stripe<ExternalLink size={10} /></a> : null}</span>
       </button></li>; })}
       {!rows.length && <li className="p-8 text-center text-sm text-gray-500">Aucune opération ne correspond.</li>}
     </ul>
@@ -311,7 +313,7 @@ function FinanceFile({ booking, data, claims, disputes, name, title, busy, today
   const state = installmentState(booking);
   useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const showInvoice = async () => { try { const html = (await call(`/api/admin/finances/invoices/preview/${booking.id}`)).html; openInViewer({ kind: 'HTML', title: htmlTitle(html), html }); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Aperçu indisponible.'); } };
-  const line = (label: string, value: string, note?: string) => <div className="flex items-start justify-between gap-3 py-1.5 text-sm"><span className="text-gray-600">{label}{note ? <span className="block text-xs text-gray-400">{note}</span> : null}</span><span className="shrink-0 font-semibold text-haven-ink">{value}</span></div>;
+  const line = (label: string, value: string, note?: string) => <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5 py-1.5 text-sm"><span className="min-w-0 text-gray-600">{label}{note ? <span className="block text-xs text-gray-400">{note}</span> : null}</span><span className="ml-auto max-w-full text-right font-semibold text-haven-ink">{value}</span></div>;
   return <div className="fixed inset-0 z-[130] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <aside role="dialog" aria-modal="true" aria-label="Fiche financière" className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
       <header className="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
@@ -322,10 +324,10 @@ function FinanceFile({ booking, data, claims, disputes, name, title, busy, today
         </div>
         <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
       </header>
-      <div className="flex-1 space-y-5 overflow-y-auto p-5">
+      <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
         <div className="flex flex-wrap gap-2 text-sm">
-          {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.tenantId)} className="rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Locataire : {name(booking.tenantId)}</button>}
-          {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.ownerId)} className="rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Propriétaire : {name(booking.ownerId)}</button>}
+          {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.tenantId)} className="max-w-full truncate rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Locataire : {name(booking.tenantId)}</button>}
+          {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.ownerId)} className="max-w-full truncate rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Propriétaire : {name(booking.ownerId)}</button>}
           {onOpenBooking && <button type="button" onClick={() => onOpenBooking(booking.id)} className="rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour</button>}
           {stripeUrl(settlement?.paymentIntentId, test) && <a href={stripeUrl(settlement?.paymentIntentId, test)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Paiement dans Stripe<ExternalLink size={12} /></a>}
         </div>

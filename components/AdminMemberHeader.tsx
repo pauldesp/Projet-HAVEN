@@ -82,7 +82,7 @@ export function AdminVerificationSteps({ user, residenceLabel }: { user: User; r
     <ol className="grid grid-cols-1 gap-2 sm:grid-cols-5 sm:gap-3">
       {steps.map(step => {
         const Icon = step.icon;
-        return <li key={step.label} className={`flex items-center gap-3 rounded-2xl border px-3 py-2.5 sm:block sm:py-3 ${step.done ? 'border-green-100 bg-green-50/60' : 'border-amber-100 bg-amber-50/60'}`}>
+        return <li key={step.label} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border px-3 py-2.5 sm:block sm:py-3 ${step.done ? 'border-green-100 bg-green-50/60' : 'border-amber-100 bg-amber-50/60'}`}>
           <div className="flex shrink-0 items-center gap-2">
             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${step.done ? 'bg-green-600 text-white' : 'bg-amber-100 text-amber-700'}`}>{step.done ? <Check size={15} strokeWidth={3} /> : <Clock size={14} />}</span>
             <span className="flex min-w-0 items-center gap-1 text-sm font-bold text-haven-ink"><Icon size={14} className="shrink-0 text-gray-400" aria-hidden="true" /><span className="sm:truncate">{step.label}</span></span>

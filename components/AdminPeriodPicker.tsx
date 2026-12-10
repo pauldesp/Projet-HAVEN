@@ -95,14 +95,17 @@ export function AdminPeriodPicker({ value, onChange }: { value: Period; onChange
   const first = { year: view.year + Math.floor(view.month / 12), month: ((view.month % 12) + 12) % 12 };
   const second = { year: first.year + (first.month === 11 ? 1 : 0), month: (first.month + 1) % 12 };
   const lastDay = addDays(value.to, -1);
-  return <div ref={box} className="relative flex items-center gap-1">
-    <button type="button" aria-label="Période précédente" onClick={() => onChange(shiftPeriod(value, -1))} className="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 text-haven-ink hover:bg-gray-50"><ChevronLeft size={18} /></button>
-    <button type="button" aria-expanded={open} onClick={() => setOpen(current => !current)} className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-haven-ink hover:bg-gray-50">
+  return <div ref={box} className="relative flex w-full items-center gap-1 sm:w-auto">
+    <button type="button" aria-label="Période précédente" onClick={() => onChange(shiftPeriod(value, -1))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-haven-ink hover:bg-gray-50"><ChevronLeft size={18} /></button>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(current => !current)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-gray-200 px-3 py-1.5 text-left text-sm font-semibold text-haven-ink hover:bg-gray-50 sm:flex-none sm:px-4">
       <Calendar size={16} aria-hidden="true" />
-      {active && <span className="text-gray-500">{active.label} ·</span>}
-      {value.from === lastDay ? label(value.from) : `${label(value.from, utc(value.from).getUTCFullYear() !== utc(lastDay).getUTCFullYear())} → ${label(lastDay)}`}
+      {/* Phone: the preset's name above the dates, never squeezed side by side. */}
+      <span className="flex min-w-0 flex-col leading-tight sm:flex-row sm:items-center sm:gap-1">
+        {active && <span className="whitespace-nowrap text-xs font-normal text-gray-500 sm:text-sm sm:font-semibold">{active.label}<span className="hidden sm:inline"> ·</span></span>}
+        <span className="sm:whitespace-nowrap">{value.from === lastDay ? label(value.from) : `${label(value.from, utc(value.from).getUTCFullYear() !== utc(lastDay).getUTCFullYear())} → ${label(lastDay)}`}</span>
+      </span>
     </button>
-    <button type="button" aria-label="Période suivante" onClick={() => onChange(shiftPeriod(value, 1))} className="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 text-haven-ink hover:bg-gray-50"><ChevronRight size={18} /></button>
+    <button type="button" aria-label="Période suivante" onClick={() => onChange(shiftPeriod(value, 1))} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-haven-ink hover:bg-gray-50"><ChevronRight size={18} /></button>
     {open && <div role="dialog" aria-label="Choisir la période" className="absolute right-0 top-full z-50 mt-2 flex max-w-[95vw] flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-2xl md:flex-row">
       <ul className="flex shrink-0 flex-wrap gap-1 md:w-44 md:flex-col">
         {presets.map(item => <li key={item.id}><button type="button" onClick={() => apply(item.period)}

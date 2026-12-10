@@ -115,7 +115,8 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
               <button type="button" disabled={!item.ready} onClick={() => mark(item.id, 'KO')} aria-pressed={checks[item.id] === 'KO'} className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-sm font-semibold disabled:opacity-40 ${checks[item.id] === 'KO' ? 'border-red-600 bg-red-600 text-white' : 'border-gray-200 text-haven-ink'}`}><X size={14} />Différent</button>
             </div>
           </li>)}</ul>
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* Phone: decisions as full-width buttons, easy to reach with a thumb. */}
+          <div className="mt-4 flex flex-wrap gap-2 [&>*]:w-full sm:[&>*]:w-auto">
             {mismatches.length
               ? <>
                 <Button onClick={() => void askCorrection()} disabled={processing} className="bg-haven-navy text-white">Demander une correction ({mismatches.length} point{mismatches.length > 1 ? 's' : ''})</Button>
@@ -126,7 +127,7 @@ export function AdminMemberDossier({ user, residenceLabel, canIdentity, loadDocu
           </div>
         </div>}
 
-        {!isAdmin && <div className="mt-4 flex flex-wrap gap-2">
+        {!isAdmin && <div className="mt-4 flex flex-wrap gap-2 [&>*]:w-full sm:[&>*]:w-auto">
           {status !== 'BANNED' && <Button variant="ghost" size="sm" onClick={onBan} disabled={processing} className="text-red-600"><Ban size={14} className="mr-1.5" />Bannir</Button>}
           {onException && <Button variant="ghost" size="sm" onClick={onException} className="text-amber-700">{user.verificationException ? 'Retirer la dérogation de test' : 'Validation exceptionnelle (test)'}</Button>}
         </div>}

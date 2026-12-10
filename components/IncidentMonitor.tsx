@@ -105,8 +105,8 @@ export function IncidentMonitor({ incidents, listings, users = [], tenant = fals
       <ul className="mt-3 space-y-2">{watch.map(home => <li key={home.listingId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm">
         <span className="min-w-0"><span className="font-semibold text-haven-ink">{listings.find(item => item.id === home.listingId)?.title || 'Logement'}</span><span className="text-gray-500"> · {userName(home.ownerId)}</span>
           <span className="block text-xs text-gray-600">{[home.recent >= 3 && `${home.recent} problèmes en 90 jours`, home.unanswered.length && `${home.unanswered.length} sans réponse, le plus ancien depuis ${home.oldestDays} jour${home.oldestDays > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span></span>
-        <span className="flex gap-2">
-          <button type="button" onClick={() => change({ listingId: home.listingId, status: 'ALL' })} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-haven-ink">Voir ses problèmes</button>
+        <span className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => change({ listingId: home.listingId, status: 'ALL' })} className="whitespace-nowrap rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-haven-ink">Voir ses problèmes</button>
           {home.ownerId && <AdminMessageMember compact memberId={home.ownerId} memberName={userName(home.ownerId)} label="Écrire au propriétaire" subject={`Problèmes signalés : ${listings.find(item => item.id === home.listingId)?.title || 'votre logement'}`} />}
         </span>
       </li>)}</ul>

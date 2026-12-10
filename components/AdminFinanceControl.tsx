@@ -77,10 +77,10 @@ export function AdminMargins({ bookings, settlements, includeTests, title }: Pro
   return <div className="space-y-6">
     <section className="space-y-3">
       <h3 className="font-bold text-haven-ink">Prévisions (déjà réservé, pas encore réalisé)</h3>
-      {months.length ? <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="w-full text-sm">
+      {months.length ? <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="haven-table haven-table--compact haven-table--stats w-full text-sm">
         <thead className="bg-gray-50 text-left text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="p-3">Mois</th><th className="p-3">À encaisser</th><th className="p-3">Frais Haven à reconnaître</th></tr></thead>
-        <tbody className="divide-y divide-gray-100">{months.map(item => <tr key={item.month}><td className="p-3 font-semibold capitalize text-haven-ink">{monthLabel(item.month)}</td>
-          <td className="p-3">{item.toCollectCents ? `${euros(item.toCollectCents)} (${item.stays} séjour${item.stays > 1 ? 's' : ''})` : '—'}</td><td className="p-3">{item.feeToRecogniseCents ? euros(item.feeToRecogniseCents) : '—'}</td></tr>)}</tbody>
+        <tbody className="divide-y divide-gray-100">{months.map(item => <tr key={item.month}><td data-label="Mois" className="p-3 font-semibold capitalize text-haven-ink">{monthLabel(item.month)}</td>
+          <td data-label="À encaisser" className="p-3">{item.toCollectCents ? `${euros(item.toCollectCents)} (${item.stays} séjour${item.stays > 1 ? 's' : ''})` : '—'}</td><td data-label="Frais Haven à reconnaître" className="p-3">{item.feeToRecogniseCents ? euros(item.feeToRecogniseCents) : '—'}</td></tr>)}</tbody>
       </table></div> : <p className="text-sm text-gray-500">Rien de réservé à venir.</p>}
       <p className="text-xs text-gray-500">« À encaisser » : séjours de série pas encore prélevés et séjours proposés par Haven pas encore payés, au mois de leur échéance. « Frais à reconnaître » : frais Haven des séjours réservés, au mois de l’arrivée. Ces montants ne sont pas comptés dans le réalisé.</p>
     </section>

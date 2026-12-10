@@ -42,8 +42,8 @@ export function AdminCompliance({ canGovern }: { canGovern: boolean }) {
     <Retention canGovern={canGovern} />
     <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-4">
       <h3 className="font-bold text-haven-ink">Registre des traitements</h3>
-      <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-left text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="p-2">Traitement</th><th className="p-2">Base légale</th><th className="p-2">Personnes</th><th className="p-2">Conservation</th></tr></thead>
-        <tbody className="divide-y divide-gray-100">{PROCESSING.map(row => <tr key={row[0]}>{row.map((cell, index) => <td key={index} className={`p-2 ${index === 0 ? 'font-semibold text-haven-ink' : 'text-gray-600'}`}>{cell}</td>)}</tr>)}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="haven-table haven-table--stats w-full text-sm"><thead className="text-left text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="p-2">Traitement</th><th className="p-2">Base légale</th><th className="p-2">Personnes</th><th className="p-2">Conservation</th></tr></thead>
+        <tbody className="divide-y divide-gray-100">{PROCESSING.map(row => <tr key={row[0]}>{row.map((cell, index) => <td key={index} data-label={['Traitement', 'Base légale', 'Personnes', 'Conservation'][index]} className={`p-2 ${index === 0 ? 'font-semibold text-haven-ink' : 'text-gray-600'}`}>{cell}</td>)}</tr>)}</tbody></table></div>
       <p className="text-xs text-gray-500">Repris de la politique de confidentialité (brouillon). Sous-traitants : Google (hébergement, base, connexion), Stripe (paiements), Resend (e-mails).</p>
     </section>
     <Register kind="BREACH" />

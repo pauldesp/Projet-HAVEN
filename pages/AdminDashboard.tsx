@@ -1,3 +1,4 @@
+import { ScrollableRow } from '../components/ScrollableRow';
 import { AdminMessages, unreadForHaven, useHavenThreads } from '../components/AdminMessages';
 import { openInViewer } from '../components/AdminViewer';
 import { AdminHome } from '../components/AdminHome';
@@ -723,7 +724,7 @@ export const AdminDashboard: React.FC = () => {
       </aside>
 
       <div className="min-w-0 flex-1">
-      <div className="max-w-7xl mx-auto px-4 pt-4 sm:px-6 lg:px-8 lg:py-8">
+      <div className="max-w-7xl mx-auto px-3 pt-4 sm:px-6 lg:px-8 lg:py-8">
         
         {/* Phone: one compact line (section, environment, notifications); sections are in the bottom bar. */}
         <div className="mb-4 flex items-center gap-2 lg:hidden">
@@ -731,10 +732,10 @@ export const AdminDashboard: React.FC = () => {
           {environment && !environment.live && <button type="button" onClick={() => setMoreOpen(true)} className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">Test{includeTests ? '' : ' masqué'}</button>}
           <AdminNotificationsButton inbox={inbox} onOpen={section => openSection(section, true)} />
         </div>
-        {activeEntry && activeEntry.tabs.length > 1 && <nav aria-label={`Onglets ${activeEntry.label}`} className="mb-6 flex flex-wrap gap-2">
-          {activeEntry.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-            className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${activeTab === tab.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink'}`}>{tab.label}{!!tab.count && <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${activeTab === tab.id ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{tab.count}</span>}</button>)}
-        </nav>}
+        {activeEntry && activeEntry.tabs.length > 1 && <ScrollableRow as="nav" ariaLabel={`Onglets ${activeEntry.label}`} label="onglets" fadeFrom="from-gray-50" outerClassName="mb-6" className="flex gap-2">
+          {activeEntry.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => setActiveTab(tab.id)}
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-semibold ${activeTab === tab.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink'}`}>{tab.label}{!!tab.count && <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${activeTab === tab.id ? 'bg-white text-haven-navy' : 'bg-haven-red text-white'}`}>{tab.count}</span>}</button>)}
+        </ScrollableRow>}
 
         <div className="space-y-8 animate-fade-in-up">
           
@@ -1365,31 +1366,31 @@ export const AdminDashboard: React.FC = () => {
           )}
 
           {activeTab === 'BOOKINGS' && (
-            <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
+            <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
               <AdminBookings bookings={bookings} listings={listings} users={users} onOpenCase={setCaseBookingId} includeTests={includeTests} />
             </div>
           )}
 
           {activeTab === 'FINANCES' && (
-            <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
+            <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
               <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={setCaseBookingId} onOpenMember={userId => void openUserDetailModal(userId)} onOpenStats={() => { try { sessionStorage.setItem('haven-admin:stats-supply', JSON.stringify('FORECAST')); } catch { /* private mode */ } setActiveTab('SUPPLY'); }} />
             </div>
           )}
 
           {activeTab === 'MONITORING' && (
-            <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
+            <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
               <AdminMonitoring />
             </div>
           )}
 
           {activeTab === 'MODERATION' && (
-            <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
+            <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
               <AdminModeration listings={listings} users={users} />
             </div>
           )}
 
           {activeTab === 'INCIDENTS' && (
-            <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card sm:p-8">
+            <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
               <IncidentMonitor incidents={incidents} listings={listings} users={users} />
             </div>
           )}
@@ -1399,14 +1400,13 @@ export const AdminDashboard: React.FC = () => {
             <div className="space-y-8">
               <LegalVersions />
               <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-4 sm:p-8">
-                <div className="flex items-center justify-between mb-8">
+                <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="font-heading font-normal text-2xl text-haven-ink mb-1">Documents Légaux</h2>
                     <p className="text-gray-500 text-sm">Gérez les conditions générales et politiques de confidentialité.</p>
                   </div>
                   <Button 
                     onClick={() => {
-                      console.log("Nouveau Document button clicked - simple flow");
                       startEditingLegal({
                         id: `new-${Date.now()}`,
                         title: '',
@@ -1414,7 +1414,7 @@ export const AdminDashboard: React.FC = () => {
                         lastUpdated: new Date().toISOString()
                       });
                     }}
-                    className="bg-haven-red text-white px-8 py-4 text-sm"
+                    className="self-start whitespace-nowrap bg-haven-red text-white px-6 py-3 text-sm sm:px-8 sm:py-4"
                     size="md"
                   >
                     <Plus size={20} className="mr-2" /> Nouveau document

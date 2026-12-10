@@ -17,6 +17,7 @@ import { AdminPeriodPicker } from './AdminPeriodPicker';
 import { AdminAudience, BarList } from './AdminAudience';
 import { AdminMargins } from './AdminFinanceControl';
 import { askConfirm } from './HavenDialogs';
+import { ScrollableRow } from './ScrollableRow';
 import { FillMeters, OccupancyTrend, type RatePoint } from './OccupancyCharts';
 
 /**
@@ -39,7 +40,7 @@ const rate = (value: number | null) => value === null ? 'Indisponible' : `${valu
 const euros = (cents: number) => formatEuros(cents / 100);
 const date = (value: string, withYear = true) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 const monthName = (value: string) => new Date(`${value.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const chip = (active: boolean) => `min-h-10 rounded-full border px-4 text-sm font-semibold ${active ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:bg-gray-50'}`;
+const chip = (active: boolean) => `min-h-10 whitespace-nowrap rounded-full border px-4 text-sm font-semibold ${active ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:bg-gray-50'}`;
 export const statsPeriodText = (period: Period) => `du ${date(period.from)} au ${date(addDays(period.to, -1))}`;
 
 export function AdminStats({ view, bookings, listings, users, includeTests, canEditCities, canReadFinances, onNavigate, onOpenListing, onOpenFinances }: {
@@ -84,10 +85,11 @@ export function AdminStats({ view, bookings, listings, users, includeTests, canE
 
   return <section className="space-y-6">
     <div className="space-y-3 rounded-3xl border border-gray-100 bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Période">
-        {(Object.keys(presets) as PresetKey[]).map(key => <button key={key} type="button" aria-pressed={preset === key} onClick={() => setPreset(key)} className={chip(preset === key)}>{presets[key].label}</button>)}
-        <AdminPeriodPicker value={period} onChange={value => { setCustom(value); setPreset('CUSTOM'); }} />
-      </div>
+      {/* Phone: the presets scroll sideways on one line; the calendar takes its own line. */}
+      <ScrollableRow ariaLabel="Période" label="périodes" fadeFrom="from-white" className="flex gap-2">
+        {(Object.keys(presets) as PresetKey[]).map(key => <button key={key} type="button" aria-pressed={preset === key} aria-current={preset === key ? 'true' : undefined} onClick={() => setPreset(key)} className={`shrink-0 ${chip(preset === key)}`}>{presets[key].label}</button>)}
+      </ScrollableRow>
+      <AdminPeriodPicker value={period} onChange={value => { setCustom(value); setPreset('CUSTOM'); }} />
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-2 font-semibold text-haven-ink">Ville
           <select value={city} onChange={event => setCity(event.target.value)} className="h-10 rounded-xl border border-gray-200 px-3 font-normal"><option value="">Toutes</option>{allCities.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
@@ -98,8 +100,8 @@ export function AdminStats({ view, bookings, listings, users, includeTests, canE
 
     {view === 'OVERVIEW' && <Overview {...{ scoped, period, today, includeTests, finance, demand, scope, canReadFinances, go, openDetail, onOpenFinances, setCity }} />}
     {view === 'SUPPLY' && <div className="space-y-5">
-      <nav className="flex flex-wrap gap-2" aria-label="Offre et occupation">{([['CITIES', 'Villes et demande'], ['LISTINGS', 'Performance par logement'], ['UPCOMING', 'Occupation à venir'], ...(canReadFinances ? [['FORECAST', 'Prévisions et marges']] : [])] as [SupplySub, string][]).map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={sub === id} onClick={() => setSub(id)} className={chip(sub === id)}>{label}</button>)}</nav>
+      <ScrollableRow as="nav" ariaLabel="Offre et occupation" label="rubriques" fadeFrom="from-gray-50" className="flex gap-2">{([['CITIES', 'Villes et demande'], ['LISTINGS', 'Performance par logement'], ['UPCOMING', 'Occupation à venir'], ...(canReadFinances ? [['FORECAST', 'Prévisions et marges']] : [])] as [SupplySub, string][]).map(([id, label]) =>
+        <button key={id} type="button" aria-pressed={sub === id} aria-current={sub === id ? 'true' : undefined} onClick={() => setSub(id)} className={`shrink-0 ${chip(sub === id)}`}>{label}</button>)}</ScrollableRow>
       {sub === 'CITIES' && <Cities {...{ scoped, period, demand, includeTests, scope, canEditCities, reload: loadDemand, setDemand, showListings: (name: string) => { setCity(name); setSub('LISTINGS'); } }} />}
       {sub === 'LISTINGS' && <Listings {...{ scoped, period, today, includeTests, scope, onOpen: setDetailId }} />}
       {sub === 'UPCOMING' && <Upcoming {...{ scoped, today, includeTests, scope }} />}
@@ -138,9 +140,9 @@ const toPoints = (groups: (Nights & { key: string; from: string; to: string; rat
 }));
 
 function NightsTable({ rows, first }: { rows: (Nights & { label: string; rate: number | null })[]; first: string }) {
-  return <div className="max-h-72 overflow-auto rounded-xl border border-gray-100"><table className="w-full text-left text-xs">
+  return <div className="max-h-72 overflow-auto rounded-xl border border-gray-100"><table className="haven-table haven-table--compact haven-table--stats w-full text-left text-xs">
     <thead className="sticky top-0 bg-gray-50 text-gray-500"><tr><th className="p-2">{first}</th><th className="p-2 text-right">Ouvertes</th><th className="p-2 text-right">Payées</th><th className="p-2 text-right">Prélèvement prévu</th><th className="p-2 text-right">En attente</th><th className="p-2 text-right">Occupation</th></tr></thead>
-    <tbody className="divide-y divide-gray-100">{rows.map(row => <tr key={row.label}><td className="p-2 first-letter:uppercase">{row.label}</td><td className="p-2 text-right">{number(row.open)}</td><td className="p-2 text-right">{number(row.paid)}</td><td className="p-2 text-right">{number(row.scheduled)}</td><td className="p-2 text-right">{number(row.pending)}</td><td className="p-2 text-right font-semibold">{rate(row.rate)}</td></tr>)}</tbody>
+    <tbody className="divide-y divide-gray-100">{rows.map(row => <tr key={row.label}><td data-label="Période" className="p-2 first-letter:uppercase">{row.label}</td><td data-label="Ouvertes" className="p-2 text-right">{number(row.open)}</td><td data-label="Payées" className="p-2 text-right">{number(row.paid)}</td><td data-label="Prélèvement prévu" className="p-2 text-right">{number(row.scheduled)}</td><td data-label="En attente" className="p-2 text-right">{number(row.pending)}</td><td data-label="Occupation" className="p-2 text-right font-semibold">{rate(row.rate)}</td></tr>)}</tbody>
   </table></div>;
 }
 
@@ -223,14 +225,14 @@ function Cities({ scoped, period, demand, includeTests, scope, canEditCities, re
     {canEditCities && <div className="mb-4 flex flex-wrap items-end gap-2"><label className="block text-sm font-semibold text-haven-ink">Ajouter une ville fermée (bientôt)<input value={name} onChange={event => setName(event.target.value)} placeholder="Ex. Nantes" className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 text-sm font-normal" /></label><button type="button" disabled={name.trim().length < 2} onClick={() => void set(name.trim(), false)} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink disabled:opacity-40">Ajouter</button></div>}
     {demand === undefined && <p className="mb-2 flex items-center gap-2 text-xs text-gray-400"><Loader2 size={12} className="animate-spin" />Chargement des villes ouvertes et de la liste d’attente…</p>}
     {demand === null && <p className="mb-2 text-xs text-amber-800">Statut des villes, liste d’attente et recherches sans résultat indisponibles.</p>}
-    <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="w-full min-w-[46rem] text-sm">
+    <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="haven-table haven-table--compact haven-table--stats w-full md:min-w-[46rem] text-sm">
       <thead className="bg-gray-50 text-left text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="p-3">Ville</th><th className="p-3 text-right">Logements</th><th className="p-3 text-right">Chambres actives</th><th className="p-3 text-right">Occupation</th><th className="p-3 text-right">Séjours</th><th className="p-3 text-right">Recherches</th><th className="p-3 text-right">Liste d’attente</th><th className="p-3 text-right">Sans résultat (4 sem.)</th><th className="p-3" /></tr></thead>
       <tbody className="divide-y divide-gray-100">{rows.map(row => <tr key={row.slug}>
-        <td className="p-3 font-semibold text-haven-ink">{row.name}{row.open === false && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Fermée</span>}</td>
-        <td className="p-3 text-right">{number(row.homes)}</td><td className="p-3 text-right">{number(row.activeRooms)}</td>
-        <td className="p-3 text-right" title={`${booked(row.nights)} réservées / ${row.nights.open} ouvertes`}>{rate(row.rate)}<span className="block text-[11px] text-gray-400">{number(booked(row.nights))} / {number(row.nights.open)}</span></td>
-        <td className="p-3 text-right">{number(row.stays)}</td><td className="p-3 text-right">{cell(row.searches)}</td><td className="p-3 text-right">{cell(row.waiting)}</td><td className="p-3 text-right">{cell(row.emptySearches)}</td>
-        <td className="whitespace-nowrap p-3 text-right">{row.homes > 0 && <button type="button" onClick={() => showListings(row.name)} className="mr-3 text-xs font-semibold underline">Logements</button>}{canEditCities && row.open !== null && <button type="button" onClick={() => void set(row.name, !row.open)} className="text-xs font-semibold underline">{row.open ? 'Fermer' : 'Ouvrir'}</button>}</td>
+        <td data-label="Ville" className="p-3 font-semibold text-haven-ink">{row.name}{row.open === false && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Fermée</span>}</td>
+        <td data-label="Logements" className="p-3 text-right">{number(row.homes)}</td><td data-label="Chambres actives" className="p-3 text-right">{number(row.activeRooms)}</td>
+        <td data-label="Occupation" className="p-3 text-right" title={`${booked(row.nights)} réservées / ${row.nights.open} ouvertes`}>{rate(row.rate)}<span className="block whitespace-nowrap text-[11px] text-gray-400">{number(booked(row.nights))} / {number(row.nights.open)}</span></td>
+        <td data-label="Séjours" className="p-3 text-right">{number(row.stays)}</td><td data-label="Recherches" className="p-3 text-right">{cell(row.searches)}</td><td data-label="Liste d’attente" className="p-3 text-right">{cell(row.waiting)}</td><td data-label="Sans résultat (4 sem.)" className="p-3 text-right">{cell(row.emptySearches)}</td>
+        <td data-label="Actions" className="whitespace-nowrap p-3 text-right">{row.homes > 0 && <button type="button" onClick={() => showListings(row.name)} className="mr-3 text-xs font-semibold underline">Logements</button>}{canEditCities && row.open !== null && <button type="button" onClick={() => void set(row.name, !row.open)} className="text-xs font-semibold underline">{row.open ? 'Fermer' : 'Ouvrir'}</button>}</td>
       </tr>)}
         {!rows.length && <tr><td colSpan={9} className="p-6 text-center text-gray-500">Aucune ville.</td></tr>}</tbody>
     </table></div>
@@ -248,13 +250,17 @@ function Listings({ scoped, period, today, includeTests, scope, onOpen }: { scop
   return <Panel title="Performance par logement" subtitle={`Annonces en ligne, ${statsPeriodText(period)} · ${scope}. Cliquez une ligne pour le détail. Ancienneté : depuis la dernière validation par Haven (date de première mise en ligne non conservée). ${OCCUPANCY_DEFINITION}`}
     action={<ExportButton filename={`logements-${period.from}`} what="logements" heading={statsHeading('Performance par logement', period, scope, includeTests)} header={['Logement', 'Ville', 'Chambres actives', 'Nuits ouvertes', 'Nuits réservées', 'Occupation (%)', 'Séjours commencés', 'Durée moyenne (nuits)', 'Validée depuis (jours)', 'Consultations (période)']}
       rows={sorted.map(row => [row.listing.title, row.city, row.activeRooms, row.nights.open, booked(row.nights), row.rate ?? 'indisponible', row.stays, row.meanNights ?? '', row.ageDays ?? 'inconnue', row.views ?? 'indisponible'])} />}>
-    <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="w-full min-w-[52rem] text-sm">
+    <label className="mb-3 flex items-center gap-2 text-sm font-semibold text-haven-ink md:hidden">Trier par
+      <select value={`${sort.key}-${sort.up ? 'up' : 'down'}`} onChange={event => { const [key, way] = event.target.value.split('-'); setSort({ key: key as SortKey, up: way === 'up' }); }} className="h-10 min-w-0 flex-1 rounded-xl border border-gray-200 px-3 font-normal">
+        <option value="rate-up">Moins occupés</option><option value="rate-down">Plus occupés</option><option value="stays-down">Plus de séjours</option><option value="ageDays-down">Plus anciens</option><option value="title-up">Nom (A → Z)</option><option value="city-up">Ville (A → Z)</option>
+      </select></label>
+    <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="haven-table haven-table--compact haven-table--stats w-full md:min-w-[52rem] text-sm">
       <thead className="bg-gray-50 text-left text-[11px] tracking-wide text-gray-500"><tr>{head('title', 'Logement', false)}{head('city', 'Ville', false)}{head('activeRooms', 'Chambres actives')}{head('open', 'Ouvertes')}{head('booked', 'Réservées')}{head('rate', 'Occupation')}{head('stays', 'Séjours')}{head('meanNights', 'Durée moy.')}{head('ageDays', 'Ancienneté')}</tr></thead>
       <tbody className="divide-y divide-gray-100">{sorted.map(row => { const idle = booked(row.nights) === 0, recent = row.ageDays !== null && row.ageDays < 60; return <tr key={row.listing.id} onClick={() => onOpen(row.listing.id)} className="cursor-pointer hover:bg-gray-50">
-        <td className="p-3"><button type="button" onClick={() => onOpen(row.listing.id)} className="text-left font-semibold text-haven-ink">{row.listing.title}</button>{idle && !recent && row.nights.open > 0 && <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-haven-red">Aucune réservation</span>}{recent && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">Récente</span>}</td>
-        <td className="p-3 text-gray-600">{row.city}</td><td className="p-3 text-right">{number(row.activeRooms)}</td><td className="p-3 text-right">{number(row.nights.open)}</td><td className="p-3 text-right">{number(booked(row.nights))}</td>
-        <td className={`p-3 text-right font-semibold ${row.rate !== null && row.rate < 20 && !recent ? 'text-haven-red' : 'text-haven-ink'}`}>{rate(row.rate)}</td><td className="p-3 text-right">{number(row.stays)}</td>
-        <td className="p-3 text-right">{row.meanNights === null ? '—' : `${row.meanNights.toLocaleString('fr-FR')} n.`}</td><td className="p-3 text-right text-gray-600">{row.ageDays === null ? 'inconnue' : `${row.ageDays} j`}</td>
+        <td data-label="Logement" className="p-3"><button type="button" onClick={() => onOpen(row.listing.id)} className="text-left font-semibold text-haven-ink">{row.listing.title}</button>{idle && !recent && row.nights.open > 0 && <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-haven-red">Aucune réservation</span>}{recent && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">Récente</span>}</td>
+        <td data-label="Ville" className="p-3 text-gray-600">{row.city}</td><td data-label="Chambres actives" className="p-3 text-right">{number(row.activeRooms)}</td><td data-label="Ouvertes" className="p-3 text-right">{number(row.nights.open)}</td><td data-label="Réservées" className="p-3 text-right">{number(booked(row.nights))}</td>
+        <td data-label="Occupation" className={`p-3 text-right font-semibold ${row.rate !== null && row.rate < 20 && !recent ? 'text-haven-red' : 'text-haven-ink'}`}>{rate(row.rate)}</td><td data-label="Séjours" className="p-3 text-right">{number(row.stays)}</td>
+        <td data-label="Durée moy." className="p-3 text-right">{row.meanNights === null ? '—' : `${row.meanNights.toLocaleString('fr-FR')} n.`}</td><td data-label="Ancienneté" className="p-3 text-right text-gray-600">{row.ageDays === null ? 'inconnue' : `${row.ageDays} j`}</td>
       </tr>; })}
         {!sorted.length && <tr><td colSpan={9} className="p-6 text-center text-gray-500">Aucune annonce en ligne dans ce périmètre.</td></tr>}</tbody>
     </table></div>
@@ -288,9 +294,9 @@ function Forecast({ scoped, today, finance, includeTests, users, scope, onOpenFi
     <Panel title="Séjours déjà réservés, par mois d’arrivée" subtitle={`Au ${date(today)} · ${scope}. Frais Haven estimés : frais de service prévus à la réservation, avant remboursements éventuels ; « déjà payés » et « prélèvement prévu » (séjours de série pas encore prélevés, donc conditionnels) sont séparés.`}
       action={<ExportButton filename={`previsions-${today}`} what="mois" heading={statsHeading(`Séjours réservés à venir (au ${today})`, null, scope, includeTests)} header={['Mois d’arrivée', 'Séjours', 'Nuits', 'Frais Haven estimés, séjours payés (€)', 'Frais Haven estimés, prélèvement prévu (€)', 'Séjours à prélever']}
         rows={list.map(([month, entry]) => [month, entry.stays, entry.nights, (entry.paidFeeCents / 100).toFixed(2), (entry.scheduledFeeCents / 100).toFixed(2), entry.scheduledStays])} />}>
-      {list.length ? <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="w-full min-w-[36rem] text-sm">
+      {list.length ? <div className="overflow-x-auto rounded-2xl border border-gray-100"><table className="haven-table haven-table--compact haven-table--stats w-full md:min-w-[36rem] text-sm">
         <thead className="bg-gray-50 text-left text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="p-3">Mois</th><th className="p-3 text-right">Séjours</th><th className="p-3 text-right">Nuits</th><th className="p-3 text-right">Frais Haven estimés (payés)</th><th className="p-3 text-right">Dont conditionnels (à prélever)</th></tr></thead>
-        <tbody className="divide-y divide-gray-100">{list.map(([month, entry]) => <tr key={month}><td className="p-3 font-semibold capitalize text-haven-ink">{monthName(month)}</td><td className="p-3 text-right">{entry.stays}</td><td className="p-3 text-right">{entry.nights}</td><td className="p-3 text-right">{euros(entry.paidFeeCents)}</td><td className="p-3 text-right">{entry.scheduledFeeCents ? `${euros(entry.scheduledFeeCents)} (${entry.scheduledStays})` : '—'}</td></tr>)}</tbody>
+        <tbody className="divide-y divide-gray-100">{list.map(([month, entry]) => <tr key={month}><td data-label="Mois" className="p-3 font-semibold capitalize text-haven-ink">{monthName(month)}</td><td data-label="Séjours" className="p-3 text-right">{entry.stays}</td><td data-label="Nuits" className="p-3 text-right">{entry.nights}</td><td data-label="Frais Haven (payés)" className="p-3 text-right">{euros(entry.paidFeeCents)}</td><td data-label="Dont à prélever" className="p-3 text-right">{entry.scheduledFeeCents ? `${euros(entry.scheduledFeeCents)} (${entry.scheduledStays})` : '—'}</td></tr>)}</tbody>
       </table></div> : <p className="text-sm text-gray-500">Aucun séjour réservé à venir.</p>}
     </Panel>
     <Panel title="Encaissements prévus et marge par séjour" subtitle="Calendrier des prélèvements à venir et marge directe de chaque séjour payé. La marge directe (frais Haven − frais Stripe − gestes commerciaux − compléments de relogement) n’est pas le bénéfice : les autres charges de l’entreprise (outils, salaires, publicité…) n’y figurent pas. Un frais Stripe pas encore connu est compté comme zéro dans cette liste : la marge y est alors estimée."

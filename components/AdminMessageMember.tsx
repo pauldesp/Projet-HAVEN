@@ -33,7 +33,7 @@ export function AdminMessageMember({ memberId, memberName, subject = '', booking
   };
   return <>
     <button type="button" onClick={event => { event.stopPropagation(); setTitle(subject); if (!text) setText(initialText); setOpen(true); }}
-      className={buttonClassName || (compact ? 'inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink hover:bg-gray-50' : 'inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/25')}>
+      className={buttonClassName || (compact ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink hover:bg-gray-50' : 'inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/25')}>
       <MessageSquare size={compact ? 12 : 15} aria-hidden="true" />{label}
     </button>
     {open && createPortal(<div className="fixed inset-0 z-[140] flex items-center justify-center bg-haven-navy/50 p-4" onClick={() => !sending && setOpen(false)}>

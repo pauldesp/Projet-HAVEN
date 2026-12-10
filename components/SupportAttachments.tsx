@@ -58,6 +58,6 @@ export function AttachmentLinks({ items, path }: { items: { id: string; name: st
     } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Pièce jointe indisponible.'); }
   };
   return <ul className="mt-2 flex flex-wrap gap-2">{items.map(item => <li key={item.id}>
-    <button type="button" onClick={() => void open(item.id)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Paperclip size={12} aria-hidden="true" />{item.name}</button>
+    <button type="button" onClick={() => void open(item.id)} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Paperclip size={12} aria-hidden="true" />{item.name}</button>
   </li>)}</ul>;
 }

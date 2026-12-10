@@ -68,6 +68,13 @@ body { margin: 0; }
   .haven-table--compact td[data-label='Actions']::before { display: none; }
   .haven-table--compact td[data-label='Profil'] { display: none; }
   .haven-table--compact td img { width: 3.5rem; height: 3.5rem; }
+  /* Statistics and money tables on a phone: one card per line, its name across, the figures two by two. */
+  .haven-table--stats > tbody { padding: .75rem; }
+  .haven-table--stats > tbody > tr > td { text-align: left !important; }
+  .haven-table--stats > tbody > tr > td:first-child { grid-column: 1 / -1; font-size: 15px; font-weight: 700; color: #111827; }
+  .haven-table--stats > tbody > tr > td:first-child::before, .haven-table--stats td[data-label='Actions']::before { display: none; }
+  .haven-table--stats td[data-label='Actions'] { grid-column: 1 / -1; }
+  .haven-table--stats td .block { display: inline; margin-left: .35rem; }
   .haven-chat { height: calc(var(--haven-viewport-height, 100dvh) - 4rem); }
   .haven-photo-actions { opacity: 1 !important; background: linear-gradient(transparent, rgb(30 41 59 / .55)); align-items: flex-end; padding-bottom: .5rem; }
 }
