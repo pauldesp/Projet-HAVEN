@@ -48,6 +48,7 @@ const GUIDE: Record<string, string[]> = {
   FRAUD: ['Regardez la fiche des comptes concernés et leurs paiements.', 'Rien n’a été bloqué : décidez s’il faut avertir, suspendre ou bannir (fiche du membre).', 'Clôturez l’alerte avec une note expliquant votre décision.'],
   SANCTION: ['Lisez la réponse du membre à la sanction.', 'Maintenez ou levez la sanction depuis sa fiche.', 'Clôturez le dossier.'],
   ALERT: ['Lisez l’alerte et vérifiez la situation (paiement, versement, séjour…).', 'Agissez depuis l’écran concerné (Finances, Réservations…).', 'Clôturez avec une note.'],
+  REPEATED_PROBLEMS: ['Ouvrez les problèmes ci-dessus : sont-ils traités par le propriétaire ?', 'Écrivez au propriétaire pour savoir ce qu’il a fait ou prévoit.', 'Si rien ne bouge : avertissement depuis sa fiche, ou suspension de l’annonce depuis la fiche du logement.', 'Clôturez avec une note de ce qui a été décidé.'],
   MESSAGE: ['Ancien message de Haven : la suite des échanges se fait désormais dans Messages.', 'Clôturez ce dossier quand il n’a plus d’utilité.'],
 };
 
@@ -72,9 +73,9 @@ export function useSupportToTake() {
   return count;
 }
 
-export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenReport, onOpenBooking }: {
+export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenReport, onOpenBooking, onOpenListing }: {
   myId?: string; canWrite: boolean; users?: User[];
-  onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void;
+  onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void; onOpenListing?: (id: string) => void;
 }) {
   const [cases, setCases] = useState<SupportCase[] | null>(null);
   const [error, setError] = useState('');
@@ -143,7 +144,7 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
       <Pager {...pages} />
     </div>
     {openId && <SupportFile id={openId} myId={myId} who={who} canWrite={canWrite} users={users} onClose={() => { setOpenId(null); void load(); }} onOpenMember={onOpenMember}
-      onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={bookingId => { setOpenId(null); onOpenBooking(bookingId); }} />}
+      onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={bookingId => { setOpenId(null); onOpenBooking(bookingId); }} onOpenListing={onOpenListing ? listingId => { setOpenId(null); onOpenListing(listingId); } : undefined} />}
   </section>;
 }
 
@@ -192,11 +193,14 @@ export function SupportFollowUp({ caseId }: { caseId: string }) {
   </div>;
 }
 
-function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenReport, onOpenBooking }: {
+type HomeProblem = { id: string; kind: 'INCIDENT' | 'REPORT'; title: string; status: string; at: string; bookingId?: string; reporterId?: string };
+const PROBLEM_STATUS: Record<string, string> = { NEW: 'Nouveau', INVESTIGATING: 'En cours', WAITING_OWNER: 'En attente du propriétaire', RESOLVED: 'Résolu', DISMISSED: 'Classé' };
+
+function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenReport, onOpenBooking, onOpenListing }: {
   id: string; myId?: string; who: (file: SupportCase) => string; canWrite: boolean; users: User[];
-  onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void;
+  onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void; onOpenListing?: (id: string) => void;
 }) {
-  const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[] } | null>(null);
+  const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[]; listing?: { id: string; title: string; city: string; ownerId: string }; problems?: HomeProblem[] } | null>(null);
   const [draft, setDraft] = useState('');
   const [concluding, setConcluding] = useState(false);
   const [conclusion, setConclusion] = useState('');
@@ -296,6 +300,28 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
           <p className="text-xs text-gray-400">Ouvert le {moment(file.openedAt)}</p>
         </section>
 
+        {data?.listing && <section className="space-y-3">
+          <h3 className="text-sm font-bold text-haven-ink">Logement et propriétaire</h3>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <button type="button" disabled={!onOpenListing} onClick={() => onOpenListing?.(data.listing!.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">{data.listing.title}{data.listing.city ? ` · ${data.listing.city}` : ''}{onOpenListing && <ArrowUpRight size={13} />}</button>
+            {data.listing.ownerId && <span className="inline-flex items-center gap-1 rounded-xl border border-gray-200 p-1 pl-3">
+              <button type="button" onClick={() => onOpenMember(data.listing!.ownerId)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">Propriétaire : {nameOf(data.listing.ownerId)}<ArrowUpRight size={13} /></button>
+              {canWrite && <AdminMessageMember compact memberId={data.listing.ownerId} memberName={nameOf(data.listing.ownerId)} subject={`Problèmes signalés : ${data.listing.title}`} />}
+            </span>}
+          </div>
+          <h4 className="pt-1 text-sm font-bold text-haven-ink">Problèmes des 30 derniers jours · {data.problems?.length || 0}</h4>
+          {data.problems?.length ? <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100">{data.problems.map(item => {
+            const openable = item.kind === 'REPORT' || Boolean(item.bookingId);
+            const solved = ['RESOLVED', 'DISMISSED'].includes(item.status);
+            return <li key={`${item.kind}-${item.id}`}><button type="button" disabled={!openable} onClick={() => item.kind === 'REPORT' ? onOpenReport(item.id) : item.bookingId && onOpenBooking(item.bookingId)}
+              className="flex w-full items-start gap-3 p-3 text-left text-sm hover:bg-gray-50 disabled:cursor-default">
+              <span className="min-w-0 flex-1"><span className="block font-semibold text-haven-ink">{item.title}</span>
+                <span className="block text-xs text-gray-500">{item.kind === 'INCIDENT' ? 'Incident géré par le propriétaire' : 'Signalement à Haven'}{item.at ? ` · ${moment(item.at)}` : ''}{item.reporterId ? ` · par ${nameOf(item.reporterId)}` : ''}</span></span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${solved ? 'bg-gray-100 text-gray-600' : 'bg-amber-100 text-amber-900'}`}>{PROBLEM_STATUS[item.status] || item.status || '—'}</span>
+              {openable && <ArrowUpRight size={14} className="mt-0.5 shrink-0 text-gray-400" />}
+            </button></li>; })}</ul> : <p className="text-sm text-gray-500">Aucun problème retrouvé sur 30 jours.</p>}
+        </section>}
+
         <section className="space-y-2">
           <h3 className="text-sm font-bold text-haven-ink">Personnes et séjour</h3>
           {!!file.reportedMemberIds?.length && <div className="space-y-2 rounded-2xl border border-red-100 bg-red-50/60 p-3">
@@ -317,13 +343,13 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
             {account && <button type="button" onClick={() => onOpenMember(account.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Membre Haven : {account.firstName} {account.lastName}<ArrowUpRight size={13} /></button>}
             {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour<ArrowUpRight size={13} /></button>}
             {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du signalement<ArrowUpRight size={13} /></button>}
-            {!file.memberIds.length && !file.contactEmail && !file.bookingId && <p className="text-sm text-gray-500">Aucune personne liée.</p>}
+            {!file.memberIds.length && !file.contactEmail && !file.bookingId && <p className="text-sm text-gray-500">{data?.listing ? 'Voir le logement et le propriétaire ci-dessus.' : 'Aucune personne liée.'}</p>}
           </div>
         </section>
 
         <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
           <h3 className="text-sm font-bold text-haven-ink">Que faire ?</h3>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-700">{(file.reportedMemberIds?.length ? GUIDE.DENUNCIATION : GUIDE[file.source] || GUIDE.ALERT).map(step => <li key={step}>{step}</li>)}</ol>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-700">{(file.reportedMemberIds?.length ? GUIDE.DENUNCIATION : data?.listing ? GUIDE.REPEATED_PROBLEMS : GUIDE[file.source] || GUIDE.ALERT).map(step => <li key={step}>{step}</li>)}</ol>
         </section>
 
         {canWrite && open && <section className="space-y-2">

@@ -251,6 +251,8 @@ export interface Booking {
   residenceDeclaration?: { version: string; text: string; declaredAt: string };
   /** Réservation pour un tiers : la personne qui séjourne (le compte qui réserve paie et reste responsable). */
   occupant?: BookingOccupant;
+  /** Reminders sent on the arrival day while the arrival report is missing (services/checkinReminder.ts). */
+  checkinReminders?: { first?: string; last?: string };
   /** Occupant mineur : déclaration du Réservant comme représentant légal. */
   guardianDeclaration?: { version: string; text: string; declaredAt: string };
   /** Stay offered by Haven (manual creation, extension, relocation): paid by the tenant on the usual payment page. */

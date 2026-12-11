@@ -760,7 +760,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} canReadPromos={roleCan(myRole, 'finances.read')} canWritePromos={roleCan(myRole, 'finances.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
             <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement et conflits entre colocataires, ménage non fait à l’arrivée, fraude, contacts et messages. Tout ce qui concerne le logement (pannes, nuisibles, hygiène, insalubrité) est géré par les propriétaires (onglet « Gérés par les propriétaires »), où Haven garde un œil sur les problèmes répétés ou sans réponse.</p>
-            <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} />
+            <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} onOpenListing={setListingFileId} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
           </div>}
 

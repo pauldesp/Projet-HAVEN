@@ -110,13 +110,15 @@ export function createOperations(deps: {
       needs('HIGH_DEMAND') ? db.collection('search_demand').where('week', '>=', new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10)).get() : null,
     ]);
     const stays = (bookings?.docs || []).map(doc => ({ ...doc.data(), id: doc.id }) as Booking);
-    const found: { rule: AlertRule; id: string; title: string; detail: string; bookingId?: string; memberIds?: string[] }[] = [];
+    const found: { rule: AlertRule; id: string; title: string; detail: string; bookingId?: string; memberIds?: string[]; listingId?: string }[] = [];
     if (needs('MISSING_INVENTORY')) for (const item of missingInventories(stays)) {
       const booking = stays.find(stay => stay.id === item.bookingId)!;
       found.push({ rule: 'MISSING_INVENTORY', id: `ALERT_INVENTORY_${item.kind}_${item.bookingId}`, title: `État des lieux ${item.kind === 'IN' ? 'd’entrée' : 'de sortie'} manquant`, detail: `${booking.listingTitle || 'Logement'} · ${booking.roomName || 'Chambre'} · ${item.kind === 'IN' ? `arrivée le ${booking.startDate}` : `départ le ${booking.endDate}`}`, bookingId: item.bookingId, memberIds: [booking.tenantId] });
     }
     if (needs('REPEATED_PROBLEMS')) for (const item of repeatedProblems([...(incidents?.docs || []).map(doc => ({ listingId: doc.data().listingId, at: doc.data().createdAt })), ...(reports?.docs || []).map(doc => ({ listingId: doc.data().listingId, at: doc.data().timestamp }))])) {
-      found.push({ rule: 'REPEATED_PROBLEMS', id: `ALERT_REPEATED_${item.listingId}_${parisDateKey().slice(0, 7)}`, title: 'Problèmes répétés sur un logement', detail: `${item.count} incidents ou signalements en 30 jours (logement ${item.listingId}).` });
+      const home = (await db.collection('listings').doc(item.listingId).get()).data();
+      found.push({ rule: 'REPEATED_PROBLEMS', id: `ALERT_REPEATED_${item.listingId}_${parisDateKey().slice(0, 7)}`, title: `Problèmes répétés : ${home?.title || 'un logement'}`, listingId: item.listingId,
+        detail: `${item.count} incidents ou signalements en 30 jours sur ${home?.title || 'ce logement'}${home?.city ? ` (${home.city})` : ''}. La liste est ci-dessous.` });
     }
     if (needs('BAD_REVIEW')) for (const doc of reviews?.docs || []) if (isBadReview(doc.data())) found.push({ rule: 'BAD_REVIEW', id: `ALERT_REVIEW_${doc.id}`, title: `Avis de ${doc.data().rating}/5`, detail: String(doc.data().comment || '').slice(0, 300) });
     if (needs('INCONSISTENCY')) for (const item of inconsistencies(stays, (availability?.docs || []).map(doc => doc.data() as never))) found.push({ rule: 'INCONSISTENCY', id: `ALERT_${item.kind}_${item.bookingId}`, title: 'Incohérence à vérifier', detail: item.detail, bookingId: item.bookingId });

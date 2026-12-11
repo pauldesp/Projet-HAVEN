@@ -78,6 +78,7 @@ import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
+import { checkinReminderDue, checkinReminderMessage } from './services/checkinReminder';
 import { adminRoleOf, isAdminRole, roleCan, type AdminPermission, type AdminRole } from "./services/adminRoles";
 import { acknowledge as acknowledgeNotifications, adminInbox } from './services/adminInboxServer';
 import { createBookingChanges, isBookingChangeMailJob } from './services/bookingChangesServer';
@@ -3481,6 +3482,37 @@ async function startServer() {
     // Webhooks carry payments as they happen; this rebuild is a safety net for lost events.
     const connectSweep = setInterval(() => void reconcileStripe(), 30 * 60_000);
     connectSweep.unref();
+    // Arrival report reminders (Paul, 11 Dec): e-mail and Haven message to the tenant, 3 h after arrival then at 21:00.
+    const remindMissingCheckins = async () => {
+      const now = new Date();
+      const days = [-1, 0, 1].map(offset => new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10));
+      const snapshot = await adminDb.collection('bookings').where('startDate', 'in', days).get();
+      for (const doc of snapshot.docs) {
+        const kind = checkinReminderDue(doc.data() as Booking, now);
+        if (!kind) continue;
+        const field = kind === 'FIRST' ? 'first' : 'last';
+        const at = now.toISOString();
+        // Claimed in a transaction: a reminder is sent once, even with two servers.
+        const claimed = await adminDb.runTransaction(async transaction => {
+          const fresh = await transaction.get(doc.ref);
+          if (!fresh.exists || checkinReminderDue(fresh.data() as Booking, now) !== kind) return false;
+          transaction.update(doc.ref, { [`checkinReminders.${field}`]: at });
+          return true;
+        });
+        if (!claimed) continue;
+        const booking = { ...doc.data(), id: doc.id } as Booking;
+        const tenant = (await adminDb.collection('users').doc(booking.tenantId).get()).data();
+        const { subject, text } = checkinReminderMessage(kind, booking, String(tenant?.firstName || ''));
+        await adminDb.collection('reservation_mail_outbox').doc(`checkin-${doc.id}-${field}`).create({ kind: 'MEMBER_NOTICE', userId: booking.tenantId, subject, text, occurredAt: at, status: 'PENDING', attempts: 0, nextAttemptAt: at }).catch(() => undefined);
+        const message = havenThreadMessage({ id: `m-checkin-${doc.id}-${field}`, memberId: booking.tenantId, fromHaven: true, content: text, authorId: 'HAVEN', authorName: 'Rappel automatique', at });
+        await adminDb.collection('messages').doc(message.id).set(message);
+      }
+    };
+    void remindMissingCheckins().catch(error => console.error('Arrival report reminders failed', error));
+    const checkinReminderSweep = setInterval(() => void remindMissingCheckins().catch(error => console.error('Arrival report reminders failed', error)), 5 * 60_000);
+    checkinReminderSweep.unref();
+    // Every sweep also runs once at startup, so the back office never shows a task « en retard » after a restart.
+    void systemHealth.track('OWNER_TRANSFERS', () => ownerConnect.releaseArrivedBookings());
     const arrivalSweep = setInterval(() => void systemHealth.track('OWNER_TRANSFERS', () => ownerConnect.releaseArrivedBookings()), 2 * 60_000);
     arrivalSweep.unref();
     void queueTeamReportMails().then(() => deliverReservationMail());
@@ -3496,6 +3528,7 @@ async function startServer() {
     void expireBookings();
     const bookingSweep = setInterval(() => void expireBookings(), 60_000);
     // Support (lot 5): files kept in step with their sources, missed targets sent up, fraud signals scanned.
+    void systemHealth.track('SUPPORT', async () => { await support.sweep(); await flatshare.liftExpired(); });
     const supportSweep = setInterval(() => void systemHealth.track('SUPPORT', async () => { await support.sweep(); await flatshare.liftExpired(); }), 5 * 60_000);
     supportSweep.unref?.();
     bookingSweep.unref();
@@ -3507,10 +3540,19 @@ async function startServer() {
     // Lot 8: alerts to the team (hourly and daily), waiting list, reminders of unfinished bookings.
     const hourlyGrowth = setInterval(() => void (async () => { await operations.runAlerts('HOURLY'); await growth.notifyWaitlist(); await growth.remindAbandoned(); })().catch(error => console.error('Hourly growth tasks failed', error)), 3600_000);
     hourlyGrowth.unref?.();
-    const dailyAlerts = setInterval(() => void operations.runAlerts('DAILY').catch(error => console.error('Daily alerts failed', error)), 24 * 3600_000);
+    // Daily tasks: checked every hour and run when the last daily run is more than 23 hours old. A plain 24-hour timer
+    // restarted with every deployment and could never fire on a site updated more than once a day.
+    const runDailyIfDue = async () => {
+      const marker = adminDb.collection('automation_state').doc('daily');
+      const lastAt = Date.parse(String((await marker.get()).data()?.lastRunAt || '')) || 0;
+      if (Date.now() - lastAt < 23 * 3600_000) return;
+      await marker.set({ lastRunAt: new Date().toISOString() }, { merge: true });
+      await operations.runAlerts('DAILY').catch(error => console.error('Daily alerts failed', error));
+      await compliance.applyRetention().catch(error => console.error('Retention sweep failed', error));
+    };
+    void runDailyIfDue().catch(error => console.error('Daily tasks failed', error));
+    const dailyAlerts = setInterval(() => void runDailyIfDue().catch(error => console.error('Daily tasks failed', error)), 3600_000);
     dailyAlerts.unref?.();
-    const retentionSweep = setInterval(() => void compliance.applyRetention().catch(error => console.error('Retention sweep failed', error)), 24 * 3600_000);
-    retentionSweep.unref?.();
     const reviewSweep = setInterval(() => void finalizeExpiredStayReviews().catch(() => undefined), 60 * 60 * 1000);
     reviewSweep.unref();
   } else {

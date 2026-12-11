@@ -24,6 +24,8 @@ export interface SupportCase {
   assigneeId?: string; assigneeName?: string; memberIds: string[];
   /** Housemates named by the reporter: shown to the team only, never given access to the file. */
   reportedMemberIds?: string[]; contactEmail?: string; contactName?: string; bookingId?: string;
+  /** Alerts about a home (repeated problems): the home concerned. */
+  listingId?: string;
   escalation?: { at: string; reason: string; mailed: boolean }; fraud?: { signal: FraudSignal; details: string };
   lastActivityAt: string; memberWaiting?: boolean; closedAt?: string;
   /** Last message or note, for the inbox list (« aperçu »). */
@@ -38,6 +40,8 @@ export const isSupportMailJob = (job: { kind?: unknown }): job is SupportMailJob
 
 const ID = /^[a-zA-Z0-9_-]{1,200}$/;
 const OPEN: SupportStatus[] = ['OPEN', 'IN_PROGRESS', 'WAITING_MEMBER'];
+/** Files about a member that only the team sees: fraud signals and automatic alerts (never in « Mes demandes »). */
+const TEAM_ONLY: SupportSource[] = ['FRAUD', 'ALERT'];
 const hash = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
 const text = (value: unknown, max: number, message: string) => {
   const result = typeof value === 'string' ? value.trim() : '';
@@ -230,7 +234,24 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
     const file = (await cases.doc(id).get()).data() as SupportCase | undefined;
     if (!file) throw new SupportError('Dossier introuvable.', 404);
     const timeline = (await events.where('caseId', '==', id).get()).docs.map(doc => doc.data() as SupportEvent).sort((a, b) => a.at.localeCompare(b.at) || Number(b.kind === 'OPENED') - Number(a.kind === 'OPENED'));
-    return { file, timeline };
+    // A file about a home (repeated problems): the home, its owner and every problem of the last 30 days, to act from here.
+    // Older alert files only carry the home in their source id.
+    const listingId = file.listingId || /^ALERT_REPEATED_(.+)_\d{4}-\d{2}$/.exec(file.sourceId)?.[1];
+    if (!listingId) return { file, timeline };
+    const since = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const [listingSnap, incidentSnap, reportSnap, targetSnap] = await Promise.all([
+      db.collection('listings').doc(listingId).get(),
+      db.collection('incidents').where('listingId', '==', listingId).get(),
+      db.collection('reports').where('listingId', '==', listingId).get(),
+      db.collection('reports').where('targetId', '==', listingId).get(),
+    ]);
+    const home = listingSnap.data();
+    const reports = new Map([...reportSnap.docs, ...targetSnap.docs].map(doc => [doc.id, doc.data()]));
+    const problems = [
+      ...incidentSnap.docs.map(doc => ({ id: doc.id, kind: 'INCIDENT' as const, title: String(doc.data().title || doc.data().subCategory || doc.data().category || 'Incident'), status: String(doc.data().status || ''), at: String(doc.data().createdAt || ''), bookingId: doc.data().bookingId as string | undefined, reporterId: doc.data().reporterId as string | undefined })),
+      ...[...reports.entries()].map(([reportId, data]) => ({ id: reportId, kind: 'REPORT' as const, title: String(data.supportCategory || data.reason || 'Signalement'), status: String(data.status || ''), at: String(data.timestamp || ''), bookingId: data.bookingId as string | undefined, reporterId: data.reporterId as string | undefined })),
+    ].filter(item => item.at >= since).sort((a, b) => b.at.localeCompare(a.at));
+    return { file, timeline, listing: home ? { id: listingId, title: String(home.title || 'Logement'), city: String(home.city || ''), ownerId: String(home.ownerId || '') } : { id: listingId, title: 'Logement supprimé', city: '', ownerId: '' }, problems };
   }
 
   async function change(admin: AdminActorRef, id: string, action: { type: 'TAKE' | 'STATUS' | 'ESCALATE' | 'NOTE'; status?: SupportStatus; text?: string }) {
@@ -285,7 +306,7 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
       const file = (await transaction.get(ref)).data() as SupportCase | undefined;
       if (!file) throw new SupportError('Dossier introuvable.', 404);
       // Fraud files never write to the members concerned from here: the team decides who to contact.
-      if (file.source === 'FRAUD') throw new SupportError('Une alerte fraude ne s’écrit pas au membre depuis le dossier : contactez-le depuis sa fiche si nécessaire.');
+      if (TEAM_ONLY.includes(file.source)) throw new SupportError('Ce dossier interne ne s’écrit pas au membre : utilisez « Écrire », qui passe par la messagerie Haven.');
       if (!file.memberIds.length && !file.contactEmail) throw new SupportError('Aucun destinataire pour ce dossier.');
       const at = new Date().toISOString();
       const attachments = storeAttachments(transaction, id, body.attachments, at);
@@ -316,14 +337,14 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
   // ---- Member side ----
   async function memberCases(uid: string) {
     const snap = await cases.where('memberIds', 'array-contains', uid).get();
-    return snap.docs.map(doc => doc.data() as SupportCase).filter(file => file.source !== 'FRAUD' && file.lastActivityAt)
+    return snap.docs.map(doc => doc.data() as SupportCase).filter(file => !TEAM_ONLY.includes(file.source) && file.lastActivityAt)
       .map(file => ({ id: file.id, number: file.number, title: file.title, status: file.status, openedAt: file.openedAt, lastActivityAt: file.lastActivityAt }))
       .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
   }
   async function memberCase(uid: string, id: string) {
     if (!ID.test(id)) throw new SupportError('Demande invalide.', 422);
     const file = (await cases.doc(id).get()).data() as SupportCase | undefined;
-    if (!file || file.source === 'FRAUD' || !file.memberIds.includes(uid)) throw new SupportError('Demande introuvable.', 404);
+    if (!file || TEAM_ONLY.includes(file.source) || !file.memberIds.includes(uid)) throw new SupportError('Demande introuvable.', 404);
     // Internal notes, assignments and escalations are never shown to the member.
     const messages = (await events.where('caseId', '==', id).get()).docs.map(doc => doc.data() as SupportEvent).filter(item => item.kind === 'MESSAGE_OUT' || item.kind === 'MESSAGE_IN')
       .sort((a, b) => a.at.localeCompare(b.at)).map(item => ({ id: item.id, from: item.kind === 'MESSAGE_OUT' ? 'HAVEN' : 'YOU', text: item.text, at: item.at, attachments: item.attachments || [] }));
@@ -409,8 +430,8 @@ export function createSupport(deps: { db: Firestore; notifyMail: () => void; tea
   }
 
   /** Lot 8: an automatic alert opens one file (never twice for the same key) and warns the team by e-mail. */
-  async function openAlert(input: { id: string; title: string; detail: string; bookingId?: string; memberIds?: string[] }) {
-    const made = await open({ id: input.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 180), source: 'ALERT', sourceId: input.id.slice(0, 200), title: input.title, detail: input.detail, level: 'STANDARD', openedAt: new Date().toISOString(), memberIds: input.memberIds || [], ...(input.bookingId ? { bookingId: input.bookingId } : {}) }, []);
+  async function openAlert(input: { id: string; title: string; detail: string; bookingId?: string; memberIds?: string[]; listingId?: string }) {
+    const made = await open({ id: input.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 180), source: 'ALERT', sourceId: input.id.slice(0, 200), title: input.title, detail: input.detail, level: 'STANDARD', openedAt: new Date().toISOString(), memberIds: input.memberIds || [], ...(input.bookingId ? { bookingId: input.bookingId } : {}), ...(input.listingId ? { listingId: input.listingId } : {}) }, []);
     if (made) deps.notifyMail();
     return Boolean(made);
   }
