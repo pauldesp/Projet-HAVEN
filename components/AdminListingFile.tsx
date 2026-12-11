@@ -1,9 +1,11 @@
+import { AdminDayPicker } from './AdminDayPicker';
+import { AdminFileShell, FileSection } from './AdminFileShell';
 import { adminActionLabel, statusWord } from '../services/adminLabels';
 import { ListingSuspendButton } from './AdminModeration';
 import { openInViewer } from './AdminViewer';
 import { AdminMessageMember } from './AdminMessageMember';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Archive, BarChart3, CalendarDays, Copy, History, Home, Images, Loader2, Star, Users, X } from 'lucide-react';
+import { Archive, BarChart3, CalendarDays, Copy, History, Home, Images, Loader2, Star, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, Listing, User } from '../types';
 import { authenticatedFetch } from '../services/serverApi';
@@ -33,11 +35,9 @@ type FileData = {
 };
 type CommonStay = { bookingId: string; roomName: string; startDate: string; endDate: string; arrival: { at: string | null; photos: string[]; comment: string }; departure: { at: string | null; kitchen: string[]; commons: string[]; bathroom: string[] } };
 
-function Block({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return <section className="rounded-2xl border border-gray-200 p-4 sm:p-5"><h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-haven-ink">{icon}{title}</h3>{children}</section>;
-}
+const Block = ({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) => <FileSection icon={icon} title={title}>{children}</FileSection>;
 
-export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBooking, onOpenMember, onReview }: { listingId: string; users: User[]; canWrite: boolean; onClose: () => void; onOpenBooking: (id: string) => void; onOpenMember: (id: string) => void; onReview?: () => void }) {
+export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBooking, onOpenMember, onReview, backLabel }: { backLabel?: string; listingId: string; users: User[]; canWrite: boolean; onClose: () => void; onOpenBooking: (id: string) => void; onOpenMember: (id: string) => void; onReview?: () => void }) {
   const [data, setData] = useState<FileData | null>(null);
   const [date, setDate] = useState(() => localDateKey(new Date()));
   const [occupants, setOccupants] = useState<{ bookingId: string; roomName: string; tenantName: string; tenantId: string; startDate: string; endDate: string; occupant: string | null }[] | null>(null);
@@ -46,38 +46,30 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
   const load = useCallback(async () => { try { setData(await call(`/api/admin/listings/${encodeURIComponent(listingId)}/file`)); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Fiche indisponible.'); onClose(); } }, [listingId, onClose]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void call(`/api/admin/listings/${encodeURIComponent(listingId)}/occupants?date=${date}`).then(result => setOccupants(result.occupants)).catch(() => setOccupants([])); }, [listingId, date]);
-  useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const name = (id: string) => { const user = users.find(item => item.id === id); return user ? `${user.firstName} ${user.lastName}` : 'Locataire'; };
   const run = async (key: string, action: () => Promise<unknown>, success: string) => { setBusy(key); try { await action(); toast.success(success); await load(); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Action impossible.'); } finally { setBusy(''); } };
   const listing = data?.listing;
   const status = String(listing?.status || '');
   const today = localDateKey(new Date());
 
-  return <div className="fixed inset-0 z-[90] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside role="dialog" aria-modal="true" aria-label="Fiche du logement" className="flex h-full w-full max-w-4xl flex-col bg-white shadow-2xl">
-      <header className="flex items-start justify-between gap-4 border-b border-gray-100 p-5">
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-haven-red">Fiche du logement</p>
-          <h2 className="truncate text-xl font-bold text-haven-ink">{listing?.title || 'Chargement…'}</h2>
-          {listing && <p className="text-sm text-gray-500">{listing.city} · {status === 'ARCHIVED' ? 'Archivée' : status === 'APPROVED' ? 'En ligne' : status === 'PENDING' ? 'À examiner' : status === 'REJECTED' ? 'Refusée ou à corriger' : 'Brouillon'}{data?.owner ? ` · ${data.owner.name}` : ''}</p>}
-        </div>
-        <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
-      </header>
-      {!data || !listing ? <p className="flex items-center gap-2 p-5 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Rassemblement de la fiche…</p> : <div className="flex-1 space-y-4 overflow-y-auto p-5">
-        {status === 'PENDING' && canWrite && onReview && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">
-          <span>Cette annonce attend votre examen : photos, textes et cahier des charges, puis validation ou refus.</span>
-          <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white">Examiner et décider</button>
-        </div>}
-        <div className="flex flex-wrap gap-2 text-sm">
+  return <AdminFileShell kind="Fiche du logement" title={listing?.title || 'Chargement…'} backLabel={backLabel} onClose={onClose}
+    subtitle={listing ? <>{listing.city}{data?.owner ? ` · propriétaire ${data.owner.name}` : ''}</> : undefined}
+    chips={listing ? <span className={`rounded-full px-2.5 py-1 font-semibold ${status === 'APPROVED' ? 'bg-green-50 text-green-800' : status === 'PENDING' ? 'bg-blue-50 text-blue-800' : 'bg-gray-100 text-gray-700'}`}>{status === 'ARCHIVED' ? 'Archivée' : status === 'APPROVED' ? 'En ligne' : status === 'PENDING' ? 'À examiner' : status === 'REJECTED' ? 'Refusée ou à corriger' : 'Brouillon'}</span> : undefined}
+    actions={data && listing ? <>
           <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: listing.title, path: `/listing/${listing.id}` })} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Voir l’annonce</button>
           <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: `Modifier · ${listing.title}`, path: `/owner/edit/${listing.id}` })} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Modifier ou bloquer des dates</button>
           {data.owner && <button type="button" onClick={() => onOpenMember(data.owner!.id)} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Fiche du propriétaire</button>}
-          {data.owner && <AdminMessageMember compact memberId={data.owner.id} memberName={data.owner.name} subject={`Votre logement ${listing.title}`} />}
+          {data.owner && <AdminMessageMember memberId={data.owner.id} memberName={data.owner.name} subject={`Votre logement ${listing.title}`} buttonClassName="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink" />}
           {canWrite && <ListingSuspendButton listing={listing} onDone={() => void load()} />}
           {canWrite && status === 'PENDING' && <button type="button" disabled={!!busy} onClick={async () => { const message = await askText({ title: 'Demander des corrections', label: 'Ce qu’il faut corriger (envoyé au propriétaire)', multiline: true, minLength: 10, confirmLabel: 'Envoyer', consequences: ['L’annonce revient au propriétaire avec votre message, par e-mail et dans son espace.', 'Il la corrige puis la renvoie : elle repasse en examen.'] }); if (message) void run('corrections', () => call(`/api/admin/listings/${listing.id}/corrections`, { message }), 'Corrections demandées au propriétaire.'); }} className="min-h-9 rounded-lg bg-haven-navy px-3 font-semibold text-white">Demander des corrections</button>}
           {canWrite && status !== 'ARCHIVED' && <button type="button" disabled={!!busy} onClick={async () => { const reason = await askText({ title: 'Archiver cette annonce ?', label: 'Motif (journal)', confirmLabel: 'Archiver', consequences: ['L’annonce disparaît de la recherche ; elle reste consultable ici avec tout son historique.', 'Impossible tant qu’un séjour est en cours ou à venir.'] }); if (reason) void run('archive', () => call(`/api/admin/listings/${listing.id}/archive`, { archived: true, reason }), 'Annonce archivée.'); }} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink"><Archive size={14} />Archiver</button>}
           {canWrite && status === 'ARCHIVED' && <button type="button" disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Désarchiver ?', confirmLabel: 'Désarchiver', consequences: ['L’annonce repasse « à examiner » : elle ne revient en ligne qu’après validation.'] })) void run('unarchive', () => call(`/api/admin/listings/${listing.id}/archive`, { archived: false }), 'Annonce à réexaminer.'); }} className="min-h-9 rounded-lg border border-gray-200 px-3 font-semibold text-haven-ink">Désarchiver</button>}
-        </div>
+    </> : undefined}>
+      {!data || !listing ? <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Rassemblement de la fiche…</p> : <>
+        {status === 'PENDING' && canWrite && onReview && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">
+          <span>Cette annonce attend votre examen : photos, textes et cahier des charges, puis validation ou refus.</span>
+          <button type="button" onClick={onReview} className="min-h-11 rounded-xl bg-haven-navy px-4 font-bold text-white">Examiner et décider</button>
+        </div>}
 
         {data.duplicates.length > 0 && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><Copy size={16} className="mt-0.5 shrink-0" />Doublon possible : {data.duplicates.map(item => `« ${item.title} » (${item.reasons.join(', ')})`).join(' ; ')}</p>}
 
@@ -87,22 +79,17 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
             <div key={label} className="rounded-xl border border-gray-100 p-3"><dt className="text-xs text-gray-500">{label}</dt><dd className="mt-1 font-bold text-haven-ink">{value}</dd></div>))}
         </dl>
 
-        <PriceAdvice listingId={listing.id} />
-
-        <Block icon={<Home size={16} />} title="Chambres">
-          <ul className="grid gap-2 sm:grid-cols-2">{listing.rooms.map(room => <li key={room.id} className="rounded-xl bg-gray-50 p-3 text-sm"><p className="font-semibold text-haven-ink">{room.name} · {formatEuros(room.pricePerDay)} / nuit</p>
-            <p className="text-xs text-gray-500">{(room.blockedDates || []).filter(date => date >= today).length} date{(room.blockedDates || []).filter(date => date >= today).length > 1 ? 's' : ''} bloquée{(room.blockedDates || []).filter(date => date >= today).length > 1 ? 's' : ''} à venir</p></li>)}</ul>
-        </Block>
+        <Rooms listingId={listing.id} rooms={listing.rooms} today={today} />
 
         <Block icon={<CalendarDays size={16} />} title="Calendrier">
           <AdminBookingsCalendar bookings={data.stays} listings={[listing]} users={users} listingFilter={listing.id} onOpen={onOpenBooking} />
         </Block>
 
         <Block icon={<Users size={16} />} title="Qui habite le logement à une date">
-          <label className="text-sm font-semibold text-haven-ink">Date<input type="date" value={date} onChange={event => setDate(event.target.value)} className="ml-2 h-11 rounded-xl border border-gray-200 px-3 font-normal" /></label>
+          <AdminDayPicker value={date} onChange={setDate} />
           {occupants && (occupants.length ? <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-100">{occupants.map(item => <li key={item.bookingId} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
             <span><span className="font-semibold text-haven-ink">{item.roomName} · {item.tenantName}</span>{item.occupant ? <span className="text-gray-500"> (occupant : {item.occupant})</span> : null}<span className="block text-xs text-gray-500">{day(item.startDate)} → {day(item.endDate)}</span></span>
-            <button type="button" onClick={() => onOpenBooking(item.bookingId)} className="text-xs font-semibold underline">Séjour</button>
+            <button type="button" onClick={() => onOpenBooking(item.bookingId)} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink">Fiche du séjour</button>
           </li>)}</ul> : <p className="mt-3 text-sm text-gray-500">Personne ce jour-là.</p>)}
         </Block>
 
@@ -141,9 +128,8 @@ export function AdminListingFile({ listingId, users, canWrite, onClose, onOpenBo
           <ul className="space-y-1 text-sm">{data.history.slice(0, 40).map(item => <li key={item.id}><span className="text-gray-500">{day(item.createdAt)} · {item.actorName} · </span>{item.summary || adminActionLabel(item.action)}</li>)}
             {!data.history.length && <li className="text-gray-500">Aucune décision enregistrée.</li>}</ul>
         </Block>
-      </div>}
-    </aside>
-  </div>;
+      </>}
+  </AdminFileShell>;
 }
 
 function Photos({ list }: { list: string[] }) {
@@ -151,13 +137,21 @@ function Photos({ list }: { list: string[] }) {
   return <div className="mt-1 flex flex-wrap gap-2">{list.map((photo, index) => <img key={index} src={photo} alt={`Photo ${index + 1}`} className="h-24 w-24 rounded-lg object-cover" />)}</div>;
 }
 
-/** Lot 8: each room's price against the city, with a plain recommendation to pass on to the owner. */
-function PriceAdvice({ listingId }: { listingId: string }) {
-  const [data, setData] = useState<{ occupancy: number; rooms: { roomId: string; roomName: string; price: number; cityMedian: number | null; gap: number | null; advice: string }[] } | null>(null);
-  useEffect(() => { void call(`/api/admin/listings/${encodeURIComponent(listingId)}/price-advice`).then(setData).catch(() => setData(null)); }, [listingId]);
-  if (!data) return null;
-  return <Block icon={<BarChart3 size={16} />} title="Prix comparés à la ville">
-    <ul className="space-y-2 text-sm">{data.rooms.map(room => <li key={room.roomId} className="rounded-xl bg-gray-50 p-3"><span className="font-semibold text-haven-ink">{room.roomName} · {formatEuros(room.price)} / nuit</span>{room.cityMedian !== null && <span className="text-gray-500"> · ville : {formatEuros(room.cityMedian)} ({room.gap! > 0 ? '+' : ''}{room.gap} %)</span>}<span className="block text-xs text-gray-600">{room.advice}</span></li>)}</ul>
-    <p className="mt-2 text-xs text-gray-500">Occupation des 90 derniers jours : {data.occupancy} %. Recommandation à transmettre au propriétaire, qui reste libre de son prix.</p>
+/** Rooms, prices and the comparison with the city in one block (Paul, 11 December 2026: no duplicate price list). */
+function Rooms({ listingId, rooms, today }: { listingId: string; rooms: { id: string; name: string; pricePerDay: number; blockedDates?: string[] }[]; today: string }) {
+  const [advice, setAdvice] = useState<{ occupancy: number; rooms: { roomId: string; roomName: string; price: number; cityMedian: number | null; gap: number | null; advice: string }[] } | null>(null);
+  useEffect(() => { void call(`/api/admin/listings/${encodeURIComponent(listingId)}/price-advice`).then(setAdvice).catch(() => setAdvice(null)); }, [listingId]);
+  const compared = advice?.rooms.some(room => room.cityMedian !== null);
+  return <Block icon={<Home size={16} />} title={`Chambres · ${rooms.length}`}>
+    <ul className="grid gap-2 sm:grid-cols-2">{rooms.map(room => {
+      const blocked = (room.blockedDates || []).filter(date => date >= today).length;
+      const city = advice?.rooms.find(item => item.roomId === room.id);
+      return <li key={room.id} className="rounded-xl bg-gray-50 p-3 text-sm">
+        <p className="font-semibold text-haven-ink">{room.name}</p>
+        <p className="text-haven-ink">{formatEuros(room.pricePerDay)} / nuit{city && city.cityMedian !== null && <span className={city.gap! > 10 ? 'text-amber-700' : city.gap! < -10 ? 'text-blue-700' : 'text-gray-500'}> · ville {formatEuros(city.cityMedian)} ({city.gap! > 0 ? '+' : ''}{city.gap} %)</span>}</p>
+        {city && city.cityMedian !== null && <p className="mt-1 text-xs text-gray-600">{city.advice}</p>}
+        {blocked > 0 && <p className="mt-1 text-xs text-gray-500">{blocked} date{blocked > 1 ? 's' : ''} bloquée{blocked > 1 ? 's' : ''} à venir</p>}
+      </li>; })}</ul>
+    {advice && <p className="mt-3 text-xs text-gray-500">Occupation des 90 derniers jours : {advice.occupancy} %. {compared ? 'Conseils de prix à transmettre au propriétaire, qui reste libre de son prix.' : 'Pas encore d’autre logement dans cette ville pour comparer les prix.'}</p>}
   </Block>;
 }

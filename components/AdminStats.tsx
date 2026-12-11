@@ -1,5 +1,6 @@
+import { AdminFileShell } from './AdminFileShell';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowRight, ExternalLink, Loader2, X } from 'lucide-react';
+import { ArrowRight, ExternalLink, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, Listing, OwnerPayout, Payment, User } from '../types';
 import { authenticatedFetch } from '../services/serverApi';
@@ -45,7 +46,7 @@ export const statsPeriodText = (period: Period) => `du ${date(period.from)} au $
 
 export function AdminStats({ view, bookings, listings, users, includeTests, canEditCities, canReadFinances, onNavigate, onOpenListing, onOpenFinances }: {
   view: StatsView; bookings: Booking[]; listings: Listing[]; users: User[]; includeTests: boolean; canEditCities: boolean; canReadFinances: boolean;
-  onNavigate: (view: StatsView) => void; onOpenListing: (listingId: string) => void; onOpenFinances: (listingId?: string) => void;
+  onNavigate: (view: StatsView) => void; onOpenListing: (listingId: string, back?: string) => void; onOpenFinances: (listingId?: string) => void;
 }) {
   const today = localDateKey(new Date());
   const presets = statsPeriods(today);
@@ -111,7 +112,7 @@ export function AdminStats({ view, bookings, listings, users, includeTests, canE
     {view === 'AUDIENCE' && <AdminAudience listings={listings} period={period} includeTests={includeTests} demand={demand} onOpenListing={openDetail} />}
 
     {detailId && scoped.listings.concat(listings).find(item => item.id === detailId) && <ListingDetail listing={listings.find(item => item.id === detailId)!} bookings={filterBookings(bookings, listings, { includeTests })} period={period} today={today}
-      views={scoped.totals ? scoped.totals.listings[detailId] || 0 : null} finance={finance} includeTests={includeTests} onClose={() => setDetailId(null)} onOpenListing={onOpenListing} onOpenFinances={onOpenFinances} />}
+      views={scoped.totals ? scoped.totals.listings[detailId] || 0 : null} finance={finance} includeTests={includeTests} onClose={() => setDetailId(null)} onOpenListing={id => onOpenListing(id, 'Retour aux statistiques du logement')} onOpenFinances={onOpenFinances} />}
   </section>;
 }
 
@@ -311,43 +312,35 @@ function Forecast({ scoped, today, finance, includeTests, users, scope, onOpenFi
 
 function ListingDetail({ listing, bookings, period, today, views, finance, includeTests, onClose, onOpenListing, onOpenFinances }: {
   listing: Listing; bookings: Booking[]; period: Period; today: string; views: number | null; finance: FinanceData | null | undefined; includeTests: boolean;
-  onClose: () => void; onOpenListing: (id: string) => void; onOpenFinances: (listingId?: string) => void;
+  onClose: () => void; onOpenListing: (id: string, back?: string) => void; onOpenFinances: (listingId?: string) => void;
 }) {
-  useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const own = bookings.filter(booking => booking.listingId === listing.id);
   const months = monthlyOccupancy({ bookings: own, listing, today, before: 6, after: 3 });
   const grid = roomNights({ bookings: own, listings: [listing], period });
   const entry = grid.byListing[0];
   const stays = own.filter(booking => isHeldStay(booking) && booking.startDate >= period.from && booking.startDate < period.to).sort((a, b) => a.startDate.localeCompare(b.startDate));
   const money = finance ? financeIndicators({ bookings: own, payments: finance.payments, settlements: finance.settlements, period, includeTests }) : null;
-  return <div className="fixed inset-0 z-[130] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside role="dialog" aria-modal="true" aria-label={`Statistiques de ${listing.title}`} className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-      <header className="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
-        <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-haven-red">Performance du logement</p><h2 className="mt-0.5 truncate text-xl font-bold text-haven-ink">{listing.title}</h2><p className="text-sm text-gray-500">{listing.city} · {statsPeriodText(period)}</p></div>
-        <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
-      </header>
-      <div className="flex-1 space-y-5 overflow-y-auto p-5">
-        <div className="flex flex-wrap gap-2 text-sm">
+  return <AdminFileShell kind="Performance du logement" title={listing.title} onClose={onClose}
+    subtitle={<>{listing.city} · {statsPeriodText(period)}</>}
+    actions={<>
           <button type="button" onClick={() => onOpenListing(listing.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Fiche du logement<ExternalLink size={12} /></button>
           {finance !== null && <button type="button" onClick={() => onOpenFinances(listing.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Opérations dans Finances<ArrowRight size={12} /></button>}
-        </div>
+    </>}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[['Occupation', rate(entry ? occupancyRate(entry) : null)], ['Nuits réservées / ouvertes', entry ? `${booked(entry)} / ${entry.open}` : 'hors ligne'], ['Séjours commencés', String(stays.length)], ['Consultations de l’annonce', views === null ? 'indisponible' : number(views)]].map(([label, value]) =>
             <div key={label} className="rounded-xl border border-gray-100 p-3"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 font-bold text-haven-ink">{value}</p></div>)}
         </div>
         <p className="text-xs text-gray-500">Consultations : une par visite (mesure d’audience) ; séjours : réservations payées. Systèmes différents : aucun taux n’est calculé entre les deux.</p>
-        <section><h3 className="mb-2 font-bold text-haven-ink">Occupation par mois</h3>{entry ? <>
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5"><h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Occupation par mois</h3>{entry ? <>
           <OccupancyTrend todayKey={`${today.slice(0, 7)}-01`} points={toPoints(months, 'MONTH')} label={`Occupation mensuelle de ${listing.title}`} />
           <p className="mt-1 text-xs text-gray-400">Six mois passés, le mois en cours et trois mois à venir (déjà réservés). Avant la dernière validation, seules les nuits réservées sont comptées comme ouvertes.</p></> : <p className="text-sm text-gray-500">Annonce hors ligne : capacité non calculée.</p>}</section>
-        {entry && <section><h3 className="mb-2 font-bold text-haven-ink">Chambres</h3><NightsTable first="Chambre" rows={entry.rooms.map(room => ({ ...room, label: room.name, rate: occupancyRate(room) }))} /></section>}
-        <section><h3 className="mb-2 font-bold text-haven-ink">Séjours commencés sur la période</h3>{stays.length ? <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100 text-sm">{stays.map(booking => <li key={booking.id} className="flex justify-between gap-3 p-3"><span>{booking.roomName || 'Chambre'} · du {date(booking.startDate, false)} au {date(booking.endDate, false)}{booking.seriesId ? ' · série' : ''}</span><span className="text-gray-500">{countNights(booking.startDate, booking.endDate)} nuits</span></li>)}</ul> : <p className="text-sm text-gray-500">Aucun.</p>}</section>
-        <section className="rounded-2xl border border-gray-100 p-4 text-sm"><h3 className="mb-1 font-bold text-haven-ink">Revenus Haven</h3>
+        {entry && <section className="rounded-2xl border border-gray-200 p-4 sm:p-5"><h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Chambres</h3><NightsTable first="Chambre" rows={entry.rooms.map(room => ({ ...room, label: room.name, rate: occupancyRate(room) }))} /></section>}
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5"><h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Séjours commencés sur la période</h3>{stays.length ? <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100 text-sm">{stays.map(booking => <li key={booking.id} className="flex justify-between gap-3 p-3"><span>{booking.roomName || 'Chambre'} · du {date(booking.startDate, false)} au {date(booking.endDate, false)}{booking.seriesId ? ' · série' : ''}</span><span className="text-gray-500">{countNights(booking.startDate, booking.endDate)} nuits</span></li>)}</ul> : <p className="text-sm text-gray-500">Aucun.</p>}</section>
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5 text-sm"><h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Revenus Haven</h3>
           {money ? <><p>Frais Haven des séjours commencés : <strong>{euros(money.revenue.cents)}</strong></p><p>Marge directe : <strong>{euros(money.margin.cents)}</strong>{money.margin.complete ? '' : ` (estimée : ${money.margin.unknownFees} frais Stripe pas encore connu${money.margin.unknownFees > 1 ? 's' : ''})`}</p><p className="mt-1 text-xs text-gray-500">Mêmes règles que Finances. La marge directe n’est pas un bénéfice.</p></>
             : <p className="text-gray-500">{finance === undefined ? 'Chargement…' : 'Indisponible (réservé aux rôles qui voient les finances).'}</p>}
         </section>
-      </div>
-    </aside>
-  </div>;
+  </AdminFileShell>;
 }
 
 // ---------------------------------------------------------------- Locataires et réservations

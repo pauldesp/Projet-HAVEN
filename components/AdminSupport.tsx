@@ -1,6 +1,7 @@
+import { AdminFileShell, FileSection, HomeCard, PersonCard } from './AdminFileShell';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowUpRight, ChevronRight, Clock, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
-import { createPortal } from 'react-dom';
+import { AlertTriangle, ArrowUpRight, ChevronRight, Clock, Loader2, RefreshCw, Search, ShieldAlert, UserRound, Home } from 'lucide-react';
+import { openInViewer } from './AdminViewer';
 import { toast } from 'sonner';
 import { authenticatedFetch } from '../services/serverApi';
 import { SOURCE_LABELS, type SupportLevel, type SupportStatus } from '../services/support';
@@ -75,7 +76,7 @@ export function useSupportToTake() {
 
 export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenReport, onOpenBooking, onOpenListing }: {
   myId?: string; canWrite: boolean; users?: User[];
-  onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void; onOpenListing?: (id: string) => void;
+  onOpenMember: (id: string, back?: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string, back?: string) => void; onOpenListing?: (id: string, back?: string) => void;
 }) {
   const [cases, setCases] = useState<SupportCase[] | null>(null);
   const [error, setError] = useState('');
@@ -144,7 +145,7 @@ export function AdminSupport({ myId, canWrite, users = [], onOpenMember, onOpenR
       <Pager {...pages} />
     </div>
     {openId && <SupportFile id={openId} myId={myId} who={who} canWrite={canWrite} users={users} onClose={() => { setOpenId(null); void load(); }} onOpenMember={onOpenMember}
-      onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={bookingId => { setOpenId(null); onOpenBooking(bookingId); }} onOpenListing={onOpenListing ? listingId => { setOpenId(null); onOpenListing(listingId); } : undefined} />}
+      onOpenReport={reportId => { setOpenId(null); onOpenReport(reportId); }} onOpenBooking={onOpenBooking} onOpenListing={onOpenListing} />}
   </section>;
 }
 
@@ -198,7 +199,7 @@ const PROBLEM_STATUS: Record<string, string> = { NEW: 'Nouveau', INVESTIGATING: 
 
 function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenReport, onOpenBooking, onOpenListing }: {
   id: string; myId?: string; who: (file: SupportCase) => string; canWrite: boolean; users: User[];
-  onClose: () => void; onOpenMember: (id: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string) => void; onOpenListing?: (id: string) => void;
+  onClose: () => void; onOpenMember: (id: string, back?: string) => void; onOpenReport: (id: string) => void; onOpenBooking: (id: string, back?: string) => void; onOpenListing?: (id: string, back?: string) => void;
 }) {
   const [data, setData] = useState<{ file: SupportCase; timeline: SupportEvent[]; listing?: { id: string; title: string; city: string; ownerId: string }; problems?: HomeProblem[] } | null>(null);
   const [draft, setDraft] = useState('');
@@ -208,7 +209,6 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { try { setData(await call(`/api/admin/support/${encodeURIComponent(id)}`)); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Dossier indisponible.'); onClose(); } }, [id, onClose]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const act = async (key: string, path: string, body: unknown, success: string) => {
     setBusy(key);
     try { setData(await call(path, body)); toast.success(success); return true; }
@@ -216,6 +216,7 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
     finally { setBusy(''); }
   };
   const file = data?.file;
+  const person = (memberId: string) => users.find(item => item.id === memberId) || { id: memberId, firstName: 'Membre' };
   const nameOf = (memberId: string) => { const user = users.find(item => item.id === memberId); return user ? `${user.firstName} ${user.lastName}`.trim() : 'Membre'; };
   const time = file ? deadline(file) : null;
   const open = file && file.status !== 'CLOSED';
@@ -242,24 +243,14 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
       await act('close', `/api/admin/support/${id}/action`, { type: 'STATUS', status: 'CLOSED' as SupportStatus }, 'Prise de contact classée.');
   };
 
-  return createPortal(<div className="fixed inset-0 z-[130] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside role="dialog" aria-modal="true" aria-label="Dossier support" className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-      <header className="border-b border-gray-100 p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide text-gray-400">{file ? `${file.number} · ${SOURCE_LABELS[file.source]}` : 'Dossier'}</p>
-            <h2 className="mt-0.5 text-xl font-bold text-haven-ink">{file?.title || 'Chargement…'}</h2>
-          </div>
-          <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
-        </div>
-        {file && <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+  return <AdminFileShell kind={file ? SOURCE_LABELS[file.source] : 'Dossier'} reference={file?.number} title={file?.title || 'Chargement…'} onClose={onClose}
+    chips={file ? <>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 font-semibold"><span className={`h-2 w-2 rounded-full ${PRIORITY[file.level].dot}`} />{PRIORITY[file.level].label}</span>
           <span className={`rounded-full px-2.5 py-1 font-semibold ${STATUS[file.status].tone}`}>{STATUS[file.status].label}</span>
           {time && <span className={`inline-flex items-center gap-1 ${time.tone}`}><Clock size={12} />{time.text}</span>}
           <span className="text-gray-500">· {file.assigneeName ? `suivi par ${file.assigneeId === myId ? 'vous' : file.assigneeName}` : 'personne ne le suit encore'}</span>
-        </div>}
-      </header>
-      {!file ? <p className="flex items-center gap-2 p-5 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement…</p> : <div className="flex-1 space-y-5 overflow-y-auto p-5">
+    </> : undefined}>
+      {!file ? <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Chargement…</p> : <div className="space-y-5">
         {canWrite && open && <div className="flex flex-wrap gap-2">
           {!file.takenAt && !contact && <button type="button" disabled={!!busy} onClick={() => void act('take', `/api/admin/support/${id}/action`, { type: 'TAKE' }, 'Dossier pris en charge.')} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white">Prendre en charge</button>}
           {contact
@@ -292,68 +283,66 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
           </div>
         </section>}
 
-        <section className="space-y-2">
-          <h3 className="text-sm font-bold text-haven-ink">Le problème</h3>
+        <section className="space-y-2 rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-haven-ink">Le problème</h3>
           {file.fraud && <p className="flex gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-800"><ShieldAlert size={16} className="mt-0.5 shrink-0" /><span><strong>Alerte seulement</strong>, rien n’a été bloqué : {file.fraud.details}</span></p>}
           {file.escalation && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />Principal prévenu le {moment(file.escalation.at)} : {file.escalation.reason}</p>}
           <p className="whitespace-pre-line rounded-xl bg-gray-50 p-3 text-sm text-gray-800">{file.detail || file.title}</p>
           <p className="text-xs text-gray-400">Ouvert le {moment(file.openedAt)}</p>
         </section>
 
-        {data?.listing && <section className="space-y-3">
-          <h3 className="text-sm font-bold text-haven-ink">Logement et propriétaire</h3>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <button type="button" disabled={!onOpenListing} onClick={() => onOpenListing?.(data.listing!.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">{data.listing.title}{data.listing.city ? ` · ${data.listing.city}` : ''}{onOpenListing && <ArrowUpRight size={13} />}</button>
-            {data.listing.ownerId && <span className="inline-flex items-center gap-1 rounded-xl border border-gray-200 p-1 pl-3">
-              <button type="button" onClick={() => onOpenMember(data.listing!.ownerId)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">Propriétaire : {nameOf(data.listing.ownerId)}<ArrowUpRight size={13} /></button>
-              {canWrite && <AdminMessageMember compact memberId={data.listing.ownerId} memberName={nameOf(data.listing.ownerId)} subject={`Problèmes signalés : ${data.listing.title}`} />}
-            </span>}
-          </div>
-          <h4 className="pt-1 text-sm font-bold text-haven-ink">Problèmes des 30 derniers jours · {data.problems?.length || 0}</h4>
+        <FileSection icon={<UserRound size={16} />} title="Personnes">
+          {(() => {
+            const back = `Retour au dossier ${file.number}`;
+            const open = (id: string) => onOpenMember(id, back);
+            const reported = file.reportedMemberIds || [];
+            const cards = [
+              ...reported.map(id => <PersonCard key={`r-${id}`} alert label={reported.length > 1 ? 'Personne signalée' : 'Personne signalée'} member={person(id)} onOpen={open} canWrite={canWrite} subject="Votre séjour avec Haven">
+                <p className="mt-2 text-xs text-gray-600">Sa fiche donne accès à l’avertissement et aux sanctions. Ce dossier ne lui est jamais visible ; ne citez pas l’auteur du signalement.</p>
+              </PersonCard>),
+              ...file.memberIds.map(id => <PersonCard key={`m-${id}`} label={reported.length ? 'Signalé par' : file.source === 'REPORT' ? 'Locataire qui signale' : 'Membre concerné'} member={person(id)} onOpen={open} canWrite={canWrite && file.source !== 'FRAUD'} subject={`À propos de votre dossier ${file.number}`} />),
+              ...(data?.listing?.ownerId && !file.memberIds.includes(data.listing.ownerId) ? [<PersonCard key="owner" label="Propriétaire" member={person(data.listing.ownerId)} onOpen={open} canWrite={canWrite} subject={`Problèmes signalés : ${data.listing.title}`} />] : []),
+              ...(account && !file.memberIds.includes(account.id) ? [<PersonCard key="account" label="Membre Haven à cette adresse" member={account} onOpen={open} canWrite={false} />] : []),
+            ];
+            return <>
+              {cards.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{cards}</div>}
+              {file.contactEmail && !account && <div className="mt-3 rounded-xl bg-gray-50 p-3 text-sm"><p className="text-xs text-gray-500">Contact sans compte Haven</p><p className="mt-0.5 font-bold text-haven-ink">{file.contactName}</p>
+                <a href={`mailto:${file.contactEmail}`} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink">{file.contactEmail}</a>
+                <p className="mt-2 text-xs text-gray-500">Réponse par e-mail uniquement.</p></div>}
+              {!cards.length && !file.contactEmail && <p className="text-sm text-gray-500">Aucune personne liée.</p>}
+              {(file.bookingId || file.source === 'REPORT') && <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!, back)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour<ArrowUpRight size={13} /></button>}
+                {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du signalement<ArrowUpRight size={13} /></button>}
+              </div>}
+            </>;
+          })()}
+        </FileSection>
+
+        {data?.listing && <FileSection icon={<Home size={16} />} title="Logement">
+          <HomeCard title={data.listing.title} detail={data.listing.city}>
+            {onOpenListing && <button type="button" onClick={() => onOpenListing(data.listing!.id, `Retour au dossier ${file.number}`)} className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Fiche du logement</button>}
+            <button type="button" onClick={() => openInViewer({ kind: 'PAGE', title: data.listing!.title, path: `/listing/${data.listing!.id}` })} className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-haven-ink">Voir l’annonce</button>
+          </HomeCard>
+          <h4 className="mt-4 text-xs font-bold uppercase tracking-wide text-gray-400">Problèmes des 30 derniers jours · {data.problems?.length || 0}</h4>
           {data.problems?.length ? <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100">{data.problems.map(item => {
             const openable = item.kind === 'REPORT' || Boolean(item.bookingId);
             const solved = ['RESOLVED', 'DISMISSED'].includes(item.status);
-            return <li key={`${item.kind}-${item.id}`}><button type="button" disabled={!openable} onClick={() => item.kind === 'REPORT' ? onOpenReport(item.id) : item.bookingId && onOpenBooking(item.bookingId)}
+            return <li key={`${item.kind}-${item.id}`}><button type="button" disabled={!openable} onClick={() => item.kind === 'REPORT' ? onOpenReport(item.id) : item.bookingId && onOpenBooking(item.bookingId, `Retour au dossier ${file.number}`)}
               className="flex w-full items-start gap-3 p-3 text-left text-sm hover:bg-gray-50 disabled:cursor-default">
               <span className="min-w-0 flex-1"><span className="block font-semibold text-haven-ink">{item.title}</span>
                 <span className="block text-xs text-gray-500">{item.kind === 'INCIDENT' ? 'Incident géré par le propriétaire' : 'Signalement à Haven'}{item.at ? ` · ${moment(item.at)}` : ''}{item.reporterId ? ` · par ${nameOf(item.reporterId)}` : ''}</span></span>
               <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${solved ? 'bg-gray-100 text-gray-600' : 'bg-amber-100 text-amber-900'}`}>{PROBLEM_STATUS[item.status] || item.status || '—'}</span>
               {openable && <ArrowUpRight size={14} className="mt-0.5 shrink-0 text-gray-400" />}
             </button></li>; })}</ul> : <p className="text-sm text-gray-500">Aucun problème retrouvé sur 30 jours.</p>}
-        </section>}
+        </FileSection>}
 
-        <section className="space-y-2">
-          <h3 className="text-sm font-bold text-haven-ink">Personnes et séjour</h3>
-          {!!file.reportedMemberIds?.length && <div className="space-y-2 rounded-2xl border border-red-100 bg-red-50/60 p-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-haven-red">{file.reportedMemberIds.length > 1 ? 'Personnes signalées' : 'Personne signalée'}</p>
-            <div className="flex flex-wrap gap-2 text-sm">{file.reportedMemberIds.map(member => <span key={member} className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white p-1 pl-3">
-              <button type="button" onClick={() => onOpenMember(member)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">{nameOf(member)}<ArrowUpRight size={13} /></button>
-              {canWrite && <AdminMessageMember compact memberId={member} memberName={nameOf(member)} subject="Votre séjour avec Haven" />}
-            </span>)}</div>
-            <p className="text-xs text-gray-600">Sa fiche donne accès à l’avertissement et aux sanctions. Ce dossier ne lui est jamais visible ; ne citez pas l’auteur du signalement.</p>
-          </div>}
-          <div className="flex flex-wrap gap-2 text-sm">
-            {!!file.reportedMemberIds?.length && <span className="self-center text-xs font-semibold text-gray-500">Signalé par</span>}
-            {file.memberIds.map(member => <span key={member} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 p-1 pl-3">
-              <button type="button" onClick={() => onOpenMember(member)} className="inline-flex items-center gap-1 font-semibold text-haven-ink">{nameOf(member)}<ArrowUpRight size={13} /></button>
-              {canWrite && file.source !== 'FRAUD' && <AdminMessageMember compact memberId={member} memberName={nameOf(member)} subject={`À propos de votre dossier ${file.number}`} />}
-            </span>)}
-            {file.contactEmail && <span className="inline-flex items-center rounded-xl bg-gray-50 px-3 py-2 text-gray-700">{file.contactName} · {file.contactEmail}</span>}
-            {contact && !account && <span className="self-center text-xs text-gray-500">Aucun compte Haven à cette adresse : réponse par e-mail uniquement.</span>}
-            {account && <button type="button" onClick={() => onOpenMember(account.id)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Membre Haven : {account.firstName} {account.lastName}<ArrowUpRight size={13} /></button>}
-            {file.bookingId && <button type="button" onClick={() => onOpenBooking(file.bookingId!)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour<ArrowUpRight size={13} /></button>}
-            {file.source === 'REPORT' && <button type="button" onClick={() => onOpenReport(file.sourceId)} className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du signalement<ArrowUpRight size={13} /></button>}
-            {!file.memberIds.length && !file.contactEmail && !file.bookingId && <p className="text-sm text-gray-500">{data?.listing ? 'Voir le logement et le propriétaire ci-dessus.' : 'Aucune personne liée.'}</p>}
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
-          <h3 className="text-sm font-bold text-haven-ink">Que faire ?</h3>
+        <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:p-5">
+          <h3 className="text-sm font-bold uppercase tracking-wide text-haven-ink">Que faire ?</h3>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-gray-700">{(file.reportedMemberIds?.length ? GUIDE.DENUNCIATION : data?.listing ? GUIDE.REPEATED_PROBLEMS : GUIDE[file.source] || GUIDE.ALERT).map(step => <li key={step}>{step}</li>)}</ol>
         </section>
 
-        {canWrite && open && <section className="space-y-2">
-          <h3 className="text-sm font-bold text-haven-ink">Note interne</h3>
+        {canWrite && open && <section className="space-y-2 rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-haven-ink">Note interne</h3>
           <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={3} maxLength={5000} placeholder={contact ? 'Par exemple : visio fixée le 15 décembre — visible seulement par l’équipe' : 'Ce que vous avez vérifié ou décidé — visible seulement par l’équipe'} className="w-full rounded-xl border border-gray-200 p-3 text-sm" />
           <button type="button" disabled={draft.trim().length < 2 || !!busy} onClick={async () => {
             const ok = await act('send', `/api/admin/support/${id}/action`, { type: 'NOTE', text: draft }, 'Note ajoutée.');
@@ -362,8 +351,8 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
           {file.memberIds.length > 0 && <p className="text-xs text-gray-500">Pour échanger avec un membre, utilisez « Écrire » à côté de son nom : la conversation se poursuit dans Messages.</p>}
         </section>}
 
-        <section className="space-y-2">
-          <h3 className="text-sm font-bold text-haven-ink">Historique</h3>
+        <section className="space-y-2 rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-haven-ink">Historique</h3>
           <ol className="space-y-2 border-l-2 border-gray-100 pl-4">{[...data!.timeline].sort((a, b) => b.at.localeCompare(a.at)).map(item => <li key={item.id} className="text-sm">
             <p className="text-xs text-gray-400">{moment(item.at)} · {item.kind === 'NOTE' ? `Note de ${item.authorName}` : item.kind === 'MESSAGE_OUT' ? `Message de ${item.authorName} (Haven)` : item.kind === 'MESSAGE_IN' ? `Message de ${item.authorName}` : item.authorName}</p>
             <p className={`whitespace-pre-line ${item.kind === 'NOTE' ? 'rounded-lg bg-amber-50 p-2 text-gray-800' : item.kind.startsWith('MESSAGE') ? 'rounded-lg bg-gray-50 p-2 text-gray-800' : 'text-gray-600'}`}>{item.text}</p>
@@ -371,8 +360,7 @@ function SupportFile({ id, myId, canWrite, users, onClose, onOpenMember, onOpenR
           </li>)}</ol>
         </section>
       </div>}
-    </aside>
-  </div>, document.body);
+  </AdminFileShell>;
 }
 
 /** The team's predefined replies: a few to start with, editable by support. */

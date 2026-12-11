@@ -1,9 +1,9 @@
+import { AdminFileShell, FileSection, PersonCard } from './AdminFileShell';
 import { bookingReference } from '../services/bookingReference';
 import { htmlTitle, openInViewer } from './AdminViewer';
-import { AdminMessageMember } from './AdminMessageMember';
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronDown, ClipboardCheck, History, Home, Info, Loader2, Mail, Phone, Repeat, UserRound, X, Zap } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ClipboardCheck, History, Home, Info, Loader2, Repeat, UserRound, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, InventoryReport, Listing, ReportStatus, User } from '../types';
 import { AdminBookingChange, BookingChangeHistory, SeriesStays, changeOptions } from './AdminBookingChange';
@@ -63,26 +63,9 @@ async function claimPhoto(dataUrl: string) {
   return prepareImageForStorage(new File([blob], 'photo', { type: blob.type || 'image/jpeg' }), 20 * 1024 * 1024);
 }
 
-function Section({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
-    <h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-haven-ink">{icon}{title}</h3>
-    {children}
-  </section>;
-}
+const Section = ({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) => <FileSection icon={icon} title={title}>{children}</FileSection>;
 
-function Person({ label, member, onOpen, subject, bookingId, muted = false }: { label: string; member: CaseMember | null; onOpen: (id: string) => void; subject?: string; bookingId?: string; muted?: boolean }) {
-  if (!member) return <div className="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">{label} : inconnu</div>;
-  return <div className={`rounded-xl p-3 text-sm ${muted ? 'border border-dashed border-gray-200 bg-white' : 'bg-gray-50'}`}>
-    <p className="text-xs text-gray-500">{label}</p>
-    <p className="mt-0.5 font-bold text-haven-ink">{member.firstName} {member.lastName}</p>
-    <div className="mt-2 flex flex-wrap gap-2">
-      {member.email && <a href={`mailto:${member.email}`} title={member.email} className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Mail size={12} /><span className="truncate">{member.email}</span></a>}
-      {member.phone && <a href={`tel:${member.phone}`} className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink"><Phone size={12} />{member.phone}</a>}
-      <button type="button" onClick={() => onOpen(member.id)} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-haven-ink">Fiche 360°</button>
-      <AdminMessageMember compact memberId={member.id} memberName={`${member.firstName} ${member.lastName}`.trim()} subject={subject} bookingId={bookingId} />
-    </div>
-  </div>;
-}
+const Person = (props: { label: string; member: CaseMember | null; onOpen: (id: string) => void; subject?: string; bookingId?: string; muted?: boolean }) => <PersonCard {...props} />;
 
 function openInventory(report: InventoryReport, stay: CaseStay, title: string) {
   const html = inventoryDocumentHtml(report, title, { booking: stay.booking, tenant: stay.tenant ? { id: stay.tenant.id, firstName: stay.tenant.firstName, lastName: stay.tenant.lastName, email: stay.tenant.email, phone: stay.tenant.phone } : undefined });
@@ -107,9 +90,9 @@ function StayBlock({ stay, label }: { stay: CaseStay; label: string }) {
 }
 
 /** Report file: everything needed to settle it, the reading of the situation and the tools to act. */
-export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, onStatus, onOpenFinances, bookings = [], listings = [], users = [], onOpenBooking }: {
+export function AdminReportCase({ reportId, bookingId, backLabel, onClose, onOpenMember, onStatus, onOpenFinances, bookings = [], listings = [], users = [], onOpenBooking }: {
   /** Opened from a report, or from a booking (then without the report part). */
-  reportId?: string; bookingId?: string; onClose: () => void; onOpenMember: (userId: string) => void; onStatus?: (status: ReportStatus, note: string) => Promise<void>; onOpenFinances: () => void;
+  reportId?: string; bookingId?: string; backLabel?: string; onClose: () => void; onOpenMember: (userId: string) => void; onStatus?: (status: ReportStatus, note: string) => Promise<void>; onOpenFinances: () => void;
   /** Lot 3: the series of the stay, its changes and the change window need the back office's lists. */
   bookings?: Booking[]; listings?: Listing[]; users?: User[]; onOpenBooking?: (bookingId: string) => void;
 }) {
@@ -130,10 +113,8 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
   }, [reportId, bookingId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', keydown);
     const overflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', keydown); document.body.style.overflow = overflow; };
+    return () => { document.body.style.overflow = overflow; };
   }, [onClose]);
 
   const run = async (key: string, action: () => Promise<unknown>, success: string) => {
@@ -166,17 +147,11 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
   const cleaning = isCleaningIssue(report || null);
   const closed = report && ['RESOLVED', 'DISMISSED'].includes(report.status);
   const claimCents = Math.round(Number(claimAmount.replace(',', '.')) * 100);
-  return <div className="fixed inset-0 z-[90] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside role="dialog" aria-modal="true" aria-label="Dossier du signalement" className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl">
-      <header className="flex items-center justify-between gap-4 border-b border-gray-100 p-5">
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-haven-red">{reportId ? 'Dossier du signalement' : 'Dossier du séjour'}{file?.stay?.booking ? ` · ${bookingReference(file.stay.booking)}` : ''}</p>
-          {report && onStatus && !['RESOLVED', 'DISMISSED'].includes(report.status) && <button type="button" onClick={() => document.getElementById('report-conclusion')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="float-right mr-2 mt-1 rounded-xl border border-green-200 bg-green-50 px-3 py-1.5 text-xs font-bold text-green-800">Conclure ↓</button>}
-          <h2 className="truncate text-xl font-bold text-haven-ink">{report ? `${report.supportCategory || report.reason}` : file?.stay ? `${file.stay.booking.listingTitle || file.listing?.title || 'Séjour'}${file.stay.booking.roomName ? ` · ${file.stay.booking.roomName}` : ''}` : 'Chargement…'}</h2>
-        </div>
-        <button type="button" aria-label="Fermer le dossier" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={20} /></button>
-      </header>
-      <div className="flex-1 space-y-4 overflow-y-auto p-5">
+  return <>
+    <AdminFileShell kind={reportId ? 'Dossier du signalement' : 'Dossier du séjour'} backLabel={backLabel} reference={file?.stay?.booking ? bookingReference(file.stay.booking) : undefined} onClose={onClose}
+      title={report ? `${report.supportCategory || report.reason}` : file?.stay ? `${file.stay.booking.listingTitle || file.listing?.title || 'Séjour'}${file.stay.booking.roomName ? ` · ${file.stay.booking.roomName}` : ''}` : 'Chargement…'}
+      subtitle={file?.stay ? `Du ${new Date(`${file.stay.booking.startDate}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })} au ${new Date(`${file.stay.booking.endDate}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}` : undefined}
+      actions={report && onStatus && !['RESOLVED', 'DISMISSED'].includes(report.status) ? <button type="button" onClick={() => document.getElementById('report-conclusion')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="min-h-10 rounded-xl border border-green-200 bg-green-50 px-4 text-sm font-bold text-green-800">Conclure le signalement ↓</button> : undefined}>
         {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
         {!file && !error && <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" />Rassemblement du dossier…</p>}
         {file && <>
@@ -282,8 +257,7 @@ export function AdminReportCase({ reportId, bookingId, onClose, onOpenMember, on
             </div>}
           </Section>
         </>}
-      </div>
-    </aside>
+    </AdminFileShell>
     {changing && <AdminBookingChange booking={changing} listings={listings} users={users} onClose={() => { setChanging(null); setHistoryRefresh(value => value + 1); void load(); }} />}
-  </div>;
+  </>;
 }

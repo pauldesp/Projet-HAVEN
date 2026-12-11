@@ -1,3 +1,4 @@
+import { FileSection } from './AdminFileShell';
 import { askText } from './HavenDialogs';
 import { useCallback, useEffect, useState } from 'react';
 import { Banknote, CalendarDays, CreditCard, Flag, Loader2, Mail, ShieldCheck, Star, TriangleAlert, StickyNote } from 'lucide-react';
@@ -23,7 +24,7 @@ const hour = (value: string) => new Date(value).toLocaleTimeString('fr-FR', { ho
 const when = (value: string) => new Date(value).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** 360° view of a member for the Haven team: key figures, internal notes and full timeline. */
-export function AdminMemberFile({ userId }: { userId: string }) {
+export function AdminMemberFile({ userId, isOwner }: { userId: string; isOwner: boolean }) {
   const [file, setFile] = useState<MemberFile | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -80,20 +81,25 @@ export function AdminMemberFile({ userId }: { userId: string }) {
   // Newest first, like every history in the back office.
   const events = (filter === 'ALL' ? file.events : file.events.filter(event => event.kind === filter)).slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
 
-  return <section className="space-y-6 border-t border-gray-100 pt-6">
-    <AdminTaxProfile userId={userId} />
-    <h4 className="font-heading text-xl font-normal text-haven-ink">Fiche complète</h4>
+  // Owner figures only for owners, tenant figures only when the member has stayed: no rows of zeros.
+  const figures: [string, string][] = [
+    ...(counters.stays || !isOwner ? [['Séjours payés', String(counters.stays)], ['Payé net', formatEuros(counters.paidAsTenant)]] as [string, string][] : []),
+    ...(isOwner ? [['Séjours reçus', String(counters.ownerStays)], ['Versé au propriétaire', formatEuros(counters.earnedAsOwner)]] as [string, string][] : []),
+    ['Annulations', String(counters.cancelled)], ['Avis', String(counters.reviews)],
+    ['Signalements envoyés', String(counters.reportsMade)], ['Signalements le concernant', String(counters.reportsReceived)],
+    ...(counters.incidents ? [['Incidents', String(counters.incidents)]] as [string, string][] : []),
+  ];
+  return <>
+    <FileSection icon={<Banknote size={16} />} title="En chiffres">
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {[['Séjours payés (locataire)', String(counters.stays)], ['Séjours reçus (propriétaire)', String(counters.ownerStays)], ['Annulations', String(counters.cancelled)],
-        ['Payé net comme locataire', formatEuros(counters.paidAsTenant)], ['Versé comme propriétaire', formatEuros(counters.earnedAsOwner)], ['Avis', String(counters.reviews)],
-        ['Signalements envoyés', String(counters.reportsMade)], ['Signalements le concernant', String(counters.reportsReceived)], ['Incidents', String(counters.incidents)]].map(([label, value]) => (
+      {figures.map(([label, value]) => (
         <div key={label} className="rounded-xl border border-gray-100 p-3"><dt className="text-xs text-gray-500">{label}</dt><dd className="mt-1 font-bold text-haven-ink">{value}</dd></div>
       ))}
     </dl>
+    </FileSection>
 
-    <div className="space-y-3">
-      <h5 className="font-bold text-haven-ink">Notes internes de l’équipe</h5>
-      <p className="text-xs text-gray-500">Visibles uniquement par les administrateurs. Elles ne peuvent pas être modifiées après enregistrement.</p>
+    <FileSection icon={<StickyNote size={16} />} title="Notes internes">
+      <p className="mb-3 text-xs text-gray-500">Visibles uniquement par les administrateurs. Elles ne peuvent pas être modifiées après enregistrement.</p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <textarea value={note} onChange={event => setNote(event.target.value)} rows={2} maxLength={2000} placeholder="Ex. : appel le 12/11, propriétaire prévenu du retard de versement" className="min-h-11 flex-1 rounded-xl border border-gray-200 p-3 text-sm" />
         <button type="button" disabled={note.trim().length < 2 || saving} onClick={() => void addNote()} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-40">{saving ? 'Enregistrement…' : 'Ajouter'}</button>
@@ -102,25 +108,13 @@ export function AdminMemberFile({ userId }: { userId: string }) {
         {[...file.notes].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(item => <li key={item.id} className="rounded-xl bg-amber-50 p-3 text-sm"><p className="whitespace-pre-wrap text-gray-800">{item.text}</p><p className="mt-1 text-xs text-gray-500">{item.authorName} · {when(item.createdAt)}</p></li>)}
         {!file.notes.length && <li className="text-sm text-gray-400">Aucune note.</li>}
       </ul>
-    </div>
+    </FileSection>
 
-    <div className="space-y-3 rounded-2xl border border-gray-100 p-4">
-      <h5 className="font-bold text-haven-ink">Données personnelles (RGPD)</h5>
-      <p className="text-xs text-gray-500">L’export répond à une demande d’accès du membre. L’effacement anonymise le compte et supprime sa connexion ; les réservations et paiements sont conservés pour les obligations comptables. Il est refusé tant qu’un séjour est à venir ou qu’une annonce est en ligne.</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void exportData()} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Exporter ses données (JSON)</button>
-        <button type="button" onClick={() => void erase()} className="min-h-11 rounded-xl border border-red-100 px-3 text-sm font-semibold text-haven-red">Effacer et anonymiser le compte</button>
-      </div>
-    </div>
-
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h5 className="font-bold text-haven-ink">Chronologie</h5>
+    <FileSection icon={<CalendarDays size={16} />} title="Chronologie" aside={
         <select value={filter} onChange={event => setFilter(event.target.value)} className="h-11 rounded-xl border border-gray-200 px-3 text-sm" aria-label="Filtrer la chronologie">
           <option value="ALL">Tout</option>
           {Object.entries(KIND_LABEL).filter(([key]) => key !== 'NOTE').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </div>
+        </select>}>
       {!events.length && <p className="text-sm text-gray-400">Rien à afficher.</p>}
       <div className="space-y-5">
         {[...new Set(events.map(event => dayLabel(event.at)))].map(day => <section key={day}>
@@ -136,8 +130,16 @@ export function AdminMemberFile({ userId }: { userId: string }) {
           </ol>
         </section>)}
       </div>
-    </div>
-  </section>;
+    </FileSection>
+    {isOwner && <AdminTaxProfile userId={userId} />}
+    <FileSection icon={<ShieldCheck size={16} />} title="Données personnelles (RGPD)">
+      <p className="mb-3 text-xs text-gray-500">L’export répond à une demande d’accès du membre. L’effacement anonymise le compte et supprime sa connexion ; les réservations et paiements sont conservés pour les obligations comptables. Il est refusé tant qu’un séjour est à venir ou qu’une annonce est en ligne.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => void exportData()} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Exporter ses données (JSON)</button>
+        <button type="button" onClick={() => void erase()} className="min-h-11 rounded-xl border border-red-100 px-3 text-sm font-semibold text-haven-red">Effacer et anonymiser le compte</button>
+      </div>
+    </FileSection>
+  </>;
 }
 
 
@@ -147,12 +149,12 @@ function AdminTaxProfile({ userId }: { userId: string }) {
   useEffect(() => {
     void authenticatedFetch(`/api/admin/owners/${encodeURIComponent(userId)}/tax-profile`).then(response => response.ok ? response.json() : null).then(setData).catch(() => setData(null));
   }, [userId]);
-  if (!data?.profile) return data ? <p className="text-sm text-gray-500">Statut et informations fiscales (DAC7) : non renseignés.</p> : null;
+  if (!data) return null;
   const profile = data.profile;
-  return <div className="rounded-2xl border border-gray-100 p-4 text-sm text-gray-700">
-    <p className="font-semibold text-haven-ink">Statut et informations fiscales (DAC7) · {data.complete ? 'complets' : 'incomplets'}</p>
+  if (!profile) return <FileSection icon={<Banknote size={16} />} title="Informations fiscales (DAC7)"><p className="text-sm text-gray-500">Non renseignées : elles sont demandées après la première réservation payée.</p></FileSection>;
+  return <FileSection icon={<Banknote size={16} />} title={`Informations fiscales (DAC7) · ${data.complete ? 'complètes' : 'incomplètes'}`}><div className="text-sm text-gray-700">
     <p className="mt-1">{profile.status === 'PROFESSIONNEL' ? `Professionnel (${profile.legalForm === 'SOCIETE' ? 'société' : 'entreprise individuelle'}) · SIRET ${profile.siret}` : 'Particulier'}{profile.companyName ? ` · ${profile.companyName}` : ''}</p>
     {profile.nif && <p>NIF {profile.nif} ({profile.nifCountry}) · né(e) le {profile.birthDate}</p>}
     <p>{[profile.address?.street, profile.address?.postalCode, profile.address?.city, profile.address?.country].filter(Boolean).join(', ')}</p>
-  </div>;
+  </div></FileSection>;
 }

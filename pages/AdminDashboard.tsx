@@ -1,4 +1,6 @@
 import { ScrollableRow } from '../components/ScrollableRow';
+import { AdminFileShell, FileSection } from '../components/AdminFileShell';
+import { AdminMessageMember } from '../components/AdminMessageMember';
 import { AdminMessages, unreadForHaven, useHavenThreads } from '../components/AdminMessages';
 import { openInViewer } from '../components/AdminViewer';
 import { AdminHome } from '../components/AdminHome';
@@ -35,7 +37,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
-import { AdminMemberHeader, AdminVerificationSteps, bookingStatusChip, bookingCancellationLine } from '../components/AdminMemberHeader';
+import { MemberAvatar, MemberStatusChip, memberSummary, AdminVerificationSteps, bookingStatusChip, bookingCancellationLine } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
 import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
@@ -62,7 +64,14 @@ export const AdminDashboard: React.FC = () => {
   const [reports, setReports] = useState<Report[]>([]);
   const [caseReportId, setCaseReportId] = useState<string | null>(null);
   const [caseBookingId, setCaseBookingId] = useState<string | null>(null);
+  const [caseBack, setCaseBack] = useState<string | null>(null);
+  // Each opening puts the file back on top of the others, even if it was already open lower in the stack.
+  const [openings, setOpenings] = useState({ member: 0, listing: 0, stay: 0 });
+  const reopen = (kind: 'member' | 'listing' | 'stay') => setOpenings(previous => ({ ...previous, [kind]: previous[kind] + 1 }));
   const [listingFileId, setListingFileId] = useState<string | null>(null);
+  // A member or listing file opened from another file stays above it, with « Retour » back to where Paul was.
+  const [memberBack, setMemberBack] = useState<string | null>(null);
+  const [listingBack, setListingBack] = useState<string | null>(null);
   // Statistiques → Finances: the transactions of one listing (or the overview), through the kept filters of Finances.
   const openFinancesFor = (listingId?: string) => {
     try { sessionStorage.setItem('haven-admin:finances-tab', JSON.stringify(listingId ? 'TRANSACTIONS' : 'OVERVIEW')); sessionStorage.setItem('haven-admin:finances-tx-listing', JSON.stringify(listingId || '')); } catch { /* private mode */ }
@@ -133,6 +142,7 @@ export const AdminDashboard: React.FC = () => {
     ownerBookings: [],
     isLoading: false
   });
+  useEffect(() => { if (!userDetailModal.isOpen) setMemberBack(null); }, [userDetailModal.isOpen]);
 
   // Document Preview Lightbox State
   const [docPreviewModal, setDocPreviewModal] = useState<{
@@ -562,6 +572,7 @@ export const AdminDashboard: React.FC = () => {
   const [identityReviewConfirmed, setIdentityReviewConfirmed] = useState(false);
 
   const openUserDetailModal = async (userId: string) => {
+    reopen('member');
     setError(null);
     setIdentityDocumentOpened(false);
     setResidenceDocumentOpened(false); setResidenceLabel('');
@@ -760,7 +771,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'SETTINGS' && <AdminSettings isPrincipal={myRole === 'PRINCIPAL'} canWriteContent={roleCan(myRole, 'content.write')} canWriteMonitoring={roleCan(myRole, 'monitoring.write')} canReadPromos={roleCan(myRole, 'finances.read')} canWritePromos={roleCan(myRole, 'finances.write')} />}
           {activeTab === 'SUPPORT' && <div className="space-y-4">
             <p className="hidden text-sm text-gray-500 md:block">Ce que Haven doit régler lui-même : comportement et conflits entre colocataires, ménage non fait à l’arrivée, fraude, contacts et messages. Tout ce qui concerne le logement (pannes, nuisibles, hygiène, insalubrité) est géré par les propriétaires (onglet « Gérés par les propriétaires »), où Haven garde un œil sur les problèmes répétés ou sans réponse.</p>
-            <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={userId => void openUserDetailModal(userId)} onOpenReport={setCaseReportId} onOpenBooking={setCaseBookingId} onOpenListing={setListingFileId} />
+            <AdminSupport myId={currentUser?.id} users={users} canWrite={roleCan(myRole, 'support.write')} onOpenMember={(userId, back) => { setMemberBack(back || null); void openUserDetailModal(userId); }} onOpenReport={setCaseReportId} onOpenBooking={(id, back) => { setCaseBack(back || null); reopen('stay'); setCaseBookingId(id); }} onOpenListing={(listingId, back) => { setListingBack(back || null); (reopen('listing'), setListingFileId(listingId)); }} />
             <SupportTemplates canWrite={roleCan(myRole, 'support.write')} />
           </div>}
 
@@ -881,7 +892,7 @@ export const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {sortedListings.length > 0 ? listingPages.visible.map(listing => (
-                        <tr key={listing.id} onClick={event => { if (!(event.target as HTMLElement).closest('button,a,input,select')) setListingFileId(listing.id); }} className="cursor-pointer hover:bg-gray-50/50 transition-colors group">
+                        <tr key={listing.id} onClick={event => { if (!(event.target as HTMLElement).closest('button,a,input,select')) (reopen('listing'), setListingFileId(listing.id)); }} className="cursor-pointer hover:bg-gray-50/50 transition-colors group">
                           <td data-label="Aperçu" className="p-6">
                             <div className="relative w-20 h-14 rounded-lg overflow-hidden shadow-sm">
                               <img src={listing.mainPhotoUrl} className="w-full h-full object-cover" alt=""/>
@@ -914,7 +925,7 @@ export const AdminDashboard: React.FC = () => {
                           </td>
                           <td data-label="Actions" className="p-6">
                             {/* Everything (review, view, correct, suspend…) is in the listing file. */}
-                            <button type="button" onClick={() => setListingFileId(listing.id)} aria-label={`Ouvrir la fiche de ${listing.title}`} title="Ouvrir la fiche"
+                            <button type="button" onClick={() => (reopen('listing'), setListingFileId(listing.id))} aria-label={`Ouvrir la fiche de ${listing.title}`} title="Ouvrir la fiche"
                               className="rounded-lg p-2 text-gray-400 transition-all hover:bg-gray-100 hover:text-haven-ink"><Eye size={16} /></button>
                           </td>
                         </tr>
@@ -1367,13 +1378,13 @@ export const AdminDashboard: React.FC = () => {
 
           {activeTab === 'BOOKINGS' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
-              <AdminBookings bookings={bookings} listings={listings} users={users} onOpenCase={setCaseBookingId} includeTests={includeTests} />
+              <AdminBookings bookings={bookings} listings={listings} users={users} onOpenCase={id => { reopen('stay'); setCaseBookingId(id); }} includeTests={includeTests} />
             </div>
           )}
 
           {activeTab === 'FINANCES' && (
             <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card sm:p-8">
-              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={setCaseBookingId} onOpenMember={userId => void openUserDetailModal(userId)} onOpenStats={() => { try { sessionStorage.setItem('haven-admin:stats-supply', JSON.stringify('FORECAST')); } catch { /* private mode */ } setActiveTab('SUPPLY'); }} />
+              <AdminFinances bookings={bookings} listings={listings} users={users} canGovern={myRole === 'PRINCIPAL'} includeTests={includeTests} onOpenBooking={(id, back) => { setCaseBack(back || null); reopen('stay'); setCaseBookingId(id); }} onOpenMember={(userId, back) => { setMemberBack(back || null); void openUserDetailModal(userId); }} onOpenStats={() => { try { sessionStorage.setItem('haven-admin:stats-supply', JSON.stringify('FORECAST')); } catch { /* private mode */ } setActiveTab('SUPPLY'); }} />
             </div>
           )}
 
@@ -1538,7 +1549,7 @@ export const AdminDashboard: React.FC = () => {
           )}
 
           {(['OVERVIEW', 'SUPPLY', 'STAYS', 'AUDIENCE'] as const).includes(activeTab as StatsView) && <AdminStats view={activeTab as StatsView} bookings={bookings} listings={listings} users={users} includeTests={includeTests}
-            canEditCities={roleCan(myRole, 'listings.write')} canReadFinances={roleCan(myRole, 'finances.read')} onNavigate={setActiveTab} onOpenListing={setListingFileId} onOpenFinances={openFinancesFor} />}
+            canEditCities={roleCan(myRole, 'listings.write')} canReadFinances={roleCan(myRole, 'finances.read')} onNavigate={setActiveTab} onOpenListing={(id, back) => { setListingBack(back || null); reopen('listing'); setListingFileId(id); }} onOpenFinances={openFinancesFor} />}
           {activeTab === 'ARTICLES' && <AdminArticles />}
         </div>
       </div>
@@ -1650,22 +1661,19 @@ export const AdminDashboard: React.FC = () => {
       </div>}
 
       {/* User Detail Modal */}
-      {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
+      {caseReportId && <AdminReportCase reportId={caseReportId} onClose={() => setCaseReportId(null)} onOpenMember={userId => { setMemberBack('Retour au signalement'); void openUserDetailModal(userId); }}
         onStatus={async (status, note) => { await apiService.reports.updateStatus(caseReportId, status, note || undefined); }}
         onOpenFinances={() => { setCaseReportId(null); setActiveTab('FINANCES'); }} />}
-      {listingFileId && <AdminListingFile listingId={listingFileId} users={users} canWrite={roleCan(myRole, 'listings.write')} onReview={() => { const listing = listings.find(item => item.id === listingFileId); if (listing) { setListingFileId(null); setError(null); setListingReview(listing); } }} onClose={() => setListingFileId(null)} onOpenBooking={id => { setListingFileId(null); setCaseBookingId(id); }} onOpenMember={userId => void openUserDetailModal(userId)} />}
-      {caseBookingId && <AdminReportCase key={caseBookingId} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={setCaseBookingId} onClose={() => setCaseBookingId(null)} onOpenMember={userId => void openUserDetailModal(userId)}
+      {listingFileId && <AdminListingFile key={`listing-${openings.listing}`} listingId={listingFileId} backLabel={listingBack || undefined} users={users} canWrite={roleCan(myRole, 'listings.write')} onReview={() => { const listing = listings.find(item => item.id === listingFileId); if (listing) { setListingFileId(null); setError(null); setListingReview(listing); } }} onClose={() => { setListingFileId(null); setListingBack(null); }} onOpenBooking={id => { setCaseBack('Retour à la fiche du logement'); reopen('stay'); setCaseBookingId(id); }} onOpenMember={userId => { setMemberBack('Retour à la fiche du logement'); void openUserDetailModal(userId); }} />}
+      {caseBookingId && <AdminReportCase key={`${caseBookingId}-${openings.stay}`} backLabel={caseBack || undefined} bookingId={caseBookingId} bookings={bookings} listings={listings} users={users} onOpenBooking={id => { reopen('stay'); setCaseBookingId(id); }} onClose={() => { setCaseBookingId(null); setCaseBack(null); }} onOpenMember={userId => { setMemberBack('Retour au dossier du séjour'); void openUserDetailModal(userId); }}
         onOpenFinances={() => { setCaseBookingId(null); setActiveTab('FINANCES'); }} />}
       {userDetailModal.isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-haven-navy/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white h-full w-full sm:h-auto sm:rounded-[2rem] shadow-2xl max-w-4xl sm:max-h-[90dvh] overflow-hidden flex flex-col animate-scale-in">
-            {userDetailModal.user && !userDetailModal.isLoading ? <AdminMemberHeader user={userDetailModal.user} onClose={() => setUserDetailModal({ ...userDetailModal, isOpen: false })} /> : (
-            <div className="p-4 sm:p-8 border-b border-gray-100 bg-gray-50 flex justify-between items-center shrink-0">
-              <h3 className="text-2xl font-heading font-normal text-haven-ink">Fiche membre</h3>
-              <button onClick={() => setUserDetailModal({ ...userDetailModal, isOpen: false })} aria-label="Fermer la fiche" className="p-2 hover:bg-gray-200 rounded-full transition-colors"><XCircle size={24} className="text-gray-400" /></button>
-            </div>)}
-
-            <div className="flex-1 overflow-y-auto p-4 sm:p-8 custom-scrollbar">
+        <AdminFileShell key={`member-${openings.member}`} kind="Fiche membre" backLabel={memberBack || undefined} onClose={() => setUserDetailModal(previous => ({ ...previous, isOpen: false }))}
+          title={userDetailModal.user && !userDetailModal.isLoading ? `${userDetailModal.user.firstName} ${userDetailModal.user.lastName}` : 'Chargement…'}
+          leading={userDetailModal.user && !userDetailModal.isLoading ? <MemberAvatar user={userDetailModal.user} /> : undefined}
+          subtitle={userDetailModal.user && !userDetailModal.isLoading ? memberSummary(userDetailModal.user) : undefined}
+          chips={userDetailModal.user && !userDetailModal.isLoading ? <MemberStatusChip user={userDetailModal.user} /> : undefined}
+          actions={userDetailModal.user && !userDetailModal.isLoading && userDetailModal.user.role !== UserRole.ADMIN ? <AdminMessageMember memberId={userDetailModal.user.id} memberName={`${userDetailModal.user.firstName} ${userDetailModal.user.lastName}`.trim()} /> : undefined}>
               {error && <p role="alert" className="mb-6 rounded-xl bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
               {userDetailModal.isLoading ? (
                 <div className="flex flex-col items-center justify-center py-20">
@@ -1673,7 +1681,7 @@ export const AdminDashboard: React.FC = () => {
                   <p className="text-gray-500 font-medium">Chargement des données...</p>
                 </div>
               ) : userDetailModal.user ? (
-                <div className="space-y-8">
+                <div className="space-y-4">
                   <AdminVerificationSteps user={userDetailModal.user} residenceLabel={residenceLabel} />
                   <AdminMemberDossier key={userDetailModal.user.id} user={userDetailModal.user} residenceLabel={residenceLabel} canIdentity={canIdentity}
                     loadDocument={async kind => {
@@ -1705,41 +1713,33 @@ export const AdminDashboard: React.FC = () => {
                     onException={isPrimaryAdmin ? () => setExceptionTarget({ type: 'USER', id: userDetailModal.user!.id, label: `${userDetailModal.user!.firstName} ${userDetailModal.user!.lastName}`, revoke: Boolean(userDetailModal.user!.verificationException) }) : undefined} />
 
                   {/* Listings (if owner) */}
-                  {userDetailModal.user.role === UserRole.OWNER && (
-                    <div className="space-y-4">
-                      <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                        <Home size={20} className="text-haven-red" /> Annonces ({userDetailModal.listings.length})
-                      </h4>
+                  {(userDetailModal.user.role === UserRole.OWNER || userDetailModal.listings.length > 0) && (
+                    <FileSection icon={<Home size={16} />} title={`Annonces · ${userDetailModal.listings.length}`}>
                       {userDetailModal.listings.length > 0 ? (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {userDetailModal.listings.map(listing => (
-                            <div key={listing.id} className="flex items-center gap-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
+                            <div key={listing.id} className="flex items-center gap-3 rounded-xl bg-gray-50 p-3">
                               <img src={listing.mainPhotoUrl} className="w-16 h-16 rounded-xl object-cover" alt=""/>
                               <div className="flex-1 min-w-0">
                                 <p className="font-bold text-haven-ink truncate text-sm">{listing.title}</p>
                                 <p className="text-xs text-gray-400">{listing.city} • {listing.rooms[0]?.pricePerDay || 0}€/nuit</p>
                               </div>
-                              <Button variant="outline" size="sm" onClick={() => openInViewer({ kind: 'PAGE', title: listing.title, path: `/listing/${listing.id}` })}>
-                                <Eye size={14} />
-                              </Button>
+                              <button type="button" onClick={() => { setListingBack('Retour à la fiche membre'); (reopen('listing'), setListingFileId(listing.id)); }} className="shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du logement</button>
                             </div>
                           ))}
                         </div>
                       ) : (
                         <p className="text-sm text-gray-400 italic">Aucune annonce créée.</p>
                       )}
-                    </div>
+                    </FileSection>
                   )}
 
                   {/* Bookings as Tenant */}
-                  <div className="space-y-4">
-                    <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                      <Calendar size={20} className="text-haven-red" /> Séjours réservés ({userDetailModal.bookings.length})
-                    </h4>
+                  {(userDetailModal.bookings.length > 0 || (userDetailModal.user.role !== UserRole.OWNER && !userDetailModal.listings.length)) && <FileSection icon={<Calendar size={16} />} title={`Séjours réservés · ${userDetailModal.bookings.length}`}>
                     {userDetailModal.bookings.length > 0 ? (
                       <div className="space-y-3">
                         {userDetailModal.bookings.map(booking => (
-                          <div key={booking.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-2xl border border-gray-100">
+                          <div key={booking.id} className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-3">
                             <div className="flex items-center gap-4">
                               <div className="p-2 bg-white rounded-lg shadow-sm">
                                 <FileText size={18} className="text-haven-ink" />
@@ -1750,25 +1750,22 @@ export const AdminDashboard: React.FC = () => {
                                 {bookingCancellationLine(booking)}
                               </div>
                             </div>
-                            <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setUserDetailModal(previous => ({ ...previous, isOpen: false })); setCaseBookingId(booking.id); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
+                            <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setCaseBack('Retour à la fiche membre'); (reopen('stay'), setCaseBookingId(booking.id)); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
                           </div>
                         ))}
                       </div>
                     ) : (
                       <p className="text-sm text-gray-400 italic">Aucun séjour réservé.</p>
                     )}
-                  </div>
+                  </FileSection>}
 
                   {/* Received Bookings (if owner) */}
-                  {userDetailModal.user.role === UserRole.OWNER && (
-                    <div className="space-y-4">
-                      <h4 className="font-heading font-normal text-xl text-haven-ink flex items-center gap-2">
-                        <MessageSquare size={20} className="text-haven-red" /> Séjours dans ses logements ({userDetailModal.ownerBookings.length})
-                      </h4>
+                  {(userDetailModal.user.role === UserRole.OWNER || userDetailModal.listings.length > 0) && (
+                    <FileSection icon={<UserCheck size={16} />} title={`Séjours dans ses logements · ${userDetailModal.ownerBookings.length}`}>
                       {userDetailModal.ownerBookings.length > 0 ? (
                         <div className="space-y-3">
                           {userDetailModal.ownerBookings.map(booking => (
-                            <div key={booking.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-2xl border border-gray-100">
+                            <div key={booking.id} className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-3">
                               <div className="flex items-center gap-4">
                                 <div className="p-2 bg-white rounded-lg shadow-sm">
                                   <UserCheck size={18} className="text-haven-ink" />
@@ -1779,37 +1776,24 @@ export const AdminDashboard: React.FC = () => {
                                 {bookingCancellationLine(booking)}
                                 </div>
                               </div>
-                              <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setUserDetailModal(previous => ({ ...previous, isOpen: false })); setCaseBookingId(booking.id); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
+                              <div className="flex shrink-0 flex-col items-end gap-2">{bookingStatusChip(booking.status)}<button type="button" onClick={() => { setCaseBack('Retour à la fiche membre'); (reopen('stay'), setCaseBookingId(booking.id)); }} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-haven-ink hover:bg-gray-50">Fiche du séjour</button></div>
                             </div>
                           ))}
                         </div>
                       ) : (
                         <p className="text-sm text-gray-400 italic">Aucun séjour pour l’instant.</p>
                       )}
-                    </div>
+                    </FileSection>
                   )}
                   {userDetailModal.user.role !== UserRole.ADMIN && <AdminMemberActions userId={userDetailModal.user.id} status={userDetailModal.user.status} suspendedUntil={(userDetailModal.user as { suspendedUntil?: string }).suspendedUntil} canWrite={roleCan(myRole, 'members.write')} />}
-                  <AdminMemberFile userId={userDetailModal.user.id} />
+                  <AdminMemberFile userId={userDetailModal.user.id} isOwner={userDetailModal.user.role === UserRole.OWNER || userDetailModal.listings.length > 0} />
                 </div>
               ) : (
                 <div className="text-center py-20 text-gray-400 italic">
                   Utilisateur introuvable.
                 </div>
               )}
-            </div>
-            
-            {/* Phone: closed with the cross of the header, so the whole height goes to the record. */}
-            <div className="hidden p-4 sm:block sm:p-8 border-t border-gray-100 bg-gray-50 shrink-0">
-              <Button 
-                variant="primary" 
-                fullWidth 
-                onClick={() => setUserDetailModal({ ...userDetailModal, isOpen: false })}
-              >
-                Fermer la fiche
-              </Button>
-            </div>
-          </div>
-        </div>
+        </AdminFileShell>
       )}
 
       {/* Document Preview Lightbox */}

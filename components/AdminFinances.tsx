@@ -1,8 +1,9 @@
+import { AdminFileShell } from './AdminFileShell';
 import { bookingReference } from '../services/bookingReference';
 import { askConfirm, askText } from './HavenDialogs';
 import { ExportButton, Pager, ResultCount, useKeptState, usePages } from './AdminListKit';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Booking, DamageClaim, Listing, OwnerPayout, Payment, User } from '../types';
 import { authenticatedFetch } from '../services/serverApi';
@@ -44,7 +45,7 @@ const chip = (active: boolean) => `min-h-10 whitespace-nowrap rounded-full borde
 
 export function AdminFinances({ bookings, listings, users, canGovern = false, includeTests = false, onOpenBooking, onOpenMember, onOpenStats }: {
   bookings: Booking[]; listings: Listing[]; users: User[]; canGovern?: boolean; includeTests?: boolean;
-  onOpenBooking?: (bookingId: string) => void; onOpenMember?: (userId: string) => void; onOpenStats?: () => void;
+  onOpenBooking?: (bookingId: string, back?: string) => void; onOpenMember?: (userId: string, back?: string) => void; onOpenStats?: () => void;
 }) {
   const today = localDateKey(new Date());
   const presets = financePeriods(today);
@@ -224,7 +225,7 @@ export function AdminFinances({ bookings, listings, users, canGovern = false, in
     {tab === 'TAX' && <TaxSection data={data} bookings={bookings} includeTests={includeTests} name={name} onOpenMember={onOpenMember} />}
 
     {fileId && byId.get(fileId) && <FinanceFile booking={byId.get(fileId)!} data={data} claims={claims || []} disputes={disputes || []} name={name} title={title} busy={busy} today={today}
-      onClose={() => setFileId(null)} onOpenBooking={onOpenBooking ? id => { setFileId(null); onOpenBooking(id); } : undefined} onOpenMember={onOpenMember}
+      onClose={() => setFileId(null)} onOpenBooking={onOpenBooking ? id => onOpenBooking(id, 'Retour à la fiche financière') : undefined} onOpenMember={onOpenMember ? id => onOpenMember(id, 'Retour à la fiche financière') : undefined}
       onRefund={booking => { setRefunding(booking); setAmount(''); setReason(''); }} onPostpone={booking => setPostponing({ booking, date: booking.installmentDueDate || '' })} act={act} />}
 
     {refunding && limits && <div className="fixed inset-0 z-[140] flex items-center justify-center bg-haven-navy/60 p-4">
@@ -304,44 +305,35 @@ function TransactionList({ rows, name, listingName, byId, onOpen }: { rows: Retu
 /** Everything about the money of one booking, with the actions that already existed (same routes, confirmations, journal). */
 function FinanceFile({ booking, data, claims, disputes, name, title, busy, today, onClose, onOpenBooking, onOpenMember, onRefund, onPostpone, act }: {
   booking: Booking; data: Data; claims: DamageClaim[]; disputes: Dispute[]; name: (id?: string) => string; title: (booking: Booking) => string; busy: string; today: string;
-  onClose: () => void; onOpenBooking?: (id: string) => void; onOpenMember?: (id: string) => void; onRefund: (booking: Booking) => void; onPostpone: (booking: Booking) => void;
+  onClose: () => void; onOpenBooking?: (id: string, back?: string) => void; onOpenMember?: (id: string, back?: string) => void; onRefund: (booking: Booking) => void; onPostpone: (booking: Booking) => void;
   act: (key: string, path: string, body: unknown, success: string, confirm?: { title: string; consequences: string[]; confirmLabel: string; danger?: boolean }) => Promise<void>;
 }) {
   const file = bookingFinance(booking, { settlements: data.settlements, payments: data.payments, claims, disputes });
   const { settlement, money } = file;
   const test = isTestBooking(booking);
   const state = installmentState(booking);
-  useEffect(() => { const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key); }, [onClose]);
   const showInvoice = async () => { try { const html = (await call(`/api/admin/finances/invoices/preview/${booking.id}`)).html; openInViewer({ kind: 'HTML', title: htmlTitle(html), html }); } catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Aperçu indisponible.'); } };
   const line = (label: string, value: string, note?: string) => <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5 py-1.5 text-sm"><span className="min-w-0 text-gray-600">{label}{note ? <span className="block text-xs text-gray-400">{note}</span> : null}</span><span className="ml-auto max-w-full text-right font-semibold text-haven-ink">{value}</span></div>;
-  return <div className="fixed inset-0 z-[130] flex items-stretch justify-end bg-haven-navy/50 backdrop-blur-sm" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside role="dialog" aria-modal="true" aria-label="Fiche financière" className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
-      <header className="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-haven-red">Fiche financière · {bookingReference(booking)}{test ? ' · test' : ''}</p>
-          <h2 className="mt-0.5 truncate text-xl font-bold text-haven-ink">{title(booking)}{booking.roomName ? ` · ${booking.roomName}` : ''}</h2>
-          <p className="text-sm text-gray-500">Du {shortDate(booking.startDate)} au {shortDate(booking.endDate)}{booking.status === 'CANCELLED' ? ' · annulé' : ''}</p>
-        </div>
-        <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-full bg-gray-100 p-3"><X size={18} /></button>
-      </header>
-      <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
-        <div className="flex flex-wrap gap-2 text-sm">
+  return <AdminFileShell kind="Fiche financière" reference={`${bookingReference(booking)}${test ? ' · test' : ''}`} onClose={onClose}
+    title={`${title(booking)}${booking.roomName ? ` · ${booking.roomName}` : ''}`}
+    subtitle={`Du ${shortDate(booking.startDate)} au ${shortDate(booking.endDate)}${booking.status === 'CANCELLED' ? ' · annulé' : ''}`}
+    actions={<>
           {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.tenantId)} className="max-w-full truncate rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Locataire : {name(booking.tenantId)}</button>}
           {onOpenMember && <button type="button" onClick={() => onOpenMember(booking.ownerId)} className="max-w-full truncate rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Propriétaire : {name(booking.ownerId)}</button>}
           {onOpenBooking && <button type="button" onClick={() => onOpenBooking(booking.id)} className="rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Dossier du séjour</button>}
           {stripeUrl(settlement?.paymentIntentId, test) && <a href={stripeUrl(settlement?.paymentIntentId, test)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-2 font-semibold text-haven-ink">Paiement dans Stripe<ExternalLink size={12} /></a>}
-        </div>
+    </>}>
 
-        <section className="rounded-2xl border border-gray-100 p-4">
-          <h3 className="mb-1 font-bold text-haven-ink">Paiement du locataire</h3>
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Paiement du locataire</h3>
           {line('Montant du séjour', formatEuros(booking.totalPrice))}
           {booking.paymentStatus === 'PAID' ? line('Payé', euros(money.paidCents), `le ${shortDate(booking.paidAt)}${booking.paymentProvider === 'SIMULATION' ? ' · simulation, aucun argent réel' : ''}`)
             : line('Paiement', state === 'FAILED' ? 'Échec' : state === 'SCHEDULED' || state === 'DUE' ? 'Prévu' : 'Non payé', booking.installmentDueDate ? `échéance le ${installmentDateLabel(booking.installmentDueDate)}${state === 'FAILED' ? ` · ${booking.installmentLastError || 'motif inconnu'}` : ''}` : undefined)}
           {booking.seriesId && line('Série', `séjour ${(booking.seriesIndex ?? 0) + 1} sur ${booking.seriesCount}`)}
         </section>
 
-        <section className="rounded-2xl border border-gray-100 p-4">
-          <h3 className="mb-1 font-bold text-haven-ink">Répartition</h3>
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Répartition</h3>
           {line('Frais de service Haven', euros(money.feeCents), 'après frais remboursés')}
           {line('Part du propriétaire (hébergement + ménage)', euros(money.ownerCents))}
           {line('Frais Stripe', file.feeState === 'KNOWN' ? euros(money.stripeFeeCents) : file.feeState === 'NONE' ? 'Aucun (pas de paiement Stripe)' : 'En attente (pas encore connu)')}
@@ -350,8 +342,8 @@ function FinanceFile({ booking, data, claims, disputes, name, title, busy, today
           {line('Marge directe Haven', file.feeState === 'UNKNOWN' ? `${euros(money.marginCents)} (estimée)` : euros(money.marginCents))}
         </section>
 
-        <section className="rounded-2xl border border-gray-100 p-4">
-          <h3 className="mb-1 font-bold text-haven-ink">Versement au propriétaire</h3>
+        <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Versement au propriétaire</h3>
           {settlement ? <>
             {line('Statut', adminSettlementLabel(settlement))}
             {settlement.error && <p className="text-xs text-haven-red">{settlement.error}</p>}
@@ -359,20 +351,20 @@ function FinanceFile({ booking, data, claims, disputes, name, title, busy, today
           </> : <p className="text-sm text-gray-500">{booking.paymentProvider === 'SIMULATION' ? 'Simulation : aucun versement réel.' : 'Aucun versement enregistré pour ce séjour.'}</p>}
         </section>
 
-        {(file.refunds.length > 0 || booking.cancellation) && <section className="rounded-2xl border border-gray-100 p-4">
-          <h3 className="mb-1 font-bold text-haven-ink">Remboursements</h3>
+        {(file.refunds.length > 0 || booking.cancellation) && <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Remboursements</h3>
           {booking.cancellation && line(`Annulation (${booking.cancellation.cancelledBy === 'TENANT' ? 'locataire' : booking.cancellation.cancelledBy === 'OWNER' ? 'propriétaire' : 'Haven'})`, `${formatEuros(booking.cancellation.refundAmount)} (${booking.cancellation.refundPercent} %)`, `le ${shortDate(booking.cancellation.cancelledAt)}`)}
           {file.refunds.map(refund => line(refund.status === 'PENDING' ? 'Remboursement en cours' : 'Remboursement', formatEuros(refund.amount), `le ${shortDate(refund.createdAt)}`))}
         </section>}
 
-        {(file.claims.length > 0 || file.disputes.length > 0) && <section className="rounded-2xl border border-gray-100 p-4">
-          <h3 className="mb-1 font-bold text-haven-ink">Caution et contestations</h3>
+        {(file.claims.length > 0 || file.disputes.length > 0) && <section className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-haven-ink">Caution et contestations</h3>
           {file.claims.map(claim => line('Caution : retenue demandée', euros(claim.requestedCents), claim.status === 'SUBMITTED' ? 'rien n’est encore prélevé' : claim.status))}
           {file.disputes.map(dispute => <div key={dispute.id} className="flex items-center justify-between gap-3 py-1.5 text-sm"><span className="text-gray-600">Contestation bancaire · {dispute.status}{dispute.dueBy ? ` · réponse avant le ${shortDate(dispute.dueBy)}` : ''}</span><a href={dispute.stripeUrl} target="_blank" rel="noreferrer" className="font-semibold text-haven-ink underline">{euros(dispute.amountCents)} · Stripe</a></div>)}
         </section>}
 
-        <section className="space-y-2">
-          <h3 className="font-bold text-haven-ink">Actions</h3>
+        <section className="space-y-2 rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-haven-ink">Actions</h3>
           <div className="flex flex-wrap gap-2">
             {booking.paymentStatus === 'PAID' && booking.status !== 'CANCELLED' && <button type="button" onClick={() => onRefund(booking)} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink">Rembourser sans annuler</button>}
             {settlement && !['TRANSFERRED', 'PAID_OUT', 'REVERSED', 'PARTIALLY_REVERSED', 'CANCELLED'].includes(settlement.state || '') && (settlement.adminHold
@@ -387,13 +379,11 @@ function FinanceFile({ booking, data, claims, disputes, name, title, busy, today
           </div>
           <p className="text-xs text-gray-400">Chaque action demande une confirmation et s’inscrit au journal. Aujourd’hui : {shortDate(today)}.</p>
         </section>
-      </div>
-    </aside>
-  </div>;
+  </AdminFileShell>;
 }
 
 /** Fiscalité: DAC7 and the follow-up of owners' tax details (requests, deadlines, payouts held). */
-function TaxSection({ data, bookings, includeTests, name, onOpenMember }: { data: Data; bookings: Booking[]; includeTests: boolean; name: (id?: string) => string; onOpenMember?: (id: string) => void }) {
+function TaxSection({ data, bookings, includeTests, name, onOpenMember }: { data: Data; bookings: Booking[]; includeTests: boolean; name: (id?: string) => string; onOpenMember?: (id: string, back?: string) => void }) {
   const held = data.settlements.filter(item => item.state === 'WAITING_TAX_INFO' && (includeTests || !item.isTest));
   const heldByOwner = [...held.reduce((map, item) => {
     const ownerId = bookings.find(booking => booking.id === item.bookingId)?.ownerId || item.ownerId || 'inconnu';

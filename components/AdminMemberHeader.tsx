@@ -1,6 +1,5 @@
-import { Check, Clock, Mail, Phone, IdCard, House, Send, XCircle } from 'lucide-react';
+import { Check, Clock, Mail, Phone, IdCard, House, Send } from 'lucide-react';
 import { UserRole, type User, type Booking } from '../types';
-import { AdminMessageMember } from './AdminMessageMember';
 
 /**
  * Visual top of a member file in the back office: who the person is at a glance (photo or initials, role, status),
@@ -31,31 +30,23 @@ const roleLabel = (role: UserRole) => role === UserRole.ADMIN ? 'Administrateur'
 const initials = (user: User) => `${user.firstName?.[0] || ''}${user.lastName?.[0] || ''}`.toUpperCase() || '?';
 const frenchDate = (value?: string) => value ? new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-export function AdminMemberHeader({ user, onClose }: { user: User; onClose: () => void }) {
-  const status = memberStatus(user);
+/** The member's photo, or initials, at the head of the member file. */
+export function MemberAvatar({ user }: { user: User }) {
   const hasPhoto = Boolean(user.avatarUrl) && !/ui-avatars|placeholder/i.test(user.avatarUrl || '');
+  return hasPhoto
+    ? <img src={user.avatarUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover sm:h-16 sm:w-16 sm:rounded-2xl" />
+    : <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-haven-navy text-base font-bold text-white sm:h-16 sm:w-16 sm:rounded-2xl sm:text-xl">{initials(user)}</div>;
+}
+
+/** Role, age and seniority, in one line under the name. */
+export function memberSummary(user: User) {
   const age = user.birthDate ? Math.floor((Date.now() - Date.parse(`${user.birthDate}T12:00:00`)) / (365.25 * 86_400_000)) : null;
-  // Phone: one compact band (small photo, name, status, Écrire) so the documents to check get the screen.
-  return <div className="relative shrink-0 overflow-hidden border-b border-gray-100 bg-gradient-to-br from-haven-navy to-[#24345f] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white sm:px-8 sm:py-6">
-    <div className="flex items-center gap-3 pr-10 sm:gap-4">
-      {hasPhoto
-        ? <img src={user.avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover ring-2 ring-white/30 sm:h-20 sm:w-20 sm:rounded-2xl" />
-        : <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-base font-bold ring-2 ring-white/20 sm:h-20 sm:w-20 sm:rounded-2xl sm:text-2xl">{initials(user)}</div>}
-      <div className="min-w-0 flex-1">
-        <p className="hidden text-[11px] font-bold uppercase tracking-widest text-white/60 sm:block">Fiche membre</p>
-        <h3 className="truncate font-heading text-xl font-normal leading-tight sm:text-3xl">{user.firstName} {user.lastName}</h3>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] sm:mt-2 sm:gap-2 sm:text-xs">
-          <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold sm:px-3 sm:py-1">{roleLabel(user.role)}</span>
-          <span className={`rounded-full px-2.5 py-0.5 font-bold ring-1 sm:px-3 sm:py-1 ${TONES[status.tone]}`}>{status.label}</span>
-          {age !== null && <span className="text-white/70">{age} ans</span>}
-          {user.createdAt && <span className="hidden text-white/70 sm:inline">· membre depuis le {frenchDate(user.createdAt)}</span>}
-          {user.role !== UserRole.ADMIN && <span className="sm:hidden"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} buttonClassName="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-white" /></span>}
-        </div>
-        {user.role !== UserRole.ADMIN && <div className="mt-3 hidden sm:block"><AdminMessageMember memberId={user.id} memberName={`${user.firstName} ${user.lastName}`.trim()} /></div>}
-      </div>
-    </div>
-    <button type="button" onClick={onClose} aria-label="Fermer la fiche" className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] rounded-full p-2 text-white/70 transition-colors hover:bg-white/10 hover:text-white sm:right-5 sm:top-5"><XCircle size={24} /></button>
-  </div>;
+  return [roleLabel(user.role), age !== null ? `${age} ans` : '', user.createdAt ? `membre depuis le ${frenchDate(user.createdAt)}` : ''].filter(Boolean).join(' · ');
+}
+
+export function MemberStatusChip({ user }: { user: User }) {
+  const status = memberStatus(user);
+  return <span className={`rounded-full px-2.5 py-1 font-bold ring-1 ${TONES[status.tone]}`}>{status.label}</span>;
 }
 
 type Step = { label: string; detail: string; done: boolean; icon: typeof Mail };
@@ -73,9 +64,9 @@ export function AdminVerificationSteps({ user, residenceLabel }: { user: User; r
     { label: 'Dossier', icon: Send, done: user.status === 'APPROVED', detail: user.status === 'APPROVED' ? 'Validé' : user.verificationSubmittedAt ? `Transmis le ${new Date(user.verificationSubmittedAt).toLocaleDateString('fr-FR')}` : 'Pas encore transmis' },
   ];
   const doneCount = steps.filter(step => step.done).length;
-  return <section aria-label="Parcours de vérification" className="rounded-3xl border border-gray-100 bg-white p-4 sm:p-5">
+  return <section aria-label="Parcours de vérification" className="rounded-2xl border border-gray-200 p-4 sm:p-5">
     <div className="mb-3 flex items-center justify-between gap-3">
-      <h4 className="font-bold text-haven-ink">Vérification</h4>
+      <h3 className="text-sm font-bold uppercase tracking-wide text-haven-ink">Vérification</h3>
       <span className="text-xs font-semibold text-gray-500">{doneCount} / {steps.length} étapes</span>
     </div>
     <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${doneCount / steps.length * 100}%` }} /></div>
