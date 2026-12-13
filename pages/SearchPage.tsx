@@ -326,7 +326,7 @@ export const SearchPage: React.FC = () => {
           </div>
         </div>
         {/* Top Header */}
-        <div className="mb-8 hidden md:block">
+        <div className="mb-4 hidden md:block">
           <div className="flex items-center gap-4">
             <h1 className="font-heading font-normal text-2xl sm:text-3xl text-haven-ink">
               {isRecurring ? `${requestedPeriods.length} séjours demandés · ${cityParam.split(',')[0]}` : exactMatches.length > 0 ? `Logements à ${cityParam.split(',')[0]}` : 'Chercher mon logement'}
@@ -350,16 +350,16 @@ export const SearchPage: React.FC = () => {
           </button>
         </div>}
 
-        {(!isRecurring || recurringSearchOpen || mobileSearchOpen) && <form id="recurring-search-editor" onSubmit={submitSearch} className={`relative z-20 mb-4 gap-3 rounded-3xl border border-gray-200 bg-white p-4 md:mb-6 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] ${mobileSearchOpen ? 'grid' : 'hidden md:grid'}`}>
+        {(!isRecurring || recurringSearchOpen || mobileSearchOpen) && <form id="recurring-search-editor" onSubmit={submitSearch} className={`relative z-20 mb-4 gap-3 rounded-3xl border border-gray-200 bg-white p-4 md:mb-6 sm:grid-cols-2 ${isRecurring ? `lg:grid-cols-[1fr_1fr_auto] ${mobileSearchOpen ? 'grid' : 'hidden md:grid'}` : `${mobileSearchOpen ? 'grid' : 'hidden'} md:flex md:w-fit md:max-w-full md:items-center md:gap-0 md:rounded-full md:py-1.5 md:pl-5 md:pr-1.5`}`}>
           <div className="flex items-center justify-between sm:col-span-2 lg:hidden md:hidden"><h2 className="text-sm font-bold">Modifier ma recherche</h2><button type="button" aria-label="Fermer la modification de recherche" onClick={() => setMobileSearchOpen(false)} className="flex h-11 w-11 items-center justify-center"><X size={18} /></button></div>
-          <label className="min-w-0"><span className="mb-2 block text-xs font-bold text-gray-500">Ville</span><div className="min-h-11"><CityAutocomplete value={searchCity} onChange={value => { setSearchCity(value); setSearchCityCode(''); }} onSelect={place => setSearchCityCode(place.cityCode || '')} placeholder="Où cherchez-vous ?" /></div></label>
-          <div className="min-w-0 space-y-3">{isRecurring ? editedPeriods.map((period, index) => <div key={index}>
+          <label className={`min-w-0 ${isRecurring ? '' : 'md:w-56 md:shrink-0 md:pr-4'}`}><span className={`mb-2 block text-xs font-bold text-gray-500 ${isRecurring ? '' : 'md:sr-only'}`}>Ville</span><div className={`min-h-11 ${isRecurring ? '' : 'md:flex md:items-center'}`}><CityAutocomplete value={searchCity} onChange={value => { setSearchCity(value); setSearchCityCode(''); }} onSelect={place => setSearchCityCode(place.cityCode || '')} placeholder="Où cherchez-vous ?" /></div></label>
+          <div className={`min-w-0 space-y-3 ${isRecurring ? '' : 'md:w-64 md:shrink-0 md:space-y-0 md:border-l md:border-gray-200 md:pl-5 md:pr-3'}`}>{isRecurring ? editedPeriods.map((period, index) => <div key={index}>
             <p className="mb-2 text-xs font-bold text-gray-500">Dates du séjour {index + 1}</p>
             <DateRangePicker maxNights={MAX_STAY_NIGHTS} startDate={period.start} endDate={period.end}
               otherStays={editedPeriods.flatMap((other, otherIndex) => otherIndex === index ? [] : [{ ...other, label: `Séjour ${otherIndex + 1}` }])}
               onChange={(start, end) => setEditedPeriods(previous => previous.map((item, itemIndex) => itemIndex === index ? { start, end } : item))} />
-          </div>) : <><p className="mb-2 text-xs font-bold text-gray-500">Dates du séjour</p><div className="min-h-11"><DateRangePicker maxNights={MAX_STAY_NIGHTS} startDate={searchStart} endDate={searchEnd} onChange={(start, end) => { setSearchStart(start); setSearchEnd(end); }} /></div></>}</div>
-          <Button type="submit" className="self-end sm:col-span-2 lg:col-span-1">Rechercher</Button>
+          </div>) : <><p className="mb-2 text-xs font-bold text-gray-500 md:sr-only">Dates du séjour</p><div className="min-h-11"><DateRangePicker maxNights={MAX_STAY_NIGHTS} startDate={searchStart} endDate={searchEnd} onChange={(start, end) => { setSearchStart(start); setSearchEnd(end); }} /></div></>}</div>
+          <Button type="submit" className={`self-end sm:col-span-2 lg:col-span-1 ${isRecurring ? '' : 'md:self-center md:shrink-0'}`}>Rechercher</Button>
         </form>}
 
         {searchError && <p role="alert" className="mb-4 text-sm text-haven-red">{searchError}</p>}
@@ -398,7 +398,7 @@ export const SearchPage: React.FC = () => {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 text-xs font-bold text-haven-red transition-opacity hover:opacity-70"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-haven-red transition-opacity hover:opacity-70"
               >
                 <RotateCcw size={14} /> Réinitialiser
               </button>
