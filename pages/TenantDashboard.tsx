@@ -344,15 +344,15 @@ export const TenantDashboard: React.FC = () => {
         </header>
 
         {!canBook && currentUser?.role !== 'ADMIN' && (
-          <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-orange-100 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-haven-sand p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="flex items-start gap-3">
-              <ShieldCheck size={22} className="mt-0.5 shrink-0 text-orange-600" aria-hidden="true" />
+              <ShieldCheck size={22} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />
               <div>
                 <h2 className="font-bold text-haven-ink">{isSubmittedForReview ? 'Dossier en cours de vérification' : 'Dossier de vérification requis'}</h2>
                 <p className="text-sm text-gray-600">{isSubmittedForReview ? 'Votre dossier a été transmis à Haven. Un administrateur vérifie votre identité avant d’activer les réservations.' : 'Votre pièce d’identité doit être validée avant toute réservation.'}</p>
               </div>
             </div>
-            <Button variant="primary" size="sm" className="shrink-0 border-none bg-orange-500 px-6 hover:bg-orange-600" onClick={() => setIsVerificationModalOpen(true)}>
+            <Button variant="primary" size="sm" className="shrink-0 px-6" onClick={() => setIsVerificationModalOpen(true)}>
               {isSubmittedForReview ? 'Dossier en cours de validation' : 'Compléter mon dossier'}
             </Button>
           </div>
@@ -513,7 +513,7 @@ export const TenantDashboard: React.FC = () => {
                           {/* Incident Button */}
                           <Button
                             variant="ghost"
-                            className="w-full h-10 rounded-2xl text-[11px] font-bold text-amber-600 bg-amber-50/30 hover:bg-amber-100/50 border border-dashed border-amber-200/50 transition-all gap-2"
+                            className="w-full h-10 rounded-2xl text-[11px] font-bold text-haven-red bg-haven-sand hover:bg-gray-100 border border-dashed border-gray-200 transition-all gap-2"
                             onClick={() => setReportState({
                               isOpen: true,
                               targetId: booking.listingId,
@@ -562,12 +562,12 @@ export const TenantDashboard: React.FC = () => {
 
                       {booking.status === 'APPROVED' && (
                         <div className="flex flex-col gap-3 py-2 text-center lg:text-left">
-                          <div className="p-3 bg-amber-50/60 border border-amber-100 rounded-2xl text-left">
-                            <p className="text-xs font-bold text-amber-800 flex items-center gap-1.5 justify-center lg:justify-start">
+                          <div className="p-3 bg-haven-sand border border-gray-200 rounded-2xl text-left">
+                            <p className="text-xs font-bold text-gray-700 flex items-center gap-1.5 justify-center lg:justify-start">
                               <Clock size={14} className="animate-pulse" />
                               Paiement à finaliser
                             </p>
-                            <p className="text-[11px] text-amber-700 mt-1 leading-relaxed">
+                            <p className="text-[11px] text-haven-red mt-1 leading-relaxed">
                               {booking.approvedAt ? (
                                 <span>Il vous reste <strong>{Math.max(1, 24 - Math.floor((Date.now() - new Date(booking.approvedAt).getTime()) / (1000 * 60 * 60)))}h</strong> pour régler votre séjour afin de bloquer définitivement votre place.</span>
                               ) : (

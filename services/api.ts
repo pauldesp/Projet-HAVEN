@@ -1,3 +1,4 @@
+import { withStoredPhotos } from './listingPhotos';
 import { isHavenThreadKey } from './havenThread';
 import type { OwnerConnectView, OwnerSettlementView } from './stripeConnect';
 import { assertCleaningPolicyAccepted } from './cleaningPolicy';
@@ -57,6 +58,14 @@ async function publicProfile(id: string): Promise<User | undefined> {
   if (!response.ok) return undefined;
   const data = await response.json();
   return { lastName: '', avatarUrl: '', email: '', ...data, id } as User;
+}
+
+/** Sends one photo to Firebase Storage through the server and returns its address (services/listingPhotos.ts). */
+async function uploadListingPhoto(listingId: string, photo: string): Promise<string> {
+  const response = await authenticatedFetch('/api/listing-photos', { method: 'POST', body: JSON.stringify({ listingId, photo }) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || typeof payload.url !== 'string') throw httpError(payload.error || 'La photo n’a pas pu être enregistrée.', response.status);
+  return payload.url;
 }
 
 export const apiService = {
@@ -320,6 +329,7 @@ export const apiService = {
         if (hasIncompleteRoom(listing.rooms)) throw new Error('Chaque chambre doit avoir un nom, un prix par nuit et une surface.');
         if (hasRoomWithoutOption(listing.rooms)) throw new Error('Chaque chambre doit disposer d’au moins une option du cahier des charges HAVEN.');
         if (listing.galleryUrls.length < 3 || hasMissingRoomPhoto(listing.rooms)) throw new Error('Ajoutez au moins trois photos des parties communes et une photo par chambre.');
+        listing = await withStoredPhotos(listing, photo => uploadListingPhoto(listing.id, photo));
         const normalizedListing = normalizeListingDescription(normalizeListingPhotos({
           ...listing,
           bookingMode: 'INSTANT',
@@ -372,6 +382,7 @@ export const apiService = {
             throw new HavenError('Une chambre avec une réservation active ne peut pas être supprimée. Annulez d’abord la réservation concernée.', '409');
           }
         }
+        listing = await withStoredPhotos(listing, photo => uploadListingPhoto(listing.id, photo));
         const normalizedListing = normalizeListingDescription(normalizeListingPhotos({
           ...listing,
           bookingMode: 'INSTANT',

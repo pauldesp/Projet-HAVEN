@@ -32,7 +32,7 @@ export const CookiePolicyPage: React.FC = () => {
 
         <div className="bg-white rounded-[1.75rem] sm:rounded-[2rem] p-5 sm:p-10 border border-gray-100 shadow-premium mb-6 space-y-6">
           <div className="flex gap-4 items-start">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0"><Cookie size={20} aria-hidden="true" /></div>
+            <div className="w-10 h-10 rounded-xl bg-haven-sand text-haven-red flex items-center justify-center shrink-0"><Cookie size={20} aria-hidden="true" /></div>
             <div>
               <h2 className="font-heading font-normal text-lg text-haven-ink">Uniquement le nécessaire</h2>
               <p className="mt-1 text-sm text-gray-600 leading-relaxed">Ces éléments servent au fonctionnement du site ou à une mesure d’audience anonyme. Ils ne demandent pas votre accord préalable, c’est pourquoi aucun bandeau ne s’affiche.</p>

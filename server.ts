@@ -75,6 +75,8 @@ import { OccupantError, guardianDeclarationRecord, normalizeOccupant, type Occup
 import { Resend } from "resend";
 import Stripe from "stripe";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
+import { getStorage } from "firebase-admin/storage";
+import { storeListingPhoto } from "./services/listingPhotosServer";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
@@ -117,6 +119,8 @@ let stripeClient: Stripe | null = null;
 const adminApp = getApps()[0] ?? initializeApp({ credential: applicationDefault(), projectId: firebaseConfig.projectId });
 const adminAuth = getAuth(adminApp);
 const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+/** Firebase Storage space of the project (created in the Firebase console, region europe-west2). */
+const listingPhotoBucket = () => getStorage(adminApp).bucket(process.env.FIREBASE_STORAGE_BUCKET || `${firebaseConfig.projectId}.firebasestorage.app`);
 const normalizeEmail = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const verificationLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
 // Back-office routes have their own, wider limit (below): an administrator opening a few tabs easily makes 30 calls a
@@ -2239,6 +2243,24 @@ async function startServer() {
   }));
 
   // Blocking dates changes only the dates: it must work even if the listing is not complete enough to be re-published.
+  // Listing photos go to Firebase Storage, one at a time; the listing keeps only their addresses (services/listingPhotos.ts).
+  app.post('/api/listing-photos', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const listingId = String(req.body?.listingId || '');
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(listingId)) return sendApiError(res, 422, 'Logement invalide.');
+      // A new listing has no document yet: any signed-in member may prepare its photos. An existing one: its owner or an administrator.
+      const existing = (await adminDb.collection('listings').doc(listingId).get()).data() as Listing | undefined;
+      if (existing && existing.ownerId !== req.user!.uid && !(await adminWith(req, 'listings.write'))) return sendApiError(res, 403, 'Accès refusé.');
+      const url = await storeListingPhoto(listingPhotoBucket(), listingId, req.body?.photo);
+      return res.json({ url });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/^Photo |^Logement /.test(message)) return sendApiError(res, 422, message);
+      console.error('Listing photo could not be stored.', error);
+      return sendApiError(res, 503, 'La photo n’a pas pu être enregistrée. Réessayez dans un instant.');
+    }
+  });
+
   app.post('/api/listings/:listingId/blocked-dates', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const listingId = String(req.params.listingId);

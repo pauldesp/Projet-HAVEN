@@ -59,10 +59,10 @@ export function OwnerPayoutSettings({ payouts = [] }: { payouts?: OwnerPayout[] 
         {account.status !== 'NOT_STARTED' && <button type="button" disabled={opening} onClick={() => void open('dashboard')} className="min-h-12 rounded-xl border border-gray-200 px-5 py-3 text-haven-ink font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">Gérer chez Stripe <ExternalLink size={16} /></button>}
       </div>
     </div>}
-    {account?.available && account.isTest && payouts.some(item => item.provider === 'STRIPE' && item.isTest) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+    {account?.available && account.isTest && payouts.some(item => item.provider === 'STRIPE' && item.isTest) && <div className="rounded-2xl border border-gray-200 bg-haven-sand p-4 space-y-3">
       <h4 className="font-bold text-haven-ink">Virements Stripe de test</h4>
       <p className="text-xs text-gray-600">Ces montants sont fictifs et restent exclus de vos revenus réels. Les statuts proviennent de la Sandbox Stripe.</p>
-      {payouts.filter(item => item.provider === 'STRIPE' && item.isTest).map(item => <div key={item.id} className="flex flex-wrap justify-between gap-2 border-t border-amber-200 pt-3 text-sm"><span>{ownerPayoutStatusLabel(item.status)}</span><span className="font-bold">{new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR'}).format(item.amountCents / 100)}</span></div>)}
+      {payouts.filter(item => item.provider === 'STRIPE' && item.isTest).map(item => <div key={item.id} className="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-3 text-sm"><span>{ownerPayoutStatusLabel(item.status)}</span><span className="font-bold">{new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR'}).format(item.amountCents / 100)}</span></div>)}
     </div>}
     {settlements.length > 0 && <div className="space-y-3">
       <h4 className="font-bold text-haven-ink">Suivi des transferts par réservation</h4>

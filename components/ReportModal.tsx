@@ -42,9 +42,9 @@ function HousematePicker({ housemates, value, onChange }: { housemates: Housemat
 }
 
 function StepSummary({ label, value, onChange }: { label: string; value: string; onChange: () => void }) {
-  return <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/40 px-4 py-3">
+  return <div className="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-haven-sand px-4 py-3">
     <p className="min-w-0 text-sm"><span className="text-gray-500">{label} : </span><span className="font-bold text-haven-ink">{value}</span></p>
-    <button type="button" onClick={onChange} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-amber-700 underline underline-offset-2">Modifier</button>
+    <button type="button" onClick={onChange} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-haven-red underline underline-offset-2">Modifier</button>
   </div>;
 }
 
@@ -211,7 +211,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
         {/* Header */}
         <div className="shrink-0 p-4 sm:p-8 border-b border-gray-100 flex items-center justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <div className={`shrink-0 w-12 h-12 rounded-2xl flex items-center justify-center ${isIncident ? 'bg-amber-100 text-amber-600' : 'bg-haven-red/10 text-haven-red'}`}>
+            <div className={`shrink-0 w-12 h-12 rounded-2xl flex items-center justify-center ${isIncident ? 'bg-haven-blush text-haven-red' : 'bg-haven-red/10 text-haven-red'}`}>
               <AlertTriangle size={24} />
             </div>
             <div>
@@ -244,8 +244,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
                   {INCIDENT_CATEGORIES.map(cat => (
                     <button key={cat.id} type="button" onClick={() => { setIncidentReport(prev => ({ ...prev, category: cat.title, subCategory: '' })); revealNextStep(); }}
-                      className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-gray-50 bg-gray-50 p-4 text-left transition-all hover:border-amber-200">
-                      <span className="text-[11px] font-bold text-amber-600">{cat.id}</span>
+                      className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-gray-50 bg-gray-50 p-4 text-left transition-all hover:border-gray-200">
+                      <span className="text-[11px] font-bold text-haven-red">{cat.id}</span>
                       <span className="text-sm font-bold text-haven-ink">{cat.title}</span>
                     </button>
                   ))}
@@ -258,7 +258,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {(INCIDENT_CATEGORIES.find(c => c.title === incidentReport.category)?.items || []).map(item => (
                     <button key={item} type="button" onClick={() => { setIncidentReport(prev => ({ ...prev, subCategory: item })); revealNextStep(); }}
-                      className="min-h-12 rounded-xl border border-amber-100 bg-white p-3 text-left text-sm font-semibold text-amber-900 transition-all hover:border-amber-300 hover:bg-amber-50/40">
+                      className="min-h-12 rounded-xl border border-gray-200 bg-white p-3 text-left text-sm font-semibold text-haven-ink transition-all hover:border-haven-navy/30 hover:bg-haven-sand">
                       {item}
                     </button>
                   ))}
@@ -272,7 +272,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <div className="space-y-2">
                   <label htmlFor="incident-description" className="block text-sm font-bold text-haven-ink">3. Décrivez ce que vous constatez</label>
                   <textarea id="incident-description" rows={4} maxLength={4999}
-                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm outline-none transition-colors focus:border-amber-500"
+                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm outline-none transition-colors focus:border-haven-navy"
                     placeholder="Où, depuis quand, ce qui ne fonctionne pas ou n’est pas conforme…"
                     value={incidentReport.description}
                     onChange={e => setIncidentReport({ ...incidentReport, description: e.target.value })} />
@@ -298,7 +298,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                       </div>
                     ) : (
                       <button type="button" onClick={handleAddPhoto}
-                        className="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 font-bold text-gray-500 transition-all hover:border-amber-300 hover:bg-amber-50/30 hover:text-amber-600">
+                        className="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 font-bold text-gray-500 transition-all hover:border-haven-navy/30 hover:bg-haven-sand hover:text-haven-red">
                         <Camera size={22} />
                         <span className="text-xs">Prendre ou choisir une photo</span>
                       </button>

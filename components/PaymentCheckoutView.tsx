@@ -22,15 +22,15 @@ export function PaymentCheckoutView({ details, busy, error, expired = false, onP
     </div></header>
     <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
       <Link to={confirmed ? '/dashboard' : `/listing/${booking.listingId}`} className="mb-8 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-haven-ink"><ArrowLeft size={16} />{confirmed ? 'Mes séjours' : 'Retour au logement'}</Link>
-      {simulation && <div className="mb-8 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900"><FlaskConical size={20} className="mt-0.5 shrink-0" /><div><p className="font-bold">Mode test — aucun débit bancaire</p><p className="mt-1 leading-relaxed">Les informations de carte sont fictives et préremplies. {confirmed ? 'Ce séjour a été confirmé pour tester le parcours.' : 'Le bouton ci-dessous simule le paiement et confirme le séjour pour les tests.'}</p></div></div>}
-      {!simulation && details.isTest && <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900"><p className="font-bold">Stripe en mode test · Aucun débit réel</p><p className="mt-1">Utilisez une carte de test Stripe pour effectuer cette réservation. Les transferts et virements seront également fictifs.</p></div>}
+      {simulation && <div className="mb-8 flex items-start gap-3 rounded-2xl border border-gray-200 bg-haven-sand px-5 py-4 text-sm text-haven-ink"><FlaskConical size={20} className="mt-0.5 shrink-0" /><div><p className="font-bold">Mode test — aucun débit bancaire</p><p className="mt-1 leading-relaxed">Les informations de carte sont fictives et préremplies. {confirmed ? 'Ce séjour a été confirmé pour tester le parcours.' : 'Le bouton ci-dessous simule le paiement et confirme le séjour pour les tests.'}</p></div></div>}
+      {!simulation && details.isTest && <div className="mb-8 rounded-2xl border border-gray-200 bg-haven-sand px-5 py-4 text-sm text-haven-ink"><p className="font-bold">Stripe en mode test · Aucun débit réel</p><p className="mt-1">Utilisez une carte de test Stripe pour effectuer cette réservation. Les transferts et virements seront également fictifs.</p></div>}
       <div className="grid items-start gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
         <section>
           {confirmed ? <div className="rounded-3xl border border-green-100 bg-white p-7 sm:p-9">
             <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-green-50 text-green-600"><CheckCircle2 size={34} /></div>
             <h1 className="text-3xl font-bold leading-tight">{booking.status === 'COMPLETED' ? 'Votre séjour est terminé' : 'Votre réservation est confirmée'}</h1>
             <p className="mt-4 leading-relaxed text-gray-500">Votre séjour est maintenant visible dans votre espace et celui du propriétaire. Retrouvez-y les informations pour votre arrivée.</p>
-            {booking.paymentIsTest && <p className="mt-4 text-sm font-medium text-amber-800">Confirmation de test : aucun paiement réel n’a été encaissé.</p>}
+            {booking.paymentIsTest && <p className="mt-4 text-sm font-medium text-gray-700">Confirmation de test : aucun paiement réel n’a été encaissé.</p>}
             <Link to="/dashboard" className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-haven-navy px-5 py-4 font-bold text-white">Voir mes séjours <ArrowRight size={18} /></Link>
           </div> : <>
             <p className="mb-3 text-xs font-bold text-gray-400">Dernière étape</p>

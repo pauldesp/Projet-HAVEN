@@ -549,18 +549,18 @@ export const LoginPage: React.FC = () => {
 
               {/* Role Mismatch Warning */}
               {currentUser && initialRole === UserRole.OWNER && currentUser.role === UserRole.TENANT && (
-                <div className="mb-8 p-6 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-4 animate-fade-in">
-                  <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center shrink-0">
-                    <AlertCircle className="text-amber-600" size={24} />
+                <div className="mb-8 p-6 bg-haven-sand border border-gray-200 rounded-2xl flex items-start gap-4 animate-fade-in">
+                  <div className="w-10 h-10 bg-haven-blush rounded-xl flex items-center justify-center shrink-0">
+                    <AlertCircle className="text-haven-red" size={24} />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-amber-900 mb-1">Compte locataire détecté</p>
-                    <p className="text-xs text-amber-800 leading-relaxed mb-3">
+                    <p className="text-sm font-bold text-haven-ink mb-1">Compte locataire détecté</p>
+                    <p className="text-xs text-gray-700 leading-relaxed mb-3">
                       Vous êtes actuellement connecté avec un compte locataire. Pour publier une annonce, vous devez vous déconnecter et utiliser un compte propriétaire.
                     </p>
                     <button 
                       onClick={() => logout()}
-                      className="text-xs font-bold text-amber-900 hover:opacity-70 transition-opacity"
+                      className="text-xs font-bold text-haven-ink hover:opacity-70 transition-opacity"
                     >
                       Se déconnecter
                     </button>

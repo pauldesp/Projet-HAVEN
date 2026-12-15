@@ -61,7 +61,7 @@ export const ForPartners: React.FC = () => {
         {/* For whom: three plain benefits each. */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-8 sm:mb-14">
           {([
-            { Icon: GraduationCap, tone: 'bg-indigo-50 text-indigo-600', check: 'text-indigo-600', title: 'Écoles et universités', who: 'Services logement, relations internationales, bureaux des élèves',
+            { Icon: GraduationCap, tone: 'bg-haven-navy/5 text-haven-navy', check: 'text-haven-navy', title: 'Écoles et universités', who: 'Services logement, relations internationales, bureaux des élèves',
               items: ['Une chambre pour un semestre, un stage ou un échange', 'Plusieurs périodes réservées en une fois pour les alternants', 'Pas de garant : chaque séjour est payé à la réservation'] },
             { Icon: Building2, tone: 'bg-haven-red/5 text-haven-red', check: 'text-haven-red', title: 'Entreprises', who: 'Ressources humaines, intégration, mobilité',
               items: ['Une chambre prête à vivre dès le premier jour', 'Des séjours de quelques nuits à plusieurs mois', 'Un prix tout compris, connu à l’avance'] },

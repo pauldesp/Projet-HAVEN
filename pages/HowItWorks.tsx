@@ -12,32 +12,32 @@ type Fact = { icon: React.ElementType; title: string; text: string };
 /** Each step: one short sentence, then at most two practical details. Everything matches how the site really works. */
 const TENANT_STEPS: Step[] = [
   {
-    icon: UserCheck, tone: 'bg-indigo-50 text-indigo-600', title: 'Faites vérifier votre compte',
+    icon: UserCheck, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Faites vérifier votre compte',
     text: 'Une seule fois, avant votre première réservation.',
     details: ['Ajoutez une pièce d’identité et un justificatif de domicile dans « Mon compte ».', 'Haven vérifie votre dossier. Vos justificatifs restent privés.'],
   },
   {
-    icon: Search, tone: 'bg-sky-50 text-sky-600', title: 'Trouvez votre chambre',
+    icon: Search, tone: 'bg-haven-blush text-haven-red', title: 'Trouvez votre chambre',
     text: 'Cherchez par ville et par dates.',
     details: ['Un séjour de quelques nuits à plusieurs mois, ou plusieurs périodes avec la récurrence.', 'La fiche montre la chambre, le logement et les colocataires présents.'],
   },
   {
-    icon: CreditCard, tone: 'bg-emerald-50 text-emerald-600', title: 'Réservez et payez',
+    icon: CreditCard, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Réservez et payez',
     text: 'C’est immédiat, sans attendre l’accord du propriétaire.',
     details: ['Le prix affiché comprend tout : nuits, ménage et frais de service.', 'Paiement par carte, sécurisé par Stripe.'],
   },
   {
-    icon: KeyRound, tone: 'bg-amber-50 text-amber-600', title: 'Arrivez',
+    icon: KeyRound, tone: 'bg-haven-blush text-haven-red', title: 'Arrivez',
     text: 'Vos consignes d’accès arrivent 72 heures avant.',
     details: ['Le jour J, faites l’état des lieux d’entrée avec quelques photos depuis votre téléphone.', 'Il sert de référence en cas de désaccord.'],
   },
   {
-    icon: Home, tone: 'bg-teal-50 text-teal-600', title: 'Vivez votre séjour',
+    icon: Home, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Vivez votre séjour',
     text: 'Un logement partagé, dont chacun prend soin.',
     details: ['Le propriétaire fait nettoyer les parties communes chaque semaine ; vous rangez et nettoyez derrière vous.', 'Un problème ? Signalez-le depuis « Mes séjours ».'],
   },
   {
-    icon: ClipboardCheck, tone: 'bg-rose-50 text-haven-red', title: 'Partez',
+    icon: ClipboardCheck, tone: 'bg-haven-blush text-haven-red', title: 'Partez',
     text: 'Laissez la chambre comme vous aimeriez la trouver.',
     details: ['Faites le ménage de votre chambre et des espaces que vous avez utilisés.', 'Validez l’état des lieux de sortie, avec quelques photos, puis laissez un avis.'],
   },
@@ -52,32 +52,32 @@ const TENANT_FACTS: Fact[] = [
 
 const OWNER_STEPS: Step[] = [
   {
-    icon: BadgeCheck, tone: 'bg-indigo-50 text-indigo-600', title: 'Faites vérifier votre compte',
+    icon: BadgeCheck, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Faites vérifier votre compte',
     text: 'Identité et justificatif de domicile, une seule fois.',
     details: ['Passez en mode propriétaire avec le bouton à flèches en haut de l’écran.'],
   },
   {
-    icon: Banknote, tone: 'bg-emerald-50 text-emerald-600', title: 'Configurez vos versements',
+    icon: Banknote, tone: 'bg-haven-blush text-haven-red', title: 'Configurez vos versements',
     text: 'Votre compte bancaire, enregistré avec Stripe.',
     details: ['Dans l’onglet Finances de votre espace. Obligatoire avant toute publication.'],
   },
   {
-    icon: Home, tone: 'bg-rose-50 text-haven-red', title: 'Publiez votre annonce',
+    icon: Home, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Publiez votre annonce',
     text: 'Gratuitement, chambre par chambre.',
     details: ['Photos, équipements, règles de la maison et consignes d’accès.', 'Vous fixez le prix par nuit, le forfait ménage et le minimum de nuits.'],
   },
   {
-    icon: ShieldCheck, tone: 'bg-violet-50 text-violet-600', title: 'Haven vérifie l’annonce',
+    icon: ShieldCheck, tone: 'bg-haven-blush text-haven-red', title: 'Haven vérifie l’annonce',
     text: 'Avant sa mise en ligne, puis après chaque modification.',
     details: ['Logement propre, chambres meublées, cuisine équipée, ménage des parties communes chaque semaine.'],
   },
   {
-    icon: CalendarCheck, tone: 'bg-sky-50 text-sky-600', title: 'Recevez des réservations',
+    icon: CalendarCheck, tone: 'bg-haven-navy/5 text-haven-navy', title: 'Recevez des réservations',
     text: 'Les locataires vérifiés réservent vos dates libres.',
     details: ['Bloquez à l’avance vos dates indisponibles.', 'Haven envoie vos consignes d’accès au locataire 72 heures avant son arrivée.'],
   },
   {
-    icon: FileText, tone: 'bg-amber-50 text-amber-600', title: 'Soyez payé',
+    icon: FileText, tone: 'bg-haven-blush text-haven-red', title: 'Soyez payé',
     text: 'Après l’état des lieux d’entrée de chaque locataire.',
     details: ['Le virement part automatiquement vers votre compte bancaire.', 'Les états des lieux d’entrée et de sortie, avec photos, arrivent dans votre espace.'],
   },

@@ -85,9 +85,9 @@ export function AvailabilityBlocker({ listing, onSaved }: { listing: Listing; on
         </button>
       </div>
       <p className="mt-1 text-xs text-gray-500">Choisissez le premier jour puis le jour de reprise : les nuits entre les deux sont bloquées. Les périodes déjà bloquées apparaissent en rose dans le calendrier.</p>
-      {selected.length > 0 && alreadyBlocked > 0 && <p className="mt-1 text-xs font-medium text-amber-700">{requested.length ? `${alreadyBlocked} nuit${alreadyBlocked > 1 ? 's' : ''} déjà bloquée${alreadyBlocked > 1 ? 's' : ''} : seules les ${requested.length} autres seront ajoutées.` : 'Toutes ces nuits sont déjà bloquées.'}</p>}
+      {selected.length > 0 && alreadyBlocked > 0 && <p className="mt-1 text-xs font-medium text-haven-red">{requested.length ? `${alreadyBlocked} nuit${alreadyBlocked > 1 ? 's' : ''} déjà bloquée${alreadyBlocked > 1 ? 's' : ''} : seules les ${requested.length} autres seront ajoutées.` : 'Toutes ces nuits sont déjà bloquées.'}</p>}
     </div>
-    {overlapping && <p role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Une réservation existe déjà sur une partie de ces dates. Le blocage ne l’annule pas : il empêche seulement de nouvelles réservations.</p>}
+    {overlapping && <p role="alert" className="rounded-xl bg-haven-sand px-4 py-3 text-sm text-gray-700">Une réservation existe déjà sur une partie de ces dates. Le blocage ne l’annule pas : il empêche seulement de nouvelles réservations.</p>}
 
     <section>
       <h3 className="text-sm font-bold text-haven-ink">Dates bloquées · {targetName}</h3>

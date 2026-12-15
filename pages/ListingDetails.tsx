@@ -13,7 +13,7 @@ import { Button } from '../components/Button';
 import { BookingModal } from '../components/BookingModal';
 import { ListingCalendar } from '../components/ListingCalendar';
 import ReactMarkdown from 'react-markdown';
-import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, Archive, ShieldCheck, AlertCircle, Loader2, ChevronDown } from 'lucide-react';
+import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, Archive, ShieldCheck, AlertCircle, Loader2, ChevronDown, Home } from 'lucide-react';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
 import { BookingAvailability, HousematePreview, Room, User } from '../types';
@@ -38,7 +38,7 @@ export const ListingDetails: React.FC = () => {
   const { id } = useParams();
   useEffect(() => { if (id) trackListingView(id); }, [id]);
   const { currentUser, refreshUser } = useAuth();
-  const { getListingById, saveBlockedDates } = useListings();
+  const { getListingById, saveBlockedDates, isLoading: listingsLoading, error: listingsError, refreshListings } = useListings();
   const listing = getListingById(id || '');
   const calendarRef = useRef<HTMLDivElement>(null);
 
@@ -157,7 +157,12 @@ export const ListingDetails: React.FC = () => {
     return () => { cancelled = true; };
   }, [currentUser?.id, isListingOwner, listing?.id, activeRoom?.id, startDate, endDate]);
 
-  if (!listing || !activeRoom) return <div className="pt-24 text-center">Logement non trouvé</div>;
+  // While the homes are still loading, wait instead of saying the home does not exist (Paul, 15 December 2026).
+  if (!listing && listingsLoading) return <div role="status" className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-center">
+    <Loader2 size={32} className="animate-spin text-haven-red" aria-hidden="true" />
+    <p className="text-sm text-gray-500">Chargement du logement…</p>
+  </div>;
+  if (!listing || !activeRoom) return <ListingUnavailable failed={Boolean(listingsError)} onRetry={() => void refreshListings()} />;
 
   const isBlockingWholeListing = isListingOwner && blockTarget === 'LISTING';
   const blockedRoom = blockTarget === 'LISTING'
@@ -865,3 +870,24 @@ export const ListingDetails: React.FC = () => {
     </>
   );
 };
+
+/** Shown when a home cannot be displayed: a loading problem (with « Réessayer ») or a home that is no longer online. */
+function ListingUnavailable({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  return <div className="flex min-h-[60vh] items-center justify-center px-6 py-16">
+    <div className="w-full max-w-md text-center">
+      <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-haven-blush text-haven-red">
+        {failed ? <AlertCircle size={28} aria-hidden="true" /> : <Home size={28} aria-hidden="true" />}
+      </div>
+      <h1 className="font-heading text-3xl font-normal text-haven-ink">{failed ? 'Le logement n’a pas pu s’afficher' : 'Ce logement n’est plus disponible'}</h1>
+      <p className="mt-3 text-gray-500">{failed
+        ? 'La connexion a été interrompue pendant le chargement. Réessayez dans un instant.'
+        : 'L’annonce a peut-être été retirée par son propriétaire, ou le lien est incomplet. D’autres colocations vous attendent.'}</p>
+      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+        {failed
+          ? <Button onClick={onRetry}>Réessayer</Button>
+          : <Link to="/search" className="inline-flex min-h-11 items-center justify-center rounded-full bg-haven-navy px-6 font-semibold text-white hover:bg-haven-navy-deep">Voir les logements</Link>}
+        <Link to="/" className="inline-flex min-h-11 items-center justify-center rounded-full border border-gray-300 px-6 font-semibold text-haven-ink hover:bg-gray-100">Retour à l’accueil</Link>
+      </div>
+    </div>
+  </div>;
+}

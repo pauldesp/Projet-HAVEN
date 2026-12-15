@@ -299,7 +299,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             </div>
           ) : type === 'OUT' && !inventoryTiming.isAvailable && !isForcedOverride ? (
             <div className="min-h-[420px] flex flex-col items-center justify-center text-center max-w-xl mx-auto space-y-6">
-              <div className="w-20 h-20 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center">
+              <div className="w-20 h-20 rounded-full bg-haven-sand text-haven-red flex items-center justify-center">
                 <AlertTriangle size={36} />
               </div>
               <div>
@@ -460,22 +460,22 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         setHasDamage(true);
                         setCheckoutChecklist(prev => ({ ...prev, no_new_damage: false }));
                       }}
-                      className={`p-4 rounded-2xl border text-left transition-all ${hasDamage ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white hover:border-gray-300'}`}
+                      className={`p-4 rounded-2xl border text-left transition-all ${hasDamage ? 'border-amber-300 bg-haven-sand' : 'border-gray-200 bg-white hover:border-gray-300'}`}
                     >
-                      <AlertTriangle className="text-amber-600 mb-2" size={22} />
+                      <AlertTriangle className="text-haven-red mb-2" size={22} />
                       <div className="font-bold text-haven-ink">Je signale une dégradation</div>
                       <div className="text-xs text-gray-500 mt-1">Ajoutez une description et une preuve photo.</div>
                     </button>
                   </div>
 
                   {hasDamage && (
-                    <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-4">
+                    <div className="p-5 rounded-2xl bg-haven-sand border border-gray-200 space-y-4">
                       <textarea
                         value={damageDescription}
                         onChange={e => setDamageDescription(e.target.value)}
                         placeholder="Décrivez précisément la dégradation..."
                         rows={3}
-                        className="w-full rounded-xl border border-amber-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-amber-200"
+                        className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-haven-navy/20"
                       />
                       <PhotoSection label="Photo de la dégradation" helper="1 photo minimum" minPhotos={1} guidance="Montrez clairement la dégradation ; une seconde vue peut aider à la situer." photos={checkoutPhotos.DAMAGE} onAdd={() => addCheckoutPhoto('DAMAGE')} onRemove={i => removeCheckoutPhoto('DAMAGE', i)} compact />
                     </div>
@@ -689,8 +689,8 @@ const CheckinCard: React.FC<{
         {Object.entries(CHECKIN_QUESTIONS[area]).map(([key, label]) => <BinaryQuestion key={key} label={label} value={assessment[key as CheckinField] ?? null} onChange={value => onChoice(key as CheckinField, value)} />)}
 
         {hasIssue && (
-          <div className="mt-5 rounded-2xl bg-amber-50 border border-amber-100 p-4 space-y-4">
-            <div className="flex items-start gap-2 text-amber-800">
+          <div className="mt-5 rounded-2xl bg-haven-sand border border-gray-200 p-4 space-y-4">
+            <div className="flex items-start gap-2 text-gray-700">
               <Info size={18} className="mt-0.5 shrink-0" />
               <p className="text-xs leading-relaxed">{area === 'ARRIVAL' ? 'Décrivez la difficulté rencontrée. Une photo peut être ajoutée si elle est utile, sans montrer de code d’accès.' : 'Décrivez ce qui n’est pas conforme et ajoutez au moins une photo. Cette preuve sera horodatée.'}</p>
             </div>
@@ -700,7 +700,7 @@ const CheckinCard: React.FC<{
               onChange={e => onComment(e.target.value)}
               placeholder={area === 'ARRIVAL' ? 'Ex. Indications imprécises, clé difficile à trouver ou serrure qui fonctionne mal…' : 'Ex. Équipement manquant, meuble abîmé, cuisine sale à mon arrivée…'}
               rows={3}
-              className="w-full rounded-xl border border-amber-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-amber-200"
+              className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-haven-navy/20"
             />
             <PhotoSection maxPhotos={area === 'ARRIVAL' ? 2 : MAX_CHECKIN_PHOTOS_PER_AREA} label={area === 'ARRIVAL' ? 'Photos de la difficulté (facultatives)' : 'Photos de la non-conformité'} helper={area === 'ARRIVAL' ? '2 photos maximum' : '1 photo minimum, 5 maximum'} photos={assessment.photos} onAdd={onAddPhoto} onRemove={onRemovePhoto} compact />
           </div>
@@ -721,8 +721,8 @@ const BinaryQuestion: React.FC<{ label: string; value: boolean | null; onChange:
 );
 
 const SummaryStatus: React.FC<{ label: string; ok: boolean }> = ({ label, ok }) => (
-  <div className={`rounded-2xl border p-4 ${ok ? 'bg-green-50 border-green-100' : 'bg-amber-50 border-amber-100'}`}>
-    <div className={`text-xs font-bold ${ok ? 'text-green-700' : 'text-amber-700'}`}>{ok ? 'Conforme' : 'Signalement'}</div>
+  <div className={`rounded-2xl border p-4 ${ok ? 'bg-green-50 border-green-100' : 'bg-haven-sand border-gray-200'}`}>
+    <div className={`text-xs font-bold ${ok ? 'text-green-700' : 'text-haven-red'}`}>{ok ? 'Conforme' : 'Signalement'}</div>
     <div className="font-bold text-haven-ink mt-1">{label}</div>
   </div>
 );

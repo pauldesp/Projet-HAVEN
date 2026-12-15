@@ -166,7 +166,7 @@ export const OwnerDashboard: React.FC = () => {
   const openIncidents = ownerIncidents.filter(i => i.status === 'NEW' || i.status === 'INVESTIGATING').length;
   const listingStatus: Record<string, { label: string; dot: string }> = {
     APPROVED: { label: 'En ligne', dot: 'bg-green-500' },
-    PENDING: { label: 'En vérification', dot: 'bg-orange-500' },
+    PENDING: { label: 'En vérification', dot: 'bg-amber-500' },
     REJECTED: { label: 'Refusé', dot: 'bg-haven-red' },
     DRAFT: { label: 'Brouillon', dot: 'bg-gray-400' },
   };
@@ -198,15 +198,15 @@ export const OwnerDashboard: React.FC = () => {
         </header>
 
         {!canPublish && (
-          <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-orange-100 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-haven-sand p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="flex items-start gap-3">
-              <ShieldCheck size={22} className="mt-0.5 shrink-0 text-orange-600" aria-hidden="true" />
+              <ShieldCheck size={22} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />
               <div>
                 <h2 className="font-bold text-haven-ink">{isSubmittedForReview ? 'Dossier en cours de vérification' : 'Dossier propriétaire requis'}</h2>
                 <p className="text-sm text-gray-600">{isSubmittedForReview ? 'Votre dossier a été transmis à Haven. Un administrateur vérifie votre identité avant d’activer la mise en ligne.' : 'Votre pièce d’identité doit être validée avant toute mise en ligne.'}</p>
               </div>
             </div>
-            <Button variant="primary" size="sm" className="shrink-0 border-none bg-orange-500 px-6 hover:bg-orange-600" onClick={() => setIsVerificationModalOpen(true)}>
+            <Button variant="primary" size="sm" className="shrink-0 px-6" onClick={() => setIsVerificationModalOpen(true)}>
               {isSubmittedForReview ? 'Dossier en cours de validation' : 'Compléter mon dossier'}
             </Button>
           </div>
@@ -485,13 +485,13 @@ export const OwnerDashboard: React.FC = () => {
                       return (
                         <div key={document.id} className="rounded-3xl border border-gray-100 bg-gray-50/60 p-6">
                           <div className="flex items-start gap-4">
-                            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${status === 'Validé' ? 'bg-green-100 text-green-600' : url ? 'bg-orange-100 text-orange-600' : 'bg-white text-gray-400'}`}>
+                            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${status === 'Validé' ? 'bg-green-100 text-green-600' : url ? 'bg-amber-100 text-amber-700' : 'bg-white text-gray-400'}`}>
                               <document.icon size={22} />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h4 className="font-bold text-haven-ink">{document.label}</h4>
-                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${status === 'Validé' ? 'bg-green-100 text-green-700' : status === 'En attente' ? 'bg-orange-100 text-orange-700' : 'bg-gray-200 text-gray-500'}`}>{status}</span>
+                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${status === 'Validé' ? 'bg-green-100 text-green-700' : status === 'En attente' ? 'bg-amber-100 text-amber-800' : 'bg-gray-200 text-gray-500'}`}>{status}</span>
                               </div>
                               <p className="mt-2 text-sm leading-relaxed text-gray-500">{document.detail}</p>
                             </div>
@@ -504,7 +504,7 @@ export const OwnerDashboard: React.FC = () => {
                       );
                     })}
                   </div>
-                  {!canPublish && <div className="rounded-2xl border border-orange-100 bg-orange-50 px-5 py-4 text-sm text-orange-800">Transmettez votre pièce d’identité et complétez les confirmations de votre e-mail et de votre téléphone. HAVEN examinera ensuite votre identité.</div>}
+                  {!canPublish && <div className="rounded-2xl border border-gray-200 bg-haven-sand px-5 py-4 text-sm text-gray-700">Transmettez votre pièce d’identité et complétez les confirmations de votre e-mail et de votre téléphone. HAVEN examinera ensuite votre identité.</div>}
                 </div>
               );
             })()}
@@ -525,7 +525,7 @@ export const OwnerDashboard: React.FC = () => {
                         <div className="flex items-center gap-3 mb-1">
                           <h4 className="font-bold text-haven-ink">{incident.title}</h4>
                           <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase ${
-                            incident.priority === 'HIGH' ? 'bg-red-500 text-white' : 'bg-orange-500 text-white'
+                            incident.priority === 'HIGH' ? 'bg-red-500 text-white' : 'bg-amber-500 text-white'
                           }`}>
                             {incidentStatusLabel(incident.status)}
                           </span>

@@ -38,9 +38,9 @@ export function AccountPage() {
     <AccountResidence />
     <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-soft md:p-8">
       <h2 className="flex items-center gap-3 font-heading text-xl font-normal text-haven-ink"><ShieldCheck size={22} />{tr("Vérification du compte")}</h2>
-      <p className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-bold ${verified && !exception ? 'bg-green-50 text-green-700' : pending ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}`}>{status}</p>
+      <p className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-bold ${verified && !exception ? 'bg-green-50 text-green-700' : pending ? 'bg-blue-50 text-blue-700' : 'bg-haven-sand text-gray-700'}`}>{status}</p>
       {currentUser.rejectionReason && currentUser.status === 'REJECTED' && <p className="mt-3 text-sm text-gray-600">{currentUser.rejectionReason}</p>}
-      {currentUser.correctionRequest && !pending && currentUser.status !== 'REJECTED' && <div className="mt-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+      {currentUser.correctionRequest && !pending && currentUser.status !== 'REJECTED' && <div className="mt-3 rounded-2xl bg-haven-sand p-4 text-sm text-haven-ink">
         <p className="whitespace-pre-line">{currentUser.correctionRequest.message}</p>
         <p className="mt-2 font-semibold">{tr("Corrigez l’information ci-dessus (« Modifier »), puis renvoyez votre dossier.")}</p>
       </div>}

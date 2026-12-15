@@ -22,6 +22,12 @@ import { MAX_STAY_NIGHTS, countNights } from '../services/stay';
 import { minimumNights } from '../services/minimumStay';
 import { parseRecurringPeriods, matchRecurringStays, completionForPeriod, recurringScore } from '../services/recurringSearch';
 import { distanceKm, validCoordinates } from '../services/proximity';
+
+/** « À proximité » (Paul, 15 December 2026): homes within 100 km only, 6 at a time. */
+const NEARBY_MAX_KM = 100;
+const NEARBY_PAGE = 6;
+/** With nothing within 100 km, the 10 closest homes are shown whatever the distance. */
+const NEARBY_FALLBACK = 10;
 import { AMENITIES_LIST } from '../services/amenities';
 
 interface ListingWithDistance extends Listing {
@@ -60,6 +66,7 @@ export const SearchPage: React.FC = () => {
   const isRecurring = requestedPeriods.length > 1;
   const [recurringSearchOpen, setRecurringSearchOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [nearbyShown, setNearbyShown] = useState(NEARBY_PAGE);
   const [sortChoice, setSortChoice] = useState<'best' | 'coverage'>('best');
   const flexibleDates = searchParams.get('flex') === '1';
   const cityParam = searchParams.get('city') || '';
@@ -72,6 +79,8 @@ export const SearchPage: React.FC = () => {
   const [searchEnd, setSearchEnd] = useState(searchParams.get('end') || '');
   // Audience: the searched city (never an address), once per change of search.
   useEffect(() => { trackSearch(cityParam, isRecurring, searchParams.toString()); }, [cityParam, isRecurring, searchParams]);
+  // A new search starts again with the 6 closest homes.
+  useEffect(() => { setNearbyShown(NEARBY_PAGE); }, [searchParams]);
   // Lot 8: a city not open yet shows "bientôt disponible" with the waiting list.
   const [cityClosed, setCityClosed] = useState(false);
   useEffect(() => { setCityClosed(false); if (!cityParam) return; void fetch(`/api/cities/status?city=${encodeURIComponent(cityParam.split(',')[0])}`).then(response => response.ok ? response.json() : null).then(result => setCityClosed(result?.open === false)).catch(() => undefined); }, [cityParam]);
@@ -186,7 +195,7 @@ export const SearchPage: React.FC = () => {
   }, [cityParam, cityCode]);
 
   // Filter Logic
-  const { exactMatches, nearbyDateMatches, nearbyMatches, completionCandidates } = useMemo(() => {
+  const { exactMatches, nearbyDateMatches, nearbyMatches, nearbyFallback, completionCandidates } = useMemo(() => {
     // 0. Security Filter: ONLY APPROVED LISTINGS
     const approvedListings = allListings.filter(l => l.status === 'APPROVED');
 
@@ -240,12 +249,15 @@ export const SearchPage: React.FC = () => {
     // 4. Proximity search keeps the exact dates and excludes the city already
     // shown in the first two sections.
     let nearbyMatches: ListingWithDistance[] = [];
+    let nearbyFallback = false;
     if (cityParam && dynamicCityCoords) {
-      nearbyMatches = sortByDistance(
+      const byDistance = sortByDistance(
         listingsMatchingFilters.filter(listing => isAvailableForRequestedStay(listing) && matchesStayPrice(listing) && !isInRequestedCity(listing)),
         dynamicCityCoords
       );
-      // Distance limit removed as requested
+      nearbyMatches = byDistance.filter(listing => listing.distance <= NEARBY_MAX_KM);
+      // Nothing within 100 km: still show the closest homes, so the site never looks empty.
+      if (!nearbyMatches.length && byDistance.length) { nearbyMatches = byDistance.slice(0, NEARBY_FALLBACK); nearbyFallback = true; }
     }
 
     if (isRecurring) {
@@ -261,6 +273,7 @@ export const SearchPage: React.FC = () => {
       completionCandidates: listingsMatchingFilters,
       exactMatches, 
       nearbyMatches,
+      nearbyFallback,
       nearbyDateMatches,
     };
   }, [allListings, availability, cityParam, startDate, endDate, priceMin, priceMax, selectedTypes, minRooms, maxRooms, selectedAmenities, selectedRoomOptions, dynamicCityCoords, isRecurring, recurrenceMatches, sortChoice]);
@@ -372,14 +385,14 @@ export const SearchPage: React.FC = () => {
 
         {/* Banner: Exact dates are unavailable in the requested city */}
         {!isSearching && exactMatches.length === 0 && cityParam && (nearbyDateMatches.length > 0 || nearbyMatches.length > 0) && (
-          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-3 md:mb-8 md:items-center md:gap-6 md:rounded-3xl md:p-6 animate-fade-in-up">
-            <div className="shrink-0 rounded-xl bg-orange-100 p-2 text-orange-600 md:rounded-2xl md:p-4">
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-gray-200 bg-haven-sand p-3 md:mb-8 md:items-center md:gap-6 md:rounded-3xl md:p-6 animate-fade-in-up">
+            <div className="shrink-0 rounded-xl bg-haven-blush p-2 text-haven-red md:rounded-2xl md:p-4">
               <MapPin className="h-5 w-5 md:h-8 md:w-8" />
             </div>
             <div>
-              <h3 className="text-sm font-bold leading-snug text-orange-900 md:text-lg">Aucun logement libre à {cityParam.split(',')[0]} pour ces dates</h3>
-              <p className="mt-1 text-xs leading-relaxed text-orange-800/70 md:hidden">{nearbyDateMatches.length > 0 ? 'D’autres dates et logements à proximité sont proposés ci-dessous.' : 'Découvrez les logements à proximité ci-dessous.'}</p>
-              <p className="hidden text-orange-800/70 text-sm mt-1 max-w-2xl md:block">
+              <h3 className="text-sm font-bold leading-snug text-haven-ink md:text-lg">Aucun logement libre à {cityParam.split(',')[0]} pour ces dates</h3>
+              <p className="mt-1 text-xs leading-relaxed text-gray-500 md:hidden">{nearbyDateMatches.length > 0 ? 'D’autres dates et logements à proximité sont proposés ci-dessous.' : 'Découvrez les logements à proximité ci-dessous.'}</p>
+              <p className="hidden text-gray-500 text-sm mt-1 max-w-2xl md:block">
                 Découvrez d’abord les disponibilités à des dates proches dans cette ville, puis les logements des villes voisines aux dates demandées.
               </p>
             </div>
@@ -546,11 +559,11 @@ export const SearchPage: React.FC = () => {
               <div className="space-y-6">
                 <div className="flex items-center gap-3">
                   <div className="h-px flex-1 bg-gray-100"></div>
-                  <h2 className="text-[11px] font-bold text-gray-400">À proximité</h2>
+                  <h2 className="text-[11px] font-bold text-gray-400">{nearbyFallback ? 'Les logements les plus proches' : 'À proximité'}</h2>
                   <div className="h-px flex-1 bg-gray-100"></div>
                 </div>
                 <div className="grid md:grid-cols-2 gap-8">
-                  {nearbyMatches.map(listing => (
+                  {nearbyMatches.slice(0, nearbyShown).map(listing => (
                     <div key={listing.id} className="relative">
                       <ListingCard listing={listing} availability={availability} {...recurrenceCardProps(listing)} />
                       <div className="pointer-events-none absolute top-4 left-4 z-10 bg-white/95 backdrop-blur-sm text-haven-ink px-4 py-2 rounded-2xl text-[11px] font-bold shadow-xl flex items-center gap-2 border border-gray-100">
@@ -560,6 +573,11 @@ export const SearchPage: React.FC = () => {
                     </div>
                   ))}
                 </div>
+                {nearbyMatches.length > nearbyShown && <div className="flex justify-center">
+                  <button type="button" onClick={() => setNearbyShown(count => count + NEARBY_PAGE)} className="min-h-11 rounded-full border border-gray-300 bg-white px-6 text-sm font-semibold text-haven-ink hover:bg-gray-100">
+                    {nearbyFallback ? 'Voir plus de logements' : 'Voir plus de logements à proximité'} ({nearbyMatches.length - nearbyShown})
+                  </button>
+                </div>}
               </div>
             )}
 
