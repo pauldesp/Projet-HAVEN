@@ -1,0 +1,10 @@
+rules_version = '2';
+// Firebase Storage (listing photos, 15 December 2026): nobody reads or writes through the Firebase SDK.
+// Photos are stored by the server only (/api/listing-photos) and shown through their tokenized download links.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

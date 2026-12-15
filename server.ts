@@ -119,8 +119,8 @@ let stripeClient: Stripe | null = null;
 const adminApp = getApps()[0] ?? initializeApp({ credential: applicationDefault(), projectId: firebaseConfig.projectId });
 const adminAuth = getAuth(adminApp);
 const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
-/** Firebase Storage space of the project (created in the Firebase console, region europe-west2). */
-const listingPhotoBucket = () => getStorage(adminApp).bucket(process.env.FIREBASE_STORAGE_BUCKET || `${firebaseConfig.projectId}.firebasestorage.app`);
+/** Firebase Storage space of the site: Paris (europe-west9) since 15 December 2026, named in firebase-applet-config.json. */
+const listingPhotoBucket = () => getStorage(adminApp).bucket(process.env.FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket || `${firebaseConfig.projectId}.firebasestorage.app`);
 const normalizeEmail = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const verificationLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
 // Back-office routes have their own, wider limit (below): an administrator opening a few tabs easily makes 30 calls a

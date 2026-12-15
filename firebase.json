@@ -1,9 +1,15 @@
 {
   "firestore": [
     {
-      "database": "haven",
+      "database": "haven-paris",
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json"
+    }
+  ],
+  "storage": [
+    {
+      "bucket": "project-aa63fa4d-03cd-432f-b14-paris",
+      "rules": "storage.rules"
     }
   ]
 }

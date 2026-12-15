@@ -17,7 +17,7 @@ const { applicationDefault } = require('firebase-admin/app');
 const configUrl = new URL('../firebase-applet-config.json', import.meta.url);
 const config = JSON.parse(readFileSync(configUrl, 'utf8'));
 const project = `projects/${config.projectId}`;
-const TARGET = 'haven';
+const TARGET = process.env.TARGET_DATABASE || 'haven';
 const { access_token: token } = await applicationDefault().getAccessToken();
 
 async function call(url, method = 'GET', body) {
