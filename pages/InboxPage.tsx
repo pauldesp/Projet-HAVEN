@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface Conversation {
   bookingId: string;
+  bookingIds?: string[];
   haven?: boolean;
   latestMessage: Message;
   otherUserId: string;
@@ -210,6 +211,7 @@ export const InboxPage: React.FC = () => {
                           </span>
                         </div>
                       )}
+                      {(conv.bookingIds?.length || 0) > 1 && <span className="text-[11px] font-semibold text-gray-500">{conv.bookingIds!.length} séjours</span>}
                       {conv.booking?.status === 'CONFIRMED' && (
                         <div className="flex items-center gap-1.5 px-3 py-1 bg-green-50 rounded-full">
                           <ShieldCheck size={12} className="text-green-600" />

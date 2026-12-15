@@ -1,4 +1,5 @@
 import { withStoredPhotos } from './listingPhotos';
+import { conversationsByPerson } from './conversations';
 import { isHavenThreadKey } from './havenThread';
 import type { OwnerConnectView, OwnerSettlementView } from './stripeConnect';
 import { assertCleaningPolicyAccepted } from './cleaningPolicy';
@@ -691,7 +692,8 @@ export const apiService = {
           });
         }
         
-        callback(conversations.sort((a, b) => new Date(b.latestMessage.timestamp).getTime() - new Date(a.latestMessage.timestamp).getTime()));
+        // One conversation per person, whatever the number of bookings with them (services/conversations.ts).
+        callback(conversationsByPerson(conversations));
       }, (error) => {
         console.error('onSnapshot error in listenToConversations:', error);
         logFirestoreListenerError(error, 'LISTEN_CONVERSATIONS', `messages_inbox_${userId}`);

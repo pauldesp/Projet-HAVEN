@@ -1,5 +1,6 @@
 import { isHavenThreadKey, memberOfThread } from '../services/havenThread';
 import { createChatMessage } from '../services/chatMessage';
+import { messagesWithPerson } from '../services/conversations';
 import { userFacingErrorMessage } from '../services/errorHandling';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -29,6 +30,21 @@ export const ChatPage: React.FC = () => {
   const [sendError, setSendError] = useState('');
   const sendInProgress = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // One conversation can span several stays with the same person: each stay is named where its messages begin.
+  const [stayLabels, setStayLabels] = useState<Record<string, string>>({});
+  const stayIds = [...new Set(messages.map(message => message.bookingId))].filter(id => !isHavenThreadKey(id));
+  const stayKey = stayIds.join(',');
+  useEffect(() => {
+    if (stayIds.length < 2) return;
+    let cancelled = false;
+    const day = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    void Promise.all(stayIds.map(async id => {
+      const stay = await apiService.bookings.getById(id).catch(() => null);
+      return [id, stay ? `${stay.listingTitle || 'Séjour'}${stay.roomName ? ` · ${stay.roomName}` : ''} · ${day(stay.startDate)} → ${day(stay.endDate)}` : 'Séjour'] as const;
+    })).then(entries => { if (!cancelled) setStayLabels(Object.fromEntries(entries)); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stayKey]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -47,17 +63,20 @@ export const ChatPage: React.FC = () => {
     setMessages([]);
     setNewMessage('');
     setSendError('');
-    const listen = () => {
+    const listen = (otherId?: string) => {
       // Real-time messages - fetch all conversations of this user and filter by bookingId locally
       // to minimize index requirements in dev environments
       const q = query(collection(db, 'messages'), where('participants', 'array-contains', currentUser.id));
       unsubscribeMessages = onSnapshot(q, (snapshot) => {
         const allMsgs = snapshot.docs.map(doc => doc.data() as Message);
-        const sortedMsgs = allMsgs.filter(m => m.bookingId === bookingId).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+        // One conversation per person: every booking with them is shown together (services/conversations.ts).
+        const sortedMsgs = otherId ? messagesWithPerson(allMsgs, currentUser.id, otherId) : allMsgs.filter(m => m.bookingId === bookingId).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
         setMessages(sortedMsgs);
         setIsLoading(false);
-        // Mark as read - only messages where I am the receiver
-        void apiService.messages.markAsRead(bookingId, currentUser.id).catch(error => console.error('Error marking chat as read:', error));
+        // Mark as read: each booking of the conversation that holds a message received and not yet read.
+        const unreadBookings = new Set(sortedMsgs.filter(m => m.receiverId === currentUser.id && !m.isRead).map(m => m.bookingId));
+        if (!otherId) unreadBookings.add(bookingId);
+        for (const id of unreadBookings) void apiService.messages.markAsRead(id, currentUser.id).catch(error => console.error('Error marking chat as read:', error));
       }, (error) => {
         console.error('Error listening to messages:', error);
         setIsLoading(false);
@@ -100,7 +119,7 @@ export const ChatPage: React.FC = () => {
         if (disposed) return;
         if (otherUserData) setOtherUser(otherUserData);
 
-        listen();
+        listen(otherUserId);
       } catch (error) {
         console.error('Error fetching chat data:', error);
         setIsLoading(false);
@@ -198,11 +217,17 @@ export const ChatPage: React.FC = () => {
             <p className="text-gray-500">Aucun message pour le moment.<br />Commencez la conversation !</p>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, index) => {
             const isMe = msg.senderId === currentUser?.id;
+            const newStay = stayIds.length > 1 && (index === 0 || messages[index - 1].bookingId !== msg.bookingId);
             return (
+              <React.Fragment key={msg.id}>
+              {newStay && <div className="flex items-center gap-3 py-1" role="separator" aria-label={stayLabels[msg.bookingId] || 'Séjour'}>
+                <span className="h-px flex-1 bg-gray-200" />
+                <span className="inline-flex max-w-[80%] items-center gap-1.5 truncate rounded-full bg-haven-sand px-3 py-1 text-[11px] font-semibold text-gray-600"><Home size={12} className="shrink-0 text-haven-red" aria-hidden="true" />{stayLabels[msg.bookingId] || 'Séjour'}</span>
+                <span className="h-px flex-1 bg-gray-200" />
+              </div>}
               <motion.div
-                key={msg.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}
@@ -223,6 +248,7 @@ export const ChatPage: React.FC = () => {
                   </p>
                 </div>
               </motion.div>
+              </React.Fragment>
             );
           })
         )}
