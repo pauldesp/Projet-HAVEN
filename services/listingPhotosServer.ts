@@ -26,8 +26,18 @@ export const storageDownloadUrl = (bucket: string, path: string, token: string) 
 /** Stores one photo under the listing, named after its content: the same photo sent twice is stored once. */
 export async function storeListingPhoto(bucket: Bucket, listingId: string, dataUrl: string): Promise<string> {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(listingId)) throw new Error('Logement invalide.');
+  return storePhoto(bucket, `listings/${listingId}`, dataUrl);
+}
+
+/** A member's profile photo (16 December 2026), stored like listing photos under avatars/<member>. */
+export async function storeAvatarPhoto(bucket: Bucket, memberId: string, dataUrl: string): Promise<string> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new Error('Photo invalide.');
+  return storePhoto(bucket, `avatars/${memberId}`, dataUrl);
+}
+
+async function storePhoto(bucket: Bucket, folder: string, dataUrl: string): Promise<string> {
   const photo = parsePhotoDataUrl(dataUrl);
-  const path = `listings/${listingId}/${createHash('sha256').update(photo.bytes).digest('hex').slice(0, 32)}.${photo.extension}`;
+  const path = `${folder}/${createHash('sha256').update(photo.bytes).digest('hex').slice(0, 32)}.${photo.extension}`;
   const file = bucket.file(path);
   const [exists] = await file.exists();
   if (exists) {

@@ -1,4 +1,5 @@
 
+import { UserAvatar } from './UserAvatar';
 import React, { useState, useRef, useEffect } from 'react';
 import { UserRole } from '../types';
 import { Button } from './Button';
@@ -150,12 +151,7 @@ export const Header: React.FC = () => {
                   >
                     <span className="text-xs font-bold text-haven-ink hidden lg:block">{currentUser.firstName}</span>
                     <div className="relative">
-                      <img 
-                        src={currentUser.avatarUrl} 
-                        alt={currentUser.firstName} 
-                        className="w-9 h-9 rounded-full object-cover border-2 border-white"
-                        referrerPolicy="no-referrer"
-                      />
+                      <UserAvatar user={currentUser} className="h-9 w-9 border-2 border-white text-xs" />
                       {unreadCount > 0 && (
                         <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-haven-red border-2 border-white rounded-full shadow-sm animate-pulse" />
                       )}

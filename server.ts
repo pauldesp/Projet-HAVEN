@@ -76,7 +76,8 @@ import { Resend } from "resend";
 import Stripe from "stripe";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
-import { storeListingPhoto } from "./services/listingPhotosServer";
+import { storeAvatarPhoto, storeListingPhoto } from "./services/listingPhotosServer";
+import { isAvatarColor } from "./services/avatar";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
@@ -2243,6 +2244,26 @@ async function startServer() {
   }));
 
   // Blocking dates changes only the dates: it must work even if the listing is not complete enough to be re-published.
+  // Profile picture (16 December 2026): an uploaded photo, checked and stored in Storage, or initials on a chosen colour.
+  app.post('/api/users/me/avatar', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      if (typeof req.body?.photo === 'string') {
+        const avatarUrl = await storeAvatarPhoto(listingPhotoBucket(), uid, req.body.photo);
+        await adminDb.collection('users').doc(uid).update({ avatarUrl });
+        return res.json({ avatarUrl, avatarColor: null });
+      }
+      if (!isAvatarColor(req.body?.color)) return sendApiError(res, 422, 'Choisissez une couleur.');
+      await adminDb.collection('users').doc(uid).update({ avatarUrl: '', avatarColor: req.body.color });
+      return res.json({ avatarUrl: '', avatarColor: req.body.color });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/^Photo /.test(message)) return sendApiError(res, 422, message);
+      console.error('Avatar could not be saved.', error);
+      return sendApiError(res, 503, 'La vignette n’a pas pu être enregistrée. Réessayez dans un instant.');
+    }
+  });
+
   // Listing photos go to Firebase Storage, one at a time; the listing keeps only their addresses (services/listingPhotos.ts).
   app.post('/api/listing-photos', sensitiveApiLimiter, requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
@@ -2587,8 +2608,14 @@ async function startServer() {
         adminDb.collection('bookings').where('tenantId', '==', id).where('ownerId', '==', viewer).limit(1).get(),
       ]);
       const related = !asTenant.empty || !asOwner.empty;
-      const identity = { avatarUrl: user.avatarUrl || '', lastName: related ? user.lastName || '' : '' };
-      if (user.role === 'TENANT') return res.json({ ...publicTenantProfile(user), ...identity });
+      const identity = { avatarUrl: user.avatarUrl || '', avatarColor: user.avatarColor || '', lastName: related ? user.lastName || '' : '' };
+      if (user.role === 'TENANT') {
+        // Trust markers on the tenant card (16 December 2026): stays made, rating, membership date.
+        const today = new Date().toISOString().slice(0, 10);
+        const stays = (await adminDb.collection('bookings').where('tenantId', '==', id).get()).docs.map(doc => doc.data() as Booking)
+          .filter(stay => stay.status === 'COMPLETED' || (stay.status === 'CONFIRMED' && stay.paymentStatus === 'PAID' && String(stay.endDate).slice(0, 10) <= today)).length;
+        return res.json({ ...publicTenantProfile(user), ...identity, staysCount: stays, rating: user.rating || 0, reviewsCount: user.reviewsCount || 0, createdAt: user.createdAt || '' });
+      }
       return res.json({ id, firstName: user.firstName, ...identity, role: user.role, bio: user.bio || '', createdAt: user.createdAt || '', status: user.status || '', rating: user.rating || 0, reviewsCount: user.reviewsCount || 0 });
     } catch { return sendApiError(res, 500, 'Profil indisponible.'); }
   });

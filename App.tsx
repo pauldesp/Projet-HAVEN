@@ -66,6 +66,7 @@ const HowItWorks = lazy(() => import('./pages/HowItWorks').then(module => ({ def
 const RecurringBookingGuide = lazy(() => import('./pages/RecurringBookingGuide').then(module => ({ default: module.RecurringBookingGuide })));
 const ForPartners = lazy(() => import('./pages/ForPartners').then(module => ({ default: module.ForPartners })));
 const BecomeOwner = lazy(() => import('./pages/BecomeOwner').then(module => ({ default: module.BecomeOwner })));
+const OwnerSimulator = lazy(() => import('./pages/OwnerSimulator').then(module => ({ default: module.OwnerSimulator })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then(module => ({ default: module.HelpPage })));
 const TrustAndSafetyPage = lazy(() => import('./pages/TrustAndSafetyPage').then(module => ({ default: module.TrustAndSafetyPage })));
 const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage').then(module => ({ default: module.CookiePolicyPage })));
@@ -170,6 +171,7 @@ const AppContent: React.FC = () => {
           <Route path="/reservation-recurrente" element={<RecurringBookingGuide />} />
           <Route path="/partners" element={<ForPartners />} />
           <Route path="/become-owner" element={<BecomeOwner />} />
+          <Route path="/simulateur-proprietaire" element={<OwnerSimulator />} />
           {/* Former FAQ and help centre, merged into one page. */}
           <Route path="/faq" element={<Navigate to="/help" replace />} />
           <Route path="/help" element={<HelpPage />} />

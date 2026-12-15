@@ -10,7 +10,7 @@ export function createApiRequestBodyParser() {
   // Room identification photos are optimized and stored in separate private documents.
   router.use(/^\/api\/listings\/[^/]+\/access-instructions$/, express.json({ limit: '8mb' }));
   // Listing photos sent to Storage one at a time (about 45 KiB after optimization; up to 900 KiB accepted).
-  router.use('/api/listing-photos', express.json({ limit: '1300kb' }));
+  router.use(['/api/listing-photos', '/api/users/me/avatar'], express.json({ limit: '1300kb' }));
   // Blog: an optimized image (up to 900 KiB) and long article texts.
   router.use('/api/admin/article-images', express.json({ limit: '1300kb' }));
   router.use(/^\/api\/admin\/articles(?:\/[^/]+)?$/, express.json({ limit: '400kb' }));

@@ -11,7 +11,6 @@ type AuthMember = {
 
 export function createPendingMemberProfile(authMember: AuthMember, emailFallback = ''): User {
   const nameParts = (authMember.displayName || '').trim().split(/\s+/).filter(Boolean);
-  const displayName = authMember.displayName || 'Utilisateur';
   return {
     id: authMember.uid,
     firstName: nameParts[0] || 'Utilisateur',
@@ -19,7 +18,7 @@ export function createPendingMemberProfile(authMember: AuthMember, emailFallback
     email: authMember.email || emailFallback,
     role: UserRole.TENANT,
     status: 'PENDING',
-    avatarUrl: authMember.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=0B245B&color=fff`,
+    avatarUrl: authMember.photoURL || '',
     ...(authMember.phoneNumber ? { phone: authMember.phoneNumber } : {}),
     emailVerified: authMember.emailVerified,
     phoneVerified: Boolean(authMember.phoneNumber),

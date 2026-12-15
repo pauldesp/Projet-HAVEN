@@ -1,3 +1,5 @@
+import { UserAvatar } from '../components/UserAvatar';
+import { AvatarPicker } from '../components/AvatarPicker';
 import { useLanguage } from '../contexts/LanguageContext';
 import { TenantCommunityProfile } from '../components/TenantCommunityProfile';
 import { authenticatedFetch } from '../services/serverApi';
@@ -178,12 +180,11 @@ export const ProfilePage: React.FC = () => {
   if (user.role === UserRole.TENANT) {
     return <div className="min-h-screen bg-haven-cream px-4 py-10"><div className="mx-auto max-w-3xl space-y-6">
       <TenantCommunityProfile key={user.id} user={user} own={isOwnProfile} onSaved={async updates => { setUser(current => current ? { ...current, ...updates } : current); await refreshUser(); }} />
-      {isOwnProfile && <section className="rounded-3xl border border-gray-100 bg-white p-6">
-        <h2 className="font-heading text-xl font-normal text-haven-ink">{tr("Votre présentation aux colocataires")}</h2>
-        <p className="mt-2 text-sm text-gray-500">{tr("Votre prénom, votre âge, votre activité et vos centres d’intérêt sont visibles par les membres qui partageront votre logement et par le propriétaire.")}</p>
-
-        <div className="mt-6 flex flex-wrap gap-4"><Link to="/account" className="text-sm font-bold text-haven-ink">{tr("Gérer mon compte privé")}</Link><Link to="/dashboard" className="text-sm font-bold text-haven-ink">{tr("Mes séjours")}</Link><button onClick={handleLogout} className="text-sm font-bold text-haven-red">{tr("Se déconnecter")}</button></div>
-      </section>}
+      {isOwnProfile && <nav aria-label={tr("Mon compte")} className="divide-y divide-gray-100 overflow-hidden rounded-3xl border border-gray-200 bg-white">
+        <Link to="/account" className="flex min-h-14 items-center justify-between px-6 text-sm font-semibold text-haven-ink hover:bg-gray-50">{tr("Gérer mon compte privé")}<ChevronRight size={16} className="text-gray-400" aria-hidden="true" /></Link>
+        <Link to="/dashboard" className="flex min-h-14 items-center justify-between px-6 text-sm font-semibold text-haven-ink hover:bg-gray-50">{tr("Mes séjours")}<ChevronRight size={16} className="text-gray-400" aria-hidden="true" /></Link>
+        <button type="button" onClick={handleLogout} className="flex min-h-14 w-full items-center px-6 text-left text-sm font-semibold text-haven-red hover:bg-gray-50">{tr("Se déconnecter")}</button>
+      </nav>}
     </div></div>;
   }
 
@@ -202,11 +203,7 @@ export const ProfilePage: React.FC = () => {
             <div className="bg-white rounded-3xl md:rounded-[2rem] shadow-soft md:shadow-premium p-5 md:p-8 border border-gray-50 sticky top-24">
               <div className="flex flex-col items-center text-center">
                 <div className="relative mb-4 md:mb-6">
-                  <img 
-                    src={user.avatarUrl} 
-                    alt={`${user.firstName} ${user.lastName}`} 
-                    className="w-28 h-28 md:w-40 md:h-40 rounded-full object-cover border-4 border-white shadow-xl"
-                  />
+                  <UserAvatar user={user} alt={`${user.firstName} ${user.lastName}`} className="h-28 w-28 border-4 border-white font-heading text-4xl shadow-xl md:h-40 md:w-40 md:text-5xl" />
                   {user.status === 'APPROVED' && (
                     <div className="absolute bottom-2 right-2 bg-green-500 text-white p-1.5 rounded-full border-4 border-white shadow-lg" title="Identité vérifiée">
                       <ShieldCheck size={20} />
@@ -220,6 +217,10 @@ export const ProfilePage: React.FC = () => {
                 <p className="text-gray-500 font-medium mb-6 text-[11px]">
                   {user.role === 'OWNER' ? 'Propriétaire' : user.role === 'ADMIN' ? 'Administrateur' : 'Locataire'}
                 </p>
+                {isOwnProfile && <details className="mb-6 w-full rounded-2xl bg-haven-sand p-4 text-left">
+                  <summary className="cursor-pointer text-sm font-semibold text-haven-ink">Modifier ma vignette</summary>
+                  <div className="mt-4"><AvatarPicker user={user} onSaved={async updates => { setUser(current => current ? { ...current, ...updates } : current); await refreshUser(); }} /></div>
+                </details>}
 
                 <div className="grid grid-cols-2 gap-3 md:gap-4 w-full mb-5 md:mb-8">
                   <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">

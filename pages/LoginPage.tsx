@@ -209,7 +209,8 @@ export const LoginPage: React.FC = () => {
         marketingOptIn,
         legalAccepted: false,
         role: initialRole,
-        avatarUrl: `https://ui-avatars.com/api/?name=${firstName}+${lastName}&background=0B245B&color=fff`,
+        // Initials are drawn by the site (components/UserAvatar.tsx): no outside service receives the name.
+        avatarUrl: '',
         isVerified: false,
         emailVerified: false,
         phoneVerified: false,

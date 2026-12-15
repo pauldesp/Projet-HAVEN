@@ -2,7 +2,7 @@ import { PRICE_COMPARISON, comparisonNotice, havenIsCheapest } from '../services
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Info, KeyRound, Search, CalendarRange, ShieldCheck, Sofa } from 'lucide-react';
+import { ArrowRight, Check, Info, KeyRound, Search, CalendarRange, ShieldCheck, Sofa, Calculator } from 'lucide-react';
 import { Reveal } from '../components/Reveal';
 import { HomeSearchPreview } from '../components/HomeSearchPreview';
 import { Logo } from '../components/Logo';
@@ -252,6 +252,12 @@ export const Home: React.FC = () => {
           <p className={`mx-auto mt-10 max-w-2xl ${lead}`}>
             Les locataires récurrents réservent plusieurs séjours, plusieurs mois à l’avance : votre calendrier se remplit plus vite et plus longtemps.
           </p>
+          {/* Owner earnings simulator (Paul, 16 December 2026). */}
+          <div className="mt-6 flex justify-center">
+            <Link to="/simulateur-proprietaire" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-haven-navy/20 bg-white px-5 text-sm font-semibold text-haven-navy hover:bg-haven-sand">
+              <Calculator size={16} aria-hidden="true" /> Simuler mes revenus <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
     </div>

@@ -1,3 +1,4 @@
+import { UserAvatar } from '../components/UserAvatar';
 import { isAutomaticMessage } from '../services/chatMessage';
 import { PageSkeleton } from '../components/PageSkeleton';
 
@@ -166,13 +167,8 @@ export const InboxPage: React.FC = () => {
                     <div className="w-12 h-12 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-gray-100 border-4 border-white shadow-md">
                       {conv.bookingId.startsWith('haven_') ? (
                         <div className="flex h-full w-full items-center justify-center bg-haven-red text-white"><ShieldCheck className="h-6 w-6 sm:h-9 sm:w-9" /></div>
-                      ) : conv.otherUser?.avatarUrl ? (
-                        <img 
-                          src={conv.otherUser.avatarUrl} 
-                          alt={conv.otherUser.firstName} 
-                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                          referrerPolicy="no-referrer"
-                        />
+                      ) : conv.otherUser ? (
+                        <UserAvatar user={conv.otherUser} className="h-full w-full text-base sm:text-2xl" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
                           <UserIcon className="w-8 h-8 text-gray-300" />

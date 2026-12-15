@@ -1,3 +1,4 @@
+import { UserAvatar } from '../components/UserAvatar';
 import { isHavenThreadKey, memberOfThread } from '../services/havenThread';
 import { createChatMessage, isAutomaticMessage } from '../services/chatMessage';
 import { messagesWithPerson } from '../services/conversations';
@@ -5,7 +6,7 @@ import { userFacingErrorMessage } from '../services/errorHandling';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Send, User as UserIcon, ArrowLeft, Loader2, Home, Calendar, Info } from 'lucide-react';
+import { Send, ArrowLeft, Loader2, Home, Calendar, Info } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiService } from '../services/api';
 import { Message, Booking, User, Listing } from '../types';
@@ -183,13 +184,7 @@ export const ChatPage: React.FC = () => {
         </button>
         
         <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden bg-gray-100 border-2 border-haven-red/20">
-          {havenThread ? <div className="flex h-full w-full items-center justify-center bg-haven-red text-sm font-bold text-white">H</div> : otherUser.avatarUrl ? (
-            <img src={otherUser.avatarUrl} alt={otherUser.firstName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <UserIcon className="w-6 h-6 text-gray-400" />
-            </div>
-          )}
+          {havenThread ? <div className="flex h-full w-full items-center justify-center bg-haven-red text-sm font-bold text-white">H</div> : <UserAvatar user={otherUser} className="h-full w-full text-sm" />}
         </div>
 
         <div className="min-w-0 flex-grow">

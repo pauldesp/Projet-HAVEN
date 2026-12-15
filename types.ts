@@ -77,6 +77,8 @@ export interface User {
   createdAt?: string;
   rating?: number;
   reviewsCount?: number;
+  /** Colour of the initials when the member has no photo (services/avatar.ts). */
+  avatarColor?: string;
   favorites?: string[]; // Array of listing IDs
   documents?: {
     /** Front of the identity document (or the photo page of a passport). */

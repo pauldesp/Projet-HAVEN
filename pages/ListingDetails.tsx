@@ -1,3 +1,4 @@
+import { UserAvatar } from '../components/UserAvatar';
 import { ContestReview } from '../components/ContestReview';
 import { serviceFee } from '../services/businessRules';
 import { CleaningPolicyNotice } from '../components/CleaningPolicyNotice';
@@ -447,11 +448,7 @@ export const ListingDetails: React.FC = () => {
                 <div className="mb-10 p-4 sm:p-6 bg-white rounded-3xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-4">
                   <Link to={`/profile/${owner.id}`} className="flex-shrink-0">
                     <div className="relative">
-                      <img
-                        src={owner.avatarUrl}
-                        alt={owner.firstName}
-                        className="w-20 h-20 rounded-full object-cover border-2 border-white shadow-md hover:scale-105 transition-transform"
-                      />
+                      <UserAvatar user={owner} alt={owner.firstName} className="h-20 w-20 border-2 border-white text-2xl shadow-md transition-transform hover:scale-105" />
                       {owner.status === 'APPROVED' && (
                         <div className="absolute -bottom-1 -right-1 bg-green-500 text-white p-1 rounded-full border-2 border-white shadow-sm">
                           <ShieldCheck size={12} />
@@ -693,7 +690,7 @@ export const ListingDetails: React.FC = () => {
                       <div key={idx} className="bg-haven-cream/30 p-8 rounded-[2rem] border border-gray-100 hover:shadow-premium transition-all">
                         <div className="flex items-center gap-4 mb-6">
                            <div className="relative">
-                              <img src={review.authorAvatarUrl || `https://ui-avatars.com/api/?name=${review.authorName}&background=random`} alt="" className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-sm" />
+                              <UserAvatar user={{ firstName: String(review.authorName || '').split(' ')[0], lastName: String(review.authorName || '').split(' ')[1] || '', avatarUrl: review.authorAvatarUrl }} className="h-14 w-14 border-2 border-white text-lg shadow-sm" />
                               <div className="absolute -bottom-1 -right-1 bg-green-500 text-white p-0.5 rounded-full border-2 border-white">
                                 <ShieldCheck size={10} />
                               </div>
