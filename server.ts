@@ -3216,6 +3216,7 @@ async function startServer() {
         }
         if (booking.paymentStatus === "PAID" && actor !== "HAVEN") transaction.set(adminDb.collection("messages").doc(messageId), {
           id: messageId,
+          automatic: true,
           senderId: req.user!.uid,
           receiverId,
           bookingId,

@@ -398,6 +398,8 @@ export interface Message {
   timestamp: string;
   isRead: boolean;
   participants: string[];
+  /** Written by the site (payment confirmed, booking cancelled), not by a member. */
+  automatic?: boolean;
 }
 
 // Type Demande de Contact

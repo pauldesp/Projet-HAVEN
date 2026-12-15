@@ -188,7 +188,11 @@ service cloud.firestore {
              data.timestamp is string &&
              data.isRead is bool &&
              data.participants is list && data.participants.size() == 2 &&
-             data.participants.hasAll([data.senderId, data.receiverId]);
+             data.participants.hasAll([data.senderId, data.receiverId]) &&
+             // Automatic notices (payment, cancellation) and occupant messages are written by the server only:
+             // a member cannot pass a message off as one of them (16 December 2026).
+             !data.keys().hasAny(['automatic', 'sentByOccupant', 'occupantName']) &&
+             !data.id.matches('^m-(payment|cancel)-.*');
     }
 
     function isValidIncident(data) {

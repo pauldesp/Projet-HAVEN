@@ -1,11 +1,11 @@
 import { isHavenThreadKey, memberOfThread } from '../services/havenThread';
-import { createChatMessage } from '../services/chatMessage';
+import { createChatMessage, isAutomaticMessage } from '../services/chatMessage';
 import { messagesWithPerson } from '../services/conversations';
 import { userFacingErrorMessage } from '../services/errorHandling';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Send, User as UserIcon, ArrowLeft, Loader2, Home, Calendar } from 'lucide-react';
+import { Send, User as UserIcon, ArrowLeft, Loader2, Home, Calendar, Info } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiService } from '../services/api';
 import { Message, Booking, User, Listing } from '../types';
@@ -227,7 +227,13 @@ export const ChatPage: React.FC = () => {
                 <span className="inline-flex max-w-[80%] items-center gap-1.5 truncate rounded-full bg-haven-sand px-3 py-1 text-[11px] font-semibold text-gray-600"><Home size={12} className="shrink-0 text-haven-red" aria-hidden="true" />{stayLabels[msg.bookingId] || 'Séjour'}</span>
                 <span className="h-px flex-1 bg-gray-200" />
               </div>}
-              <motion.div
+              {isAutomaticMessage(msg) ? <div className="flex justify-center px-2">
+                <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-haven-sand px-4 py-3 text-center">
+                  <p className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-500"><Info size={12} className="text-haven-red" aria-hidden="true" />Message automatique · Haven</p>
+                  <p className="text-sm leading-relaxed text-gray-700">{msg.content}</p>
+                  <p className="mt-1 text-[11px] text-gray-400">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                </div>
+              </div> : <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}
@@ -247,7 +253,7 @@ export const ChatPage: React.FC = () => {
                     {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 </div>
-              </motion.div>
+              </motion.div>}
               </React.Fragment>
             );
           })

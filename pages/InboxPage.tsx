@@ -1,3 +1,4 @@
+import { isAutomaticMessage } from '../services/chatMessage';
 import { PageSkeleton } from '../components/PageSkeleton';
 
 import React, { useState, useEffect } from 'react';
@@ -198,7 +199,7 @@ export const InboxPage: React.FC = () => {
                     </div>
 
                     <p className={`text-sm line-clamp-1 mb-3 ${conv.unreadCount > 0 ? 'font-bold text-haven-ink' : 'text-gray-500'}`}>
-                      {conv.latestMessage.senderId === currentUser?.id && <span className="text-gray-400">Vous: </span>}
+                      {isAutomaticMessage(conv.latestMessage) ? <span className="text-gray-400">Message automatique : </span> : conv.latestMessage.senderId === currentUser?.id && <span className="text-gray-400">Vous : </span>}
                       {conv.latestMessage.content}
                     </p>
 
