@@ -1,6 +1,5 @@
 import { UserAvatar } from '../components/UserAvatar';
 import { AvatarPicker } from '../components/AvatarPicker';
-import { useLanguage } from '../contexts/LanguageContext';
 import { TenantCommunityProfile } from '../components/TenantCommunityProfile';
 import { authenticatedFetch } from '../services/serverApi';
 
@@ -91,7 +90,6 @@ const AdminProfileView: React.FC<AdminProfileViewProps> = ({ user, memberSince, 
 );
 
 export const ProfilePage: React.FC = () => {
-  const { tr } = useLanguage();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { currentUser, logout, refreshUser } = useAuth();
@@ -180,11 +178,6 @@ export const ProfilePage: React.FC = () => {
   if (user.role === UserRole.TENANT) {
     return <div className="min-h-screen bg-haven-cream px-4 py-10"><div className="mx-auto max-w-3xl space-y-6">
       <TenantCommunityProfile key={user.id} user={user} own={isOwnProfile} onSaved={async updates => { setUser(current => current ? { ...current, ...updates } : current); await refreshUser(); }} />
-      {isOwnProfile && <nav aria-label={tr("Mon compte")} className="divide-y divide-gray-100 overflow-hidden rounded-3xl border border-gray-200 bg-white">
-        <Link to="/account" className="flex min-h-14 items-center justify-between px-6 text-sm font-semibold text-haven-ink hover:bg-gray-50">{tr("Gérer mon compte privé")}<ChevronRight size={16} className="text-gray-400" aria-hidden="true" /></Link>
-        <Link to="/dashboard" className="flex min-h-14 items-center justify-between px-6 text-sm font-semibold text-haven-ink hover:bg-gray-50">{tr("Mes séjours")}<ChevronRight size={16} className="text-gray-400" aria-hidden="true" /></Link>
-        <button type="button" onClick={handleLogout} className="flex min-h-14 w-full items-center px-6 text-left text-sm font-semibold text-haven-red hover:bg-gray-50">{tr("Se déconnecter")}</button>
-      </nav>}
     </div></div>;
   }
 

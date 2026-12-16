@@ -54,6 +54,7 @@ export function OwnerPayoutSettings({ payouts = [] }: { payouts?: OwnerPayout[] 
       {account.status === 'READY' && account.cardPayments && account.cardPayments !== 'ACTIVE' && <p className="rounded-xl bg-white p-3 text-sm text-gray-700">
         {account.cardPayments === 'PENDING' ? 'Stripe vérifie votre compte pour que les locataires puissent vous payer directement. En attendant, leurs paiements passent par Haven et vous sont reversés après leur arrivée.' : 'Complétez vos informations chez Stripe pour recevoir les paiements des locataires directement sur votre compte.'}
       </p>}
+      {account.status !== 'READY' && <StripeSetupSteps />}
       <div className="flex flex-col sm:flex-row gap-3">
         {(account.status !== 'READY' || account.cardPayments === 'INACTIVE') && <button type="button" disabled={opening} onClick={() => void open('onboarding')} className="min-h-12 rounded-xl bg-haven-navy px-5 py-3 text-white font-bold disabled:opacity-50">{opening ? 'Ouverture de Stripe…' : account.status === 'NOT_STARTED' ? 'Configurer mes versements' : 'Compléter mes informations'}</button>}
         {account.status !== 'NOT_STARTED' && <button type="button" disabled={opening} onClick={() => void open('dashboard')} className="min-h-12 rounded-xl border border-gray-200 px-5 py-3 text-haven-ink font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">Gérer chez Stripe <ExternalLink size={16} /></button>}
@@ -73,4 +74,23 @@ export function OwnerPayoutSettings({ payouts = [] }: { payouts?: OwnerPayout[] 
       </div>)}
     </div>}
   </section>;
+}
+
+/** A short guide shown just before the owner leaves for Stripe (Paul, 16 December 2026). */
+function StripeSetupSteps() {
+  const steps = [
+    ['Votre téléphone', 'Stripe vous envoie un code par SMS.'],
+    ['Votre statut', '« Particulier » si vous louez en votre nom.'],
+    ['Votre activité', '« Locations de biens immobiliers ». Sans site web : « Ajoutez une description » (ex. : location de chambres en colocation sur Haven).'],
+    ['Votre identité', 'Nom, date de naissance et adresse, comme sur votre pièce d’identité.'],
+    ['Votre IBAN', 'Le compte qui recevra vos revenus.'],
+  ];
+  return <div className="rounded-2xl bg-white p-4 text-sm">
+    <p className="font-semibold text-haven-ink">Avant de commencer · environ 5 minutes</p>
+    <ol className="mt-2 space-y-1.5">{steps.map(([title, text], index) => <li key={title} className="flex gap-2 text-gray-600">
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-haven-navy text-[11px] font-bold text-white">{index + 1}</span>
+      <span><b className="font-semibold text-haven-ink">{title}</b> · {text}</span>
+    </li>)}</ol>
+    <p className="mt-2 text-xs text-gray-500">À la fin, vous revenez automatiquement sur Haven.</p>
+  </div>;
 }
