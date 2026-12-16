@@ -255,6 +255,8 @@ export interface Booking {
   occupant?: BookingOccupant;
   /** Reminders sent on the arrival day while the arrival report is missing (services/checkinReminder.ts). */
   checkinReminders?: { first?: string; last?: string };
+  /** Access instructions missing: owner reminders 7 and 4 days before arrival, team alert at 72 h (services/accessReminder.ts). */
+  accessReminders?: { owner7?: string; owner4?: string; team?: string };
   /** Occupant mineur : déclaration du Réservant comme représentant légal. */
   guardianDeclaration?: { version: string; text: string; declaredAt: string };
   /** Stay offered by Haven (manual creation, extension, relocation): paid by the tenant on the usual payment page. */

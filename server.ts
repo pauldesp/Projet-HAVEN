@@ -78,6 +78,7 @@ import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
 import { storeAvatarPhoto, storeListingPhoto } from "./services/listingPhotosServer";
 import { isAvatarColor } from "./services/avatar";
+import { ACCESS_REMINDER_FIELDS, accessReminderDue, accessReminderMessage } from "./services/accessReminder";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { backgroundTasksEnabled } from "./services/backgroundTasks";
@@ -3558,6 +3559,46 @@ async function startServer() {
         await adminDb.collection('messages').doc(message.id).set(message);
       }
     };
+    // Access instructions not filled in before an arrival (16 December 2026): owner reminders, then a team alert.
+    const remindMissingAccess = async () => {
+      const now = new Date();
+      const from = now.toISOString().slice(0, 10), to = new Date(now.getTime() + 8 * 86_400_000).toISOString().slice(0, 10);
+      const snapshot = await adminDb.collection('bookings').where('startDate', '>=', from).where('startDate', '<=', `${to}\uf8ff`).get();
+      const instructionsOf = new Map<string, boolean>();
+      for (const doc of snapshot.docs) {
+        const booking = { ...doc.data(), id: doc.id } as Booking;
+        if (booking.status !== 'CONFIRMED' || booking.paymentStatus !== 'PAID') continue;
+        if (!instructionsOf.has(booking.listingId)) {
+          const access = (await adminDb.collection('listing_access').doc(booking.listingId).get()).data();
+          instructionsOf.set(booking.listingId, typeof access?.instructions === 'string' && access.instructions.trim().length > 0);
+        }
+        const kind = accessReminderDue(booking, instructionsOf.get(booking.listingId)!, now);
+        if (!kind) continue;
+        const field = ACCESS_REMINDER_FIELDS[kind];
+        const at = now.toISOString();
+        // Claimed in a transaction: each step happens once, even with two servers.
+        const claimed = await adminDb.runTransaction(async transaction => {
+          const fresh = await transaction.get(doc.ref);
+          if (!fresh.exists || accessReminderDue({ ...fresh.data(), id: doc.id } as Booking, instructionsOf.get(booking.listingId)!, now) !== kind) return false;
+          transaction.update(doc.ref, { [`accessReminders.${field}`]: at });
+          return true;
+        });
+        if (!claimed) continue;
+        if (kind === 'TEAM') {
+          await support.openAlert({ id: `ACCESS_MISSING_${doc.id}`, title: `Consignes d’accès manquantes : ${booking.listingTitle || 'logement'}`, bookingId: doc.id, listingId: booking.listingId,
+            detail: `Le locataire arrive le ${booking.startDate.slice(0, 10)} et le propriétaire n’a toujours pas renseigné ses consignes d’accès (rappels envoyés à 7 et 4 jours quand la réservation le permettait). Le locataire a reçu un message l’invitant à contacter le propriétaire. Appelez le propriétaire pour organiser la remise des clés.` });
+          continue;
+        }
+        const owner = (await adminDb.collection('users').doc(booking.ownerId).get()).data();
+        const { subject, text } = accessReminderMessage(kind, booking, String(owner?.firstName || ''));
+        await adminDb.collection('reservation_mail_outbox').doc(`access-${doc.id}-${field}`).create({ kind: 'MEMBER_NOTICE', userId: booking.ownerId, subject, text, occurredAt: at, status: 'PENDING', attempts: 0, nextAttemptAt: at }).catch(() => undefined);
+        const message = havenThreadMessage({ id: `m-access-${doc.id}-${field}`, memberId: booking.ownerId, fromHaven: true, content: text, authorId: 'HAVEN', authorName: 'Rappel automatique', at });
+        await adminDb.collection('messages').doc(message.id).set(message);
+      }
+    };
+    void remindMissingAccess().catch(error => console.error('Access instruction reminders failed', error));
+    const accessReminderSweep = setInterval(() => void remindMissingAccess().catch(error => console.error('Access instruction reminders failed', error)), 30 * 60_000);
+    accessReminderSweep.unref?.();
     void remindMissingCheckins().catch(error => console.error('Arrival report reminders failed', error));
     const checkinReminderSweep = setInterval(() => void remindMissingCheckins().catch(error => console.error('Arrival report reminders failed', error)), 5 * 60_000);
     checkinReminderSweep.unref();
