@@ -1,4 +1,5 @@
 import { UserAvatar } from '../components/UserAvatar';
+import { interestIcon } from '../components/interestIcons';
 import { ContestReview } from '../components/ContestReview';
 import { serviceFee } from '../services/businessRules';
 import { CleaningPolicyNotice } from '../components/CleaningPolicyNotice';
@@ -14,7 +15,7 @@ import { Button } from '../components/Button';
 import { BookingModal } from '../components/BookingModal';
 import { ListingCalendar } from '../components/ListingCalendar';
 import ReactMarkdown from 'react-markdown';
-import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, Archive, ShieldCheck, AlertCircle, Loader2, ChevronDown, Home } from 'lucide-react';
+import { Star, MapPin, Layout, Users, Check, Share, Heart, Calendar, Lock, Maximize2, Archive, ShieldCheck, AlertCircle, Loader2, ChevronDown, Home, GraduationCap } from 'lucide-react';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
 import { BookingAvailability, HousematePreview, Room, User } from '../types';
@@ -572,19 +573,23 @@ export const ListingDetails: React.FC = () => {
                     <>
                       <div className="mt-5 grid gap-3 sm:grid-cols-2">
                         {housemates.slice(0, 4).map(housemate => (
-                          <div key={housemate.id} className="flex min-w-0 items-center gap-3 rounded-2xl border border-gray-200 bg-white p-3.5">
-                            {housemate.avatarUrl ? (
-                              <img src={housemate.avatarUrl} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
-                            ) : (
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-haven-navy text-sm font-bold text-white" aria-hidden="true">{housemate.firstName.charAt(0)}</div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="truncate font-bold text-haven-ink">{housemate.firstName}{housemate.age ? ` · ${housemate.age} ans` : ''}</p>
-                              {!!housemate.interests?.length && <p className="mt-1 text-xs text-gray-500">{housemate.interests.join(' · ')}</p>}
-                              {housemate.activity && <p className="truncate text-sm text-gray-500">{housemate.activity}</p>}
-                              <p className="mt-0.5 text-xs text-gray-400">{housemate.coverage === 'FULL' ? 'Présent tout votre séjour' : 'Quelques nuits en commun'}</p>
+                          // The roommate's own card (16 December 2026): picture or initials, first name, age, activity, interests.
+                          <Link key={housemate.id} to={`/profile/${housemate.id}`} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white transition-shadow hover:shadow-md">
+                            <div className="h-10 bg-haven-navy" aria-hidden="true" />
+                            <div className="-mt-7 flex min-w-0 flex-1 flex-col px-4 pb-4">
+                              <UserAvatar user={housemate} className="h-14 w-14 border-[3px] border-white font-heading text-xl" />
+                              <p className="mt-2 truncate font-heading text-lg text-haven-ink">{housemate.firstName}{housemate.age ? `, ${housemate.age} ans` : ''}</p>
+                              {housemate.activity && <p className="flex min-w-0 items-center gap-1.5 text-sm text-gray-600"><GraduationCap size={14} className={`shrink-0 text-haven-red ${/^Étudiant|^En formation/.test(housemate.activity) ? '' : 'hidden'}`} aria-hidden="true" /><span className="truncate">{housemate.activity}</span></p>}
+                              {!!housemate.interests?.length && <div className="mt-3 flex flex-wrap gap-1.5">
+                                {housemate.interests.slice(0, 4).map(interest => { const Icon = interestIcon(interest); return <span key={interest} className="inline-flex items-center gap-1 rounded-full bg-haven-sand px-2.5 py-1 text-xs text-haven-ink"><Icon size={12} className="text-haven-red" aria-hidden="true" />{interest}</span>; })}
+                                {housemate.interests.length > 4 && <span className="rounded-full bg-haven-sand px-2.5 py-1 text-xs text-gray-500">+{housemate.interests.length - 4}</span>}
+                              </div>}
+                              <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs">
+                                <span className={`rounded-full px-2.5 py-1 font-semibold ${housemate.coverage === 'FULL' ? 'bg-haven-blush text-haven-red' : 'bg-gray-100 text-gray-600'}`}>{housemate.coverage === 'FULL' ? 'Présent tout votre séjour' : 'Quelques nuits en commun'}</span>
+                                <span className="font-semibold text-haven-navy group-hover:underline">Voir le profil</span>
+                              </div>
                             </div>
-                          </div>
+                          </Link>
                         ))}
                       </div>
                       {housemates.length > 4 && <p className="mt-3 text-sm text-gray-500">Et {housemates.length - 4} autre{housemates.length - 4 > 1 ? 's' : ''} colocataire{housemates.length - 4 > 1 ? 's' : ''}.</p>}

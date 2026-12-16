@@ -34,10 +34,10 @@ test('les anciens choix de visibilité ne masquent plus un colocataire et les do
     new Date('2026-10-13T12:00:00'),
   );
   assert.deepEqual(result, [{
-    id: 'visible', firstName: 'Camille', avatarUrl: '',
+    id: 'visible', firstName: 'Camille', avatarUrl: 'https://example.test/avatar.jpg',
     age: 25, activity: 'Architecte', coverage: 'FULL',
   }, {
-    id: 'hidden', firstName: 'Camille', avatarUrl: '',
+    id: 'hidden', firstName: 'Camille', avatarUrl: 'https://example.test/avatar.jpg',
     age: 25, activity: 'Architecte', coverage: 'FULL',
   }]);
   assert.equal(JSON.stringify(result).includes('private@example.test'), false);
@@ -70,4 +70,14 @@ test('booking profiles require the tenant’s own paid active reservation, inclu
   assert.equal(canViewBookingHousemates({ ...booking, paymentStatus: 'PENDING' }, 'tenant', '2026-10-25'), false);
   assert.equal(canViewBookingHousemates({ ...booking, status: 'CANCELLED' }, 'tenant', '2026-10-25'), false);
   assert.equal(canViewBookingHousemates(booking, 'tenant', '2026-10-29'), false);
+});
+
+test('la vignette suit le profil : photo réelle, ou initiales sur la couleur choisie, jamais une image générée ailleurs', () => {
+  const profiles = new Map<string, HousemateProfile>([
+    ['initials', { ...visible('initials'), avatarUrl: '', avatarColor: 'SAGE' }],
+    ['generated', { ...visible('generated'), avatarUrl: 'https://ui-avatars.com/api/?name=Camille' }],
+    ['local', { ...visible('local'), avatarUrl: 'data:image/png;base64,AAAA' }],
+  ]);
+  const result = buildHousematePreviews([confirmed('initials'), confirmed('generated'), confirmed('local')], profiles, stay);
+  assert.deepEqual(result.map(item => [item.avatarUrl, item.avatarColor]), [['', 'SAGE'], ['', undefined], ['', undefined]]);
 });

@@ -278,6 +278,7 @@ export const TenantDashboard: React.FC = () => {
   const nextStay = [...upcoming].filter(booking => booking.status !== 'CANCELLED').sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   // Scheduled installments are charged automatically: only what needs an action is "to pay".
   const toPay = upcoming.filter(booking => ['PENDING', 'APPROVED'].includes(booking.status) && booking.paymentStatus !== 'PAID' && ['NONE', 'FAILED'].includes(installmentState(booking, clockNow)));
+  const scheduled = upcoming.filter(booking => installmentState(booking, clockNow) === 'SCHEDULED');
   const nextInstallment = upcoming.filter(booking => installmentState(booking, clockNow) === 'SCHEDULED').sort((a, b) => (a.installmentDueDate || '').localeCompare(b.installmentDueDate || ''))[0];
   const openIncidents = tenantIncidents.filter(incident => incident.status === 'NEW' || incident.status === 'INVESTIGATING').length;
   const shortDate = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -368,10 +369,19 @@ export const TenantDashboard: React.FC = () => {
             {nextStay && <p className="mt-1 text-xs text-gray-500">au {shortDate(nextStay.endDate)}</p>}
           </button>
           <button type="button" onClick={() => setActiveTab('UPCOMING')} className="min-w-0 rounded-2xl border border-gray-200 p-4 text-left transition-shadow hover:shadow-md sm:p-6">
-            <p className="font-bold text-haven-ink">À régler</p>
-            <p className="text-sm text-gray-500">{toPay.length ? `${toPay.length} réservation${toPay.length > 1 ? 's' : ''} en attente de paiement` : 'Tout est réglé'}</p>
-            {nextInstallment && <p className="mt-1 text-xs text-gray-500">Prochain prélèvement : {formatEuros(nextInstallment.totalPrice)} le {installmentDateLabel(nextInstallment.installmentDueDate!)}</p>}
-            <p className="mt-4 text-xl font-bold text-haven-ink sm:mt-6 sm:text-3xl">{formatEuros(toPay.reduce((sum, booking) => sum + booking.totalPrice, 0))}</p>
+            {/* Payments (16 December 2026): what the tenant must pay themselves first; otherwise the series stays charged
+                automatically, so « 0 € » no longer hides payments still to come. */}
+            {toPay.length || !scheduled.length ? <>
+              <p className="font-bold text-haven-ink">À régler</p>
+              <p className="text-sm text-gray-500">{toPay.length ? `${toPay.length} réservation${toPay.length > 1 ? 's' : ''} en attente de paiement` : 'Tout est réglé'}</p>
+              {nextInstallment && <p className="mt-1 text-xs text-gray-500">Prochain prélèvement : {formatEuros(nextInstallment.totalPrice)} le {installmentDateLabel(nextInstallment.installmentDueDate!)}</p>}
+              <p className="mt-4 text-xl font-bold text-haven-ink sm:mt-6 sm:text-3xl">{formatEuros(toPay.reduce((sum, booking) => sum + booking.totalPrice, 0))}</p>
+            </> : <>
+              <p className="font-bold text-haven-ink">Prélèvements à venir</p>
+              <p className="text-sm text-gray-500">{scheduled.length} séjour{scheduled.length > 1 ? 's' : ''} · prélevé{scheduled.length > 1 ? 's' : ''} automatiquement, rien à faire</p>
+              {nextInstallment && <p className="mt-1 text-xs text-gray-500">Prochain : {formatEuros(nextInstallment.totalPrice)} le {installmentDateLabel(nextInstallment.installmentDueDate!)}</p>}
+              <p className="mt-4 text-xl font-bold text-haven-ink sm:mt-6 sm:text-3xl">{formatEuros(scheduled.reduce((sum, booking) => sum + booking.totalPrice, 0))}</p>
+            </>}
           </button>
         </section>
 

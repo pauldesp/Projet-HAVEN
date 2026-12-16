@@ -1,3 +1,4 @@
+import { isAvatarColor, isRealPhoto } from './avatar';
 import { profileAge, profileActivity, profileInterests } from './publicProfile';
 import { Booking, HousematePreview } from '../types';
 
@@ -14,6 +15,7 @@ export interface HousemateProfile {
   id: string;
   firstName?: unknown;
   avatarUrl?: unknown;
+  avatarColor?: unknown;
   birthDate?: unknown;
   activity?: unknown;
   interests?: unknown;
@@ -65,7 +67,9 @@ export const buildHousematePreviews = (
       id: profile.id,
       firstName: typeof profile.firstName === 'string' && profile.firstName.trim()
         ? profile.firstName.trim().slice(0, 100) : 'Membre HAVEN',
-      avatarUrl: '',
+      // The member's own picture (16 December 2026): their photo, or their initials on the colour they chose.
+      avatarUrl: typeof profile.avatarUrl === 'string' && /^https:\/\//.test(profile.avatarUrl) && isRealPhoto(profile.avatarUrl) ? profile.avatarUrl : '',
+      ...(isAvatarColor(profile.avatarColor) ? { avatarColor: profile.avatarColor } : {}),
       age: profileAge(profile.birthDate, today),
       activity: profileActivity(profile),
       ...(profileInterests(profile.interests).length ? { interests: profileInterests(profile.interests) } : {}),

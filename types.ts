@@ -353,6 +353,7 @@ export interface HousematePreview {
   id: string;
   firstName: string;
   avatarUrl: string;
+  avatarColor?: string;
   age?: number;
   activity?: string;
   interests?: string[];

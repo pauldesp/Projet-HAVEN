@@ -19,7 +19,7 @@ Pour toute question sur vos données : **[adresse e-mail dédiée, par exemple c
 |---|---|---|---|
 | Créer un compte | Prénom, nom, e-mail, téléphone, mot de passe (jamais lisible par Haven), photo de profil | Vous identifier et vous permettre d'utiliser le service | Exécution du contrat |
 | Faire vérifier votre compte | Pièce d'identité, date de naissance, adresse de domicile et justificatif, informations professionnelles ou étudiantes demandées | Garantir la confiance entre membres et prévenir la fraude, avant toute réservation ou publication | Intérêt légitime de Haven et de ses membres ; exécution du contrat |
-| Compléter votre profil public | Prénom, âge, activité, centres d'intérêt, présentation | Permettre aux futurs colocataires de se connaître | Exécution du contrat |
+| Compléter votre profil public | Prénom, photo (ou initiales), âge, activité, centres d'intérêt, présentation | Permettre aux futurs colocataires de se connaître | Exécution du contrat |
 | Réserver un logement (locataire) | Dates, chambre, montants, historique des séjours, accord pour les prélèvements automatiques (texte et date) | Gérer la réservation, la série de séjours et les paiements | Exécution du contrat |
 | Payer | Les données de carte sont saisies et conservées **uniquement par Stripe** ; Haven ne voit que la marque, les 4 derniers chiffres et le statut du paiement | Encaisser et rembourser | Exécution du contrat |
 | Publier une annonce (propriétaire) | Adresse du logement, photos, descriptions, disponibilités, consignes d'accès | Présenter le logement et organiser les arrivées | Exécution du contrat |
