@@ -46,20 +46,21 @@ export const ReferralPage: React.FC = () => {
           Aujourd’hui : <strong>{describeReward(terms.tenant)}</strong> pour votre filleul, <strong>{describeReward(terms.sponsor)}</strong> pour vous{terms.campaignEndsAt ? `, jusqu’au ${dateFr(terms.campaignEndsAt)}` : ''}.
         </p>}
         <div className="mt-6"><Cta section="parrainage" label="Voir mon code de parrainage" /></div>
+        <p className="mt-4 text-base text-gray-700">Vous connaissez plutôt quelqu’un qui a des chambres à louer ? C’est l’<Link to="/apporteur" className="font-semibold text-haven-red underline underline-offset-4">espace apporteur</Link> : vous touchez alors une part des frais Haven sur ses locations.</p>
       </header>
       <section aria-labelledby="referral-steps"><h2 id="referral-steps" className="mb-4 font-heading text-2xl font-normal text-haven-ink">Comment ça marche</h2>
         <Steps steps={[
-          { Icon: Share2, title: 'Partagez votre code', text: 'Votre code et votre lien d’invitation se trouvent dans « Mon compte », une fois connecté.' },
-          { Icon: UserPlus, title: 'Votre filleul réserve', text: 'Il crée son compte avec votre code, puis réserve sa première chambre : la réduction s’applique d’elle-même.' },
+          { Icon: Share2, title: 'Partagez votre code', text: 'Votre code et votre lien d’invitation se trouvent dans « Mon compte ». Envoyez-les à une personne qui n’a pas encore de compte Haven.' },
+          { Icon: UserPlus, title: 'Votre filleul s’inscrit', text: 'Il crée son compte avec votre lien d’invitation, ou saisit votre code dans le formulaire d’inscription. À sa première réservation, la réduction s’applique d’elle-même.' },
           { Icon: KeyRound, title: 'Il arrive, vous êtes récompensé', text: `Dès son état des lieux d’entrée, votre réduction est disponible pour une prochaine location, pendant ${terms?.validityMonths ?? 12} mois.` },
         ]} />
       </section>
       <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-premium sm:p-8" aria-labelledby="referral-rules">
         <h2 id="referral-rules" className="font-heading text-2xl font-normal text-haven-ink">Bon à savoir</h2>
         <ul className="mt-4 list-disc space-y-2 pl-5 text-base leading-relaxed text-gray-700">
-          <li>Le parrainage concerne une personne qui n’a encore jamais réservé sur Haven. On ne peut pas se parrainer soi-même.</li>
+          <li>Le parrainage est réservé aux nouveaux clients : le code s’enregistre uniquement à la création du compte. Une personne qui a déjà un compte Haven ne peut pas être parrainée, et on ne peut pas se parrainer soi-même.</li>
           <li>Les réductions portent sur les frais de service Haven : le prix des nuits et du ménage revient toujours en entier au propriétaire.</li>
-          <li>Un seul code par réservation : code de parrainage ou code promo. Vos récompenses s’ajoutent automatiquement.</li>
+          <li>Un seul avantage par réservation : la réduction de parrainage ou un code promo. Vos récompenses s’ajoutent automatiquement.</li>
           <li>Le montant retenu pour votre filleul est celui en vigueur le jour où il enregistre votre code. Si la réservation est annulée avant l’arrivée, aucune récompense n’est versée au parrain.</li>
           <li>Vos récompenses se cumulent ; chacune reste valable {terms?.validityMonths ?? 12} mois.</li>
         </ul>
@@ -82,11 +83,12 @@ export const IntroducerPage: React.FC = () => {
           Aujourd’hui : <strong>{rate} des frais Haven</strong> de chaque séjour, pendant <strong>{months} mois</strong> à partir de la première réservation payée du propriétaire.
         </p>}
         <div className="mt-6"><Cta section="apporteur" label="Voir mon code apporteur" /></div>
+        <p className="mt-4 text-base text-gray-700">Vous connaissez plutôt quelqu’un qui cherche une chambre ? C’est le <Link to="/parrainage" className="font-semibold text-haven-red underline underline-offset-4">parrainage</Link> : vous avez chacun une réduction sur Haven.</p>
       </header>
       <section aria-labelledby="introducer-steps"><h2 id="introducer-steps" className="mb-4 font-heading text-2xl font-normal text-haven-ink">Comment ça marche</h2>
         <Steps steps={[
-          { Icon: Handshake, title: 'Donnez votre code', text: 'Votre code apporteur unique se trouve dans « Mon compte ». Transmettez-le à tous les propriétaires que vous conseillez.' },
-          { Icon: UserPlus, title: 'Le propriétaire l’enregistre', text: 'À son inscription, ou dans « Mon compte » avant sa première réservation reçue. Haven peut aussi le rattacher à votre demande.' },
+          { Icon: Handshake, title: 'Donnez votre code', text: 'Votre code apporteur et votre lien d’invitation se trouvent dans « Mon compte ». Transmettez-les aux propriétaires qui n’ont pas encore de compte Haven.' },
+          { Icon: UserPlus, title: 'Le propriétaire s’inscrit', text: 'Il crée son compte avec votre lien d’invitation, ou saisit votre code dans le formulaire d’inscription, puis publie ses chambres.' },
           { Icon: CalendarClock, title: 'Vous êtes rémunéré', text: 'Après l’arrivée de chaque locataire, votre part est calculée. Haven vous verse le total par virement, chaque mois.' },
         ]} />
       </section>
@@ -97,6 +99,7 @@ export const IntroducerPage: React.FC = () => {
           <li>Le taux et la durée sont ceux en vigueur le jour où le propriétaire enregistre votre code ; ils ne changent plus ensuite pour lui.</li>
           <li>Le versement se fait par virement dès que vos gains atteignent {terms ? `${(terms.thresholdCents / 100).toLocaleString('fr-FR')} €` : '50 €'}. Haven vous demande alors vos coordonnées bancaires et votre statut (particulier ou professionnel).</li>
           <li>Les sommes perçues peuvent devoir être déclarées : renseignez-vous sur votre situation fiscale.</li>
+          <li>Réservé aux nouveaux propriétaires : le code s’enregistre uniquement à la création du compte. Un propriétaire qui a déjà un compte Haven ne peut pas être apporté.</li>
           <li>On ne peut pas s’apporter soi-même, ni gagner sur ses propres séjours.</li>
         </ul>
       </section>

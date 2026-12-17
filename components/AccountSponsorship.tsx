@@ -10,14 +10,15 @@ import { shareLink } from '../services/pendingSponsorCode';
 
 /**
  * "Mon compte" (Paul, 17 December 2026): the member's referral code and introducer code, what they brought and earned,
- * a code to enter when someone recommended Haven to them, and the bank details needed to pay an introducer.
+ * and the bank details needed to pay an introducer. Codes are recorded only when an account is created (invitation link or
+ * sign-up form): someone who already has an account is not a new customer.
  */
 type Mine = {
   referral: { code: string; campaign: { tenant: RewardValue; sponsor: RewardValue; endsAt: string | null }; sponsored: { name: string; attachedAt: string; status: 'SIGNED_UP' | 'BOOKED' | 'REWARDED' }[];
-    rewards: { id: string; kind: 'PERCENT' | 'AMOUNT'; value: number; remainingCents?: number; expiresAt: string }[]; legacyCreditCents: number; mine: { tenant: RewardValue; used: boolean } | null; canAttach: boolean };
+    rewards: { id: string; kind: 'PERCENT' | 'AMOUNT'; value: number; remainingCents?: number; expiresAt: string }[]; legacyCreditCents: number; mine: { tenant: RewardValue; used: boolean } | null };
   introducer: { code: string; terms: { ratePercent: number; durationMonths: number }; owners: { name: string; attachedAt: string; ratePercent: number; durationMonths: number; endsAt: string | null }[];
     earnings: { id: string; month: string; cents: number; status: 'DUE' | 'PAID' | 'CANCELLED'; listingTitle?: string }[]; dueCents: number; paidCents: number; thresholdCents: number;
-    payout: { status: string; holder: string; iban: string; siret: string } | null; payoutNeeded: boolean; broughtBy: { attachedAt: string } | null; canAttach: boolean };
+    payout: { status: string; holder: string; iban: string; siret: string } | null; payoutNeeded: boolean; broughtBy: { attachedAt: string } | null };
 };
 const dateFr = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const monthFr = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -42,24 +43,6 @@ function CodeBox({ code, label }: { code: string; label: string }) {
       <button type="button" onClick={() => void copy(link, 'Lien d’invitation copié.')} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-haven-ink">Copier le lien d’invitation</button>
     </div>
   </div>;
-}
-
-function AttachCode({ placeholder, onDone }: { placeholder: string; onDone: () => void }) {
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    try { const result = await call<{ message: string }>('/api/me/sponsorship/attach', { code, source: 'ACCOUNT' }); toast.success(result.message); setCode(''); onDone(); }
-    catch (error) { toast.error((error as Error).message); }
-    finally { setBusy(false); }
-  };
-  return <form onSubmit={submit} className="flex flex-wrap gap-2">
-    <label className="min-w-0 flex-1"><span className="sr-only">{placeholder}</span>
-      <input value={code} onChange={event => setCode(event.target.value.toUpperCase())} placeholder={placeholder} maxLength={24} autoCapitalize="characters" className="h-11 w-full rounded-xl border border-gray-300 px-3 font-mono text-base" />
-    </label>
-    <button type="submit" disabled={busy || !code.trim()} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-50">Enregistrer</button>
-  </form>;
 }
 
 function PayoutForm({ current, onSaved }: { current: Mine['introducer']['payout']; onSaved: () => void }) {
@@ -107,8 +90,29 @@ export function AccountSponsorship() {
   const totalRewards = referral.rewards.filter(item => item.kind === 'AMOUNT').reduce((sum, item) => sum + (item.remainingCents ?? item.value), 0) + referral.legacyCreditCents;
 
   return <>
+    {/* The two programmes side by side first: who you recommend Haven to, and what it brings you. */}
+    <section aria-labelledby="sponsorship-compare-title" className="rounded-3xl border border-gray-100 bg-white p-6 shadow-soft md:p-8">
+      <h2 id="sponsorship-compare-title" className="font-heading text-xl font-normal text-haven-ink">Recommander Haven : deux façons</h2>
+      <p className="mt-2 text-base text-gray-700">Tout dépend de la personne à qui vous recommandez Haven.</p>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <a href="#account-parrainage" onClick={event => { event.preventDefault(); document.getElementById('account-parrainage')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="block rounded-2xl bg-haven-sand p-4 hover:ring-2 hover:ring-haven-navy/20">
+          <p className="flex items-center gap-2 font-semibold text-haven-ink"><Gift size={18} aria-hidden="true" />Parrainage</p>
+          <p className="mt-1 text-sm font-semibold text-haven-navy">Pour quelqu’un qui cherche une chambre</p>
+          <p className="mt-2 text-base text-gray-700">Un proche, un collègue, un étudiant… Il crée son compte avec votre code : il a une réduction sur sa première réservation, et vous une réduction sur votre prochaine location.</p>
+          <p className="mt-2 text-sm text-gray-600">Récompense : une réduction sur Haven, une fois par filleul. Pour un nouveau client seulement : il crée son compte avec votre lien ou votre code.</p>
+        </a>
+        <a href="#account-apporteur" onClick={event => { event.preventDefault(); document.getElementById('account-apporteur')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="block rounded-2xl bg-haven-sand p-4 hover:ring-2 hover:ring-haven-navy/20">
+          <p className="flex items-center gap-2 font-semibold text-haven-ink"><Handshake size={18} aria-hidden="true" />Espace apporteur</p>
+          <p className="mt-1 text-sm font-semibold text-haven-navy">Pour quelqu’un qui a des chambres à louer</p>
+          <p className="mt-2 text-base text-gray-700">Un propriétaire s’inscrit avec votre code puis publie ses chambres : vous touchez une part des frais Haven sur chacune de ses locations, pendant {introducer.terms.durationMonths} mois.</p>
+          <p className="mt-2 text-sm text-gray-600">Récompense : de l’argent, versé par virement chaque mois. Pour un nouveau propriétaire seulement : il crée son compte avec votre lien ou votre code.</p>
+        </a>
+      </div>
+    </section>
+
     <section id="account-parrainage" tabIndex={-1} aria-labelledby="account-parrainage-title" className="scroll-mt-24 rounded-3xl border border-gray-100 bg-white p-6 shadow-soft focus:outline-none md:p-8">
       <h2 id="account-parrainage-title" className="flex items-center gap-3 font-heading text-xl font-normal text-haven-ink"><Gift size={22} aria-hidden="true" />Parrainage</h2>
+      <p className="mt-1 text-sm font-semibold text-haven-navy">Pour recommander Haven à quelqu’un qui cherche une chambre</p>
       <p className="mt-3 text-base text-gray-700">Votre filleul bénéficie d’une réduction de <strong>{describeReward(referral.campaign.tenant)}</strong> pour sa première réservation ; vous, de <strong>{describeReward(referral.campaign.sponsor)}</strong> pour une prochaine location, dès qu’il est arrivé{referral.campaign.endsAt ? ` (offre valable jusqu’au ${dateFr(`${referral.campaign.endsAt}T12:00:00Z`)})` : ''}. <Link to="/parrainage" className="font-semibold text-haven-red underline underline-offset-4">Comment ça marche</Link></p>
       <div className="mt-4"><CodeBox code={referral.code} label="Votre code de parrainage" /></div>
       <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -125,11 +129,11 @@ export function AccountSponsorship() {
         </div>
       </div>
       {referral.mine && <p className="mt-4 rounded-xl bg-haven-sand p-3 text-base text-haven-ink">Vous avez été parrainé : {referral.mine.used ? 'votre réduction a été utilisée.' : `réduction de ${describeReward(referral.mine.tenant)} pour votre première réservation, appliquée automatiquement.`}</p>}
-      {referral.canAttach && <div className="mt-4"><p className="mb-2 text-base text-gray-700">Une personne vous a recommandé Haven ? Saisissez son code avant votre première réservation.</p><AttachCode placeholder="PARRAIN-…" onDone={load} /></div>}
     </section>
 
     <section id="account-apporteur" tabIndex={-1} aria-labelledby="account-apporteur-title" className="scroll-mt-24 rounded-3xl border border-gray-100 bg-white p-6 shadow-soft focus:outline-none md:p-8">
       <h2 id="account-apporteur-title" className="flex items-center gap-3 font-heading text-xl font-normal text-haven-ink"><Handshake size={22} aria-hidden="true" />Espace apporteur</h2>
+      <p className="mt-1 text-sm font-semibold text-haven-navy">Pour recommander Haven à quelqu’un qui a des chambres à louer</p>
       <p className="mt-3 text-base text-gray-700">Recommandez Haven à un propriétaire : vous touchez <strong>{introducer.terms.ratePercent.toLocaleString('fr-FR')} % des frais Haven</strong> de chacune de ses locations pendant <strong>{introducer.terms.durationMonths} mois</strong> à partir de sa première réservation payée. <Link to="/apporteur" className="font-semibold text-haven-red underline underline-offset-4">Comment ça marche</Link></p>
       <div className="mt-4"><CodeBox code={introducer.code} label="Votre code apporteur" /></div>
       <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -149,7 +153,6 @@ export function AccountSponsorship() {
         <PayoutForm current={introducer.payout} onSaved={load} />
       </div>}
       {introducer.broughtBy && <p className="mt-4 rounded-xl bg-haven-sand p-3 text-base text-haven-ink">Un apporteur est enregistré pour vos annonces depuis le {dateFr(introducer.broughtBy.attachedAt)}.</p>}
-      {introducer.canAttach && <div className="mt-4"><p className="mb-2 text-base text-gray-700">Propriétaire, quelqu’un vous a conseillé Haven ? Saisissez son code avant votre première réservation reçue.</p><AttachCode placeholder="APPORT-…" onDone={load} /></div>}
     </section>
   </>;
 }

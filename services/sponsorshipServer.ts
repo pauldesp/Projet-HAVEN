@@ -21,8 +21,19 @@ const ID = /^[a-zA-Z0-9_-]{1,160}$/;
 const firstName = (user: FirebaseFirestore.DocumentData | undefined) => clean(user?.firstName, 60) || 'Un membre';
 const fullName = (user: FirebaseFirestore.DocumentData | undefined) => `${clean(user?.firstName, 60)} ${clean(user?.lastName, 60)}`.trim() || clean(user?.email, 120) || 'Membre';
 
-export function createSponsorship(deps: { db: Firestore; notifyMail: () => void; appOrigin: () => string | undefined }) {
+/** A code is recorded only when the account is created (link or sign-up form): new customers only (Paul, 17 December 2026). */
+export const NEW_ACCOUNT_WINDOW_HOURS = 24;
+
+export function createSponsorship(deps: { db: Firestore; notifyMail: () => void; appOrigin: () => string | undefined; accountCreatedAt?: (uid: string) => Promise<string | undefined> }) {
   const { db } = deps;
+  // When the account was created: Firebase Authentication on the server (the member cannot change it), else the profile.
+  const createdAt = async (uid: string) => (deps.accountCreatedAt ? await deps.accountCreatedAt(uid).catch(() => undefined) : undefined)
+    || String((await db.collection('users').doc(uid).get()).data()?.createdAt || '') || undefined;
+  const isNewAccount = async (uid: string) => {
+    const at = await createdAt(uid);
+    return Boolean(at && Date.now() - Date.parse(at) <= NEW_ACCOUNT_WINDOW_HOURS * 3_600_000);
+  };
+  const NOT_NEW = 'Ce code s’enregistre à la création du compte : votre compte existe déjà, il ne peut plus être ajouté.';
   const audit = async (admin: AdminActorRef, action: string, targetId: string, summary: string) => {
     const ref = db.collection('admin_audit').doc();
     await ref.set({ id: ref.id, actorId: admin.uid, actorName: admin.name, action, category: 'GROWTH', targetType: 'GROWTH', targetId, summary, createdAt: new Date().toISOString() });
@@ -99,15 +110,20 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
   const hasPaidAsTenant = async (uid: string) => !(await db.collection('bookings').where('tenantId', '==', uid).where('paymentStatus', '==', 'PAID').limit(1).get()).empty;
   const hasPaidAsOwner = async (uid: string) => !(await db.collection('bookings').where('ownerId', '==', uid).where('paymentStatus', '==', 'PAID').limit(1).get()).empty;
 
-  /** Attaches a code to a member: a sponsor (before their first paid stay) or an introducer (before their first paid booking as owner). */
-  async function attachCode(uid: string, codeInput: unknown, source: 'SIGNUP' | 'ACCOUNT') {
+  /**
+   * Attaches a code to a member who has just created their account (invitation link or sign-up form). Someone who already
+   * had an account is not a new customer: the code is refused.
+   */
+  async function attachCode(uid: string, codeInput: unknown) {
+    const source = 'SIGNUP' as const;
     const code = normalizeCode(codeInput);
     const kind = codeKind(code);
+    if ((kind === 'REFERRAL' || kind === 'INTRODUCER') && !await isNewAccount(uid)) throw new GrowthError(NOT_NEW);
     if (kind === 'REFERRAL') {
       const sponsor = (await db.collection('referral_codes').doc(code).get()).data();
       if (!sponsor || sponsor.blocked) throw new GrowthError('Ce code de parrainage n’est pas valable.');
       if (sponsor.uid === uid) throw new GrowthError('Vous ne pouvez pas utiliser votre propre code.');
-      if (await hasPaidAsTenant(uid)) throw new GrowthError('Le parrainage concerne un premier séjour : vous avez déjà réservé sur Haven.');
+      if (await hasPaidAsTenant(uid)) throw new GrowthError(NOT_NEW);
       const campaign = await currentCampaign();
       const link: ReferralLink = { tenantId: uid, sponsorId: String(sponsor.uid), code, attachedAt: new Date().toISOString(), source, campaignId: campaign.id, tenant: campaign.tenant, sponsor: campaign.sponsor };
       await db.collection('referral_links').doc(uid).create(link).catch(error => { if ((error as { code?: number }).code === 6) throw new GrowthError('Un code de parrainage est déjà enregistré sur votre compte.', 409); throw error; });
@@ -117,7 +133,7 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
       const introducer = (await db.collection('introducer_codes').doc(code).get()).data();
       if (!introducer || introducer.blocked) throw new GrowthError('Ce code apporteur n’est pas valable.');
       if (introducer.uid === uid) throw new GrowthError('Vous ne pouvez pas utiliser votre propre code apporteur.');
-      if (await hasPaidAsOwner(uid)) throw new GrowthError('Le code apporteur s’ajoute avant votre première réservation reçue. Contactez Haven si besoin.');
+      if (await hasPaidAsOwner(uid) || !(await db.collection('listings').where('ownerId', '==', uid).limit(1).get()).empty) throw new GrowthError(NOT_NEW);
       const terms = introducerTermsAt(await termsVersions(), parisDateKey());
       const link: IntroducerLink = { ownerId: uid, introducerId: String(introducer.uid), code, attachedAt: new Date().toISOString(), source, ratePercent: terms.ratePercent, durationMonths: terms.durationMonths, termsId: terms.id };
       await db.collection('introducer_links').doc(uid).create(link).catch(error => { if ((error as { code?: number }).code === 6) throw new GrowthError('Un apporteur est déjà enregistré pour votre compte.', 409); throw error; });
@@ -172,14 +188,8 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
     }
     const kind = codeKind(code);
     if (kind === 'INTRODUCER') return { ok: false, ...base, message: 'Ce code apporteur concerne les propriétaires : ajoutez-le dans « Mon compte ».' };
-    if (kind === 'REFERRAL') {
-      const sponsor = (await db.collection('referral_codes').doc(code).get()).data();
-      if (!sponsor || sponsor.blocked || sponsor.uid === uid) return { ok: false, ...base, message: 'Ce code de parrainage n’est pas valable.' };
-      if (paid) return { ok: false, ...base, message: 'Le parrainage concerne un premier séjour.' };
-      if (linked && linked.sponsorId !== sponsor.uid) return { ok: false, ...base, message: 'Un autre code de parrainage est déjà enregistré sur votre compte : il s’applique sans rien saisir.' };
-      const reward = linked?.tenant || (await currentCampaign()).tenant;
-      return { ok: true, ...base, referral: true, kind: reward.kind, value: reward.value, message: referralLine(reward) };
-    }
+    // A referral code is recorded only when the account is created: at booking it is never accepted.
+    if (kind === 'REFERRAL') return { ok: false, ...base, message: linked && !paid ? 'Votre parrainage est déjà enregistré : la réduction s’applique sans rien saisir.' : 'Un code de parrainage s’enregistre à la création du compte, avec le lien d’invitation ou dans le formulaire d’inscription.' };
     const [promo, used] = await Promise.all([db.collection('promo_codes').doc(code).get(), db.collection('promo_redemptions').doc(`${code}_${uid}`).get()]);
     const problem = promoProblem(promo.data() as PromoCode | undefined, parisDateKey(), used.exists);
     if (problem) return { ok: false, ...base, message: problem };
@@ -205,13 +215,8 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
     if (kind === 'PROMO') {
       const [promoSnap, used] = await Promise.all([transaction.get(db.collection('promo_codes').doc(code)), transaction.get(db.collection('promo_redemptions').doc(`${code}_${uid}`))]);
       if (!promoProblem(promoSnap.data() as PromoCode | undefined, parisDateKey(), used.exists)) promo = promoSnap.data() as PromoCode;
-    } else if (kind === 'REFERRAL' && firstStay && !linked) {
-      const sponsor = await transaction.get(db.collection('referral_codes').doc(code));
-      if (sponsor.exists && !sponsor.data()?.blocked && sponsor.data()?.uid !== uid) {
-        const campaign = await currentCampaign();
-        referral = { sponsorId: String(sponsor.data()?.uid), code, reward: campaign.tenant, campaignId: campaign.id };
-      }
     }
+    // A referral code typed at booking is ignored: only the referral recorded when the account was created applies.
     if (!promo && !referral && linked && firstStay) referral = { sponsorId: linked.sponsorId, code: linked.code, reward: linked.tenant };
     const promoCents = promo ? rewardOnFee({ kind: promo.kind, value: promo.value }, feeCents) : 0;
     const referralCents = referral ? rewardOnFee(referral.reward, feeCents) : 0;
@@ -313,12 +318,11 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
   async function mine(uid: string) {
     const codes = await ensureCodes(uid);
     const now = new Date().toISOString();
-    const [campaign, terms, myLink, sponsored, rewards, legacy, introducerLink, owners, earnings, payout, paidAsTenant, paidAsOwner] = await Promise.all([
+    const [campaign, terms, myLink, sponsored, rewards, legacy, introducerLink, owners, earnings, payout] = await Promise.all([
       currentCampaign(), termsVersions().then(list => introducerTermsAt(list, parisDateKey())), db.collection('referral_links').doc(uid).get(),
       db.collection('referral_links').where('sponsorId', '==', uid).get(), rewardsOf(uid), db.collection('member_credits').doc(uid).get(),
       db.collection('introducer_links').doc(uid).get(), db.collection('introducer_links').where('introducerId', '==', uid).get(),
       db.collection('introducer_earnings').where('introducerId', '==', uid).get(), db.collection('introducer_payout_details').doc(uid).get(),
-      hasPaidAsTenant(uid), hasPaidAsOwner(uid),
     ]);
     const users = new Map<string, FirebaseFirestore.DocumentData | undefined>();
     const ids = [...sponsored.docs.map(doc => doc.id), ...owners.docs.map(doc => doc.id)];
@@ -335,7 +339,7 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
           .sort((a, b) => b.attachedAt.localeCompare(a.attachedAt)),
         rewards: rewards.filter(reward => isRewardUsable(reward, now)).map(reward => ({ id: reward.id, kind: reward.kind, value: reward.value, remainingCents: reward.remainingCents, expiresAt: reward.expiresAt })),
         legacyCreditCents: Number(legacy.data()?.balanceCents) || 0,
-        mine: link ? { tenant: link.tenant, used: Boolean(link.bookingId) } : null, canAttach: !link && !paidAsTenant,
+        mine: link ? { tenant: link.tenant, used: Boolean(link.bookingId) } : null,
       },
       introducer: {
         code: codes.introducer, terms: { ratePercent: terms.ratePercent, durationMonths: terms.durationMonths },
@@ -344,7 +348,7 @@ export function createSponsorship(deps: { db: Firestore; notifyMail: () => void;
         dueCents, paidCents: earningList.filter(item => item.status === 'PAID').reduce((sum, item) => sum + item.cents, 0), thresholdCents: INTRODUCER_PAYOUT_THRESHOLD_CENTS,
         payout: payoutData ? { status: payoutData.status, holder: payoutData.holder, iban: maskIban(String(payoutData.iban || '')), siret: payoutData.siret || '' } : null,
         payoutNeeded: earningList.length > 0 && !payoutData,
-        broughtBy: intro ? { attachedAt: intro.attachedAt } : null, canAttach: !intro && !paidAsOwner,
+        broughtBy: intro ? { attachedAt: intro.attachedAt } : null,
       },
     };
   }

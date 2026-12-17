@@ -428,7 +428,7 @@ export const LoginPage: React.FC = () => {
                 onChange={e => { const value = e.target.value.toUpperCase(); setSponsorCode(value); savePendingCode(value); }}
                 placeholder="PARRAIN-… ou APPORT-…" aria-describedby="registration-sponsor-code-help"
                 className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm font-mono" />
-              <p id="registration-sponsor-code-help" className="text-xs text-haven-stone">Une personne vous a recommandé Haven ? Son code est enregistré avec votre compte.</p>
+              <p id="registration-sponsor-code-help" className="text-xs text-haven-stone">Une personne vous a recommandé Haven ? Saisissez son code maintenant : il ne pourra plus être ajouté après la création du compte.</p>
             </div>
             <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
               <input 

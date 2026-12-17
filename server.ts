@@ -445,7 +445,9 @@ const compliance = createCompliance({
 });
 const growth = createGrowth({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN });
 // Referral of tenants and introducers of owners (Paul, 17 December 2026).
-const sponsorship = createSponsorship({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN });
+const sponsorship = createSponsorship({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN,
+  // Codes are recorded only for accounts that have just been created: the creation date kept by Firebase Authentication.
+  accountCreatedAt: async uid => { const created = (await adminAuth.getUser(uid)).metadata.creationTime; return created ? new Date(created).toISOString() : undefined; } });
 const operations = createOperations({ db: adminDb, raiseAlert: input => support.openAlert(input) });
 const flatshare = createFlatshare({
   db: adminDb, notifyMail: () => void deliverReservationMail(),
@@ -1894,7 +1896,7 @@ async function startServer() {
   // Referral and introducers (17 December 2026): the member's codes and follow-up, attaching a code, bank details for payouts.
   app.get('/api/sponsorship/terms', async (_req, res) => { try { res.setHeader('Cache-Control', 'public, max-age=60'); return res.json(await sponsorship.publicTerms()); } catch { return sendApiError(res, 503, 'Momentanément indisponible.'); } });
   app.get('/api/me/sponsorship', sensitiveApiLimiter, requireAuth, memberGrowth(uid => sponsorship.mine(uid)));
-  app.post('/api/me/sponsorship/attach', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.attachCode(uid, req.body?.code, req.body?.source === 'SIGNUP' ? 'SIGNUP' : 'ACCOUNT')));
+  app.post('/api/me/sponsorship/attach', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.attachCode(uid, req.body?.code)));
   app.post('/api/me/introducer/payout', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.savePayoutDetails(uid, req.body || {})));
   app.get('/api/admin/sponsorship', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', () => sponsorship.overview()));
   app.post('/api/admin/sponsorship/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.saveCampaign(admin, req.body || {}); return sponsorship.overview(); }));

@@ -35,8 +35,8 @@ export function PromoCodeField({ feeCents, value, onChange, onQuote }: { feeCent
   }, [check, feeCents]);
   return <div className="space-y-1 pt-2">
     <div className="flex gap-2">
-      <label className="flex-1"><span className="sr-only">Code promo ou de parrainage</span>
-        <input value={draft} onChange={event => setDraft(event.target.value.toUpperCase())} placeholder="Code promo ou de parrainage" maxLength={24} autoCapitalize="characters" className="h-11 w-full rounded-xl border border-gray-200 px-3 text-sm" />
+      <label className="flex-1"><span className="sr-only">Code promo</span>
+        <input value={draft} onChange={event => setDraft(event.target.value.toUpperCase())} placeholder="Code promo" maxLength={24} autoCapitalize="characters" className="h-11 w-full rounded-xl border border-gray-200 px-3 text-sm" />
       </label>
       <button type="button" disabled={busy || !draft.trim()} onClick={() => void run(draft.trim())} className="min-h-11 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-haven-ink disabled:opacity-40">Appliquer</button>
     </div>

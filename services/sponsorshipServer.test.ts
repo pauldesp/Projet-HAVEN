@@ -70,10 +70,14 @@ function setup() {
   const { db, data } = memoryDb();
   let mails = 0;
   const sponsorship = createSponsorship({ db, notifyMail: () => { mails += 1; }, appOrigin: () => 'https://haven.test' });
-  data.set('users/sponsor', { firstName: 'Alice', lastName: 'Martin', email: 'alice@example.com' });
-  data.set('users/filleul', { firstName: 'Bruno', lastName: 'Petit', email: 'bruno@example.com' });
-  data.set('users/owner', { firstName: 'Claire', lastName: 'Roux', email: 'claire@example.com' });
-  data.set('users/introducer', { firstName: 'David', lastName: 'Noir', email: 'david@example.com' });
+  // Accounts created just now, except « veteran », created a month ago.
+  const now = new Date().toISOString(), monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  data.set('users/sponsor', { firstName: 'Alice', lastName: 'Martin', email: 'alice@example.com', createdAt: now });
+  data.set('users/filleul', { firstName: 'Bruno', lastName: 'Petit', email: 'bruno@example.com', createdAt: now });
+  data.set('users/owner', { firstName: 'Claire', lastName: 'Roux', email: 'claire@example.com', createdAt: now });
+  data.set('users/introducer', { firstName: 'David', lastName: 'Noir', email: 'david@example.com', createdAt: now });
+  data.set('users/veteran', { firstName: 'Eva', lastName: 'Blanc', email: 'eva@example.com', createdAt: monthAgo });
+  for (const id of ['other', 'newcomer']) data.set(`users/${id}`, { firstName: id, createdAt: now });
   return { sponsorship, data, db, mails: () => mails };
 }
 const quoteFor = (db: any, sponsorship: ReturnType<typeof createSponsorship>, uid: string, code: string, feeCents: number) =>
@@ -87,9 +91,11 @@ test('parrainage : réduction du filleul à la réservation, récompense du parr
   await sponsorship.saveCampaign(admin, { name: 'Rentrée', startsAt: today, endsAt: inAYear, tenant: { kind: 'PERCENT', value: 30 }, sponsor: { kind: 'AMOUNT', value: 2500 } });
   const { referral } = await sponsorship.ensureCodes('sponsor');
   assert.equal(referral, referralCodeOf('sponsor'));
-  await assert.rejects(sponsorship.attachCode('sponsor', referral, 'SIGNUP'), /propre code/);
-  await sponsorship.attachCode('filleul', referral, 'SIGNUP');
-  await assert.rejects(sponsorship.attachCode('filleul', referral, 'ACCOUNT'), /déjà enregistré/);
+  await assert.rejects(sponsorship.attachCode('sponsor', referral), /propre code/);
+  await sponsorship.attachCode('filleul', referral);
+  await assert.rejects(sponsorship.attachCode('filleul', referral), /déjà enregistré/);
+  // Someone who already had an account is not a new customer.
+  await assert.rejects(sponsorship.attachCode('veteran', referral), /création du compte/);
   // A campaign changed afterwards does not change what the filleul was promised.
   await sponsorship.saveCampaign(admin, { name: 'Plus tard', startsAt: today, endsAt: inAYear, tenant: { kind: 'AMOUNT', value: 100 }, sponsor: { kind: 'AMOUNT', value: 100 } });
   const check = await sponsorship.check('filleul', '') as { referral?: boolean; kind?: string; value?: number };
@@ -126,14 +132,18 @@ test('parrainage : réduction du filleul à la réservation, récompense du parr
 test('un seul code : un code promo remplace la réduction de parrainage ; pas de parrainage après un premier séjour', async () => {
   const { sponsorship, data, db } = setup();
   const { referral } = await sponsorship.ensureCodes('sponsor');
-  await sponsorship.attachCode('filleul', referral, 'SIGNUP');
+  await sponsorship.attachCode('filleul', referral);
   data.set('promo_codes/NOEL', { code: 'NOEL', kind: 'AMOUNT', value: 500, startsAt: today, endsAt: inAYear, maxUses: null, uses: 0, active: true });
   const quote = await quoteFor(db, sponsorship, 'filleul', 'NOEL', 2000);
   assert.deepEqual([quote.code, quote.promoCents, quote.referralSponsorId, quote.totalCents], ['NOEL', 500, undefined, 500]);
   store(data, 'paid', { tenantId: 'other' });
-  await assert.rejects(sponsorship.attachCode('other', referral, 'ACCOUNT'), /premier séjour/);
+  await assert.rejects(sponsorship.attachCode('other', referral), /création du compte/);
+  // A referral code typed at booking is never accepted: only the one recorded at sign-up.
+  const typed = await quoteFor(db, sponsorship, 'veteran', referral, 2000);
+  assert.deepEqual([typed.referralSponsorId, typed.totalCents], [undefined, 0]);
+  assert.match((await sponsorship.check('veteran', referral)).message, /création du compte/);
   await sponsorship.setCodeBlocked(admin, referral, true);
-  await assert.rejects(sponsorship.attachCode('newcomer', referral, 'SIGNUP'), /pas valable/);
+  await assert.rejects(sponsorship.attachCode('newcomer', referral), /pas valable/);
   assert.match((await sponsorship.check('filleul', 'APPORT-ABCDEF')).message, /propriétaires/);
 });
 
@@ -142,8 +152,8 @@ test('apporteur : part des frais gardés après l’arrivée, pendant la durée 
   await sponsorship.saveTerms(admin, { ratePercent: 20, durationMonths: 6, effectiveFrom: today });
   const { introducer } = await sponsorship.ensureCodes('introducer');
   assert.equal(introducer, introducerCodeOf('introducer'));
-  await assert.rejects(sponsorship.attachCode('introducer', introducer, 'SIGNUP'), /propre code/);
-  await sponsorship.attachCode('owner', introducer, 'SIGNUP');
+  await assert.rejects(sponsorship.attachCode('introducer', introducer), /propre code/);
+  await sponsorship.attachCode('owner', introducer);
   // Terms changed later: the owner keeps 20 % for 6 months.
   await sponsorship.saveTerms(admin, { ratePercent: 5, durationMonths: 1, effectiveFrom: today });
   assert.deepEqual([data.get('introducer_links/owner').ratePercent, data.get('introducer_links/owner').durationMonths], [20, 6]);
@@ -178,11 +188,14 @@ test('apporteur : part des frais gardés après l’arrivée, pendant la durée 
   await assert.rejects(sponsorship.markStatementPaid(admin, 'introducer', earning.month), /Rien à payer/);
 });
 
-test('rattachement manuel par l’admin, et refus du code apporteur après une première réservation reçue', async () => {
+test('code apporteur seulement pour un nouveau compte sans annonce ; rattachement manuel par l’admin', async () => {
   const { sponsorship, data } = setup();
   const { introducer } = await sponsorship.ensureCodes('introducer');
   store(data, 'old', { ownerId: 'owner' });
-  await assert.rejects(sponsorship.attachCode('owner', introducer, 'ACCOUNT'), /avant votre première réservation/);
+  await assert.rejects(sponsorship.attachCode('owner', introducer), /création du compte/);
+  data.set('listings/l9', { ownerId: 'newcomer' });
+  await assert.rejects(sponsorship.attachCode('newcomer', introducer), /création du compte/, 'propriétaire ayant déjà une annonce');
+  await assert.rejects(sponsorship.attachCode('veteran', introducer), /création du compte/);
   await sponsorship.adminAttachOwner(admin, 'claire@example.com', introducer);
   assert.equal(data.get('introducer_links/owner').source, 'ADMIN');
   await assert.rejects(sponsorship.adminAttachOwner(admin, 'david@example.com', introducer), /lui-même/);

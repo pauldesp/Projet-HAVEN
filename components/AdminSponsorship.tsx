@@ -119,6 +119,7 @@ export function AdminSponsorship({ canEdit }: { canEdit: boolean }) {
         <label className={labelClass}>E-mail du propriétaire<input required type="email" value={attach.owner} onChange={event => setAttach({ ...attach, owner: event.target.value })} className={field} /></label>
         <label className={labelClass}>Code de l’apporteur<input required value={attach.code} onChange={event => setAttach({ ...attach, code: event.target.value.toUpperCase() })} className={`${field} font-mono`} placeholder="APPORT-…" /></label>
         <button type="submit" disabled={busy} className="min-h-11 rounded-xl bg-haven-navy px-4 text-sm font-bold text-white disabled:opacity-50">Rattacher</button>
+        <p className="text-sm text-gray-600 sm:col-span-3">Pour corriger un oubli à l’inscription : les membres ne peuvent enregistrer un code qu’à la création de leur compte.</p>
       </form>}
       <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white">
         <table className="haven-table haven-table--stats w-full text-sm"><thead><tr className="text-left text-gray-600"><th className="p-3">Propriétaire</th><th className="p-3">Apporteur</th><th className="p-3">Conditions</th><th className="p-3">Période</th></tr></thead>
