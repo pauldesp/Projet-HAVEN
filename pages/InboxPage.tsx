@@ -218,7 +218,7 @@ export const InboxPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="hidden md:block">
+                  <div className="hidden shrink-0 md:block">
                     <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center group-hover:bg-haven-navy group-hover:text-white transition-colors">
                       <ChevronRight size={20} />
                     </div>

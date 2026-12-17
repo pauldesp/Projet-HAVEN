@@ -17,10 +17,10 @@ test('booking → direct payment → confirmation → arrival → departure rele
   assert.equal(bookingDeadline(approved), Date.parse(created) + 30 * 60_000);
   const paid = { ...approved, status: 'CONFIRMED', paymentStatus: 'PAID', stripeSessionId: 'checkout' } as Booking;
   assert.equal(paymentDisposition({ ...approved, stripeSessionId: 'checkout' }, 'checkout', 16100, Date.parse(created)), 'CONFIRM');
-  assert.equal(bookingCategory(paid, new Date(2026, 10, 7, 15)), 'CURRENT');
-  const entry = prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date(2026, 10, 7, 15));
+  assert.equal(bookingCategory(paid, new Date('2026-11-07T15:00:00+01:00')), 'CURRENT');
+  const entry = prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date('2026-11-07T15:00:00+01:00'));
   const checkedIn = { ...paid, checkInReportId: entry.id };
-  const exit = prepareInventoryReport(checkedIn, listing, 'tenant', report(checkedIn, 'OUT'), new Date(2026, 10, 14, 11));
+  const exit = prepareInventoryReport(checkedIn, listing, 'tenant', report(checkedIn, 'OUT'), new Date('2026-11-14T11:00:00+01:00'));
   const completed = { ...checkedIn, status: 'COMPLETED', checkOutReportId: exit.id } as Booking;
   assert.equal(bookingCategory(completed), 'PAST');
   assert.equal(isRoomAvailableForStay(listing.rooms[0], listing, availability(completed), base.startDate, base.endDate), true);
@@ -55,20 +55,20 @@ test('arrival/departure require confirmed payment, the right tenant, the contrac
   assert.throws(() => prepareInventoryReport(base, listing, 'tenant', report(base, 'IN')), /paiement/);
   const paid = { ...base, status: 'CONFIRMED', paymentStatus: 'PAID' } as Booking;
   assert.throws(() => prepareInventoryReport(paid, listing, 'owner', report(paid, 'IN')), /locataire/);
-  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date(2026, 10, 7, 14, 59)), /disponible/);
-  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'OUT'), new Date(2026, 10, 14, 11)), /entrée/);
+  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date('2026-11-07T14:59:00+01:00')), /disponible/);
+  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'OUT'), new Date('2026-11-14T11:00:00+01:00')), /entrée/);
   assert.throws(() => prepareInventoryReport({ ...paid, checkInReportId: 'existing' }, listing, 'tenant', report(paid, 'IN')), /déjà/);
   assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', { ...report(paid, 'IN'), tenantId: 'forged' }), /participants/);
 });
 
 test('early departure requires an explicit reason; checkout closes after departure day', () => {
   const paid = { ...base, status: 'CONFIRMED', paymentStatus: 'PAID', checkInReportId: 'entry' } as Booking;
-  const now = new Date(2026, 10, 10, 11);
+  const now = new Date('2026-11-10T11:00:00+01:00');
   assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'OUT'), now), /disponible/);
   const early = prepareInventoryReport(paid, listing, 'tenant', { ...report(paid, 'OUT'), isEarlyDeparture: true, earlyDepartureReason: 'Départ anticipé pour raison personnelle' }, now);
   assert.equal(early.isEarlyDeparture, true);
-  assert.equal(bookingCategory(paid, new Date(2026, 10, 14, 11)), 'CURRENT');
-  assert.equal(bookingCategory(paid, new Date(2026, 10, 15, 11)), 'PAST');
+  assert.equal(bookingCategory(paid, new Date('2026-11-14T11:00:00+01:00')), 'CURRENT');
+  assert.equal(bookingCategory(paid, new Date('2026-11-15T11:00:00+01:00')), 'PAST');
 });
 
 test('abandoned instant checkout releases its hold after 30 minutes', () => {
@@ -85,10 +85,10 @@ test('long-past confirmed stays without checkout reports are history, without fa
 });
 test('server refuses late entry/exit and forged early departure outside the stay', () => {
   const paid = { ...base, status: 'CONFIRMED', paymentStatus: 'PAID' } as Booking;
-  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date(2026, 10, 8, 10)), /dépassée/);
+  assert.throws(() => prepareInventoryReport(paid, listing, 'tenant', report(paid, 'IN'), new Date('2026-11-08T10:00:00+01:00')), /dépassée/);
   const checkedIn = { ...paid, checkInReportId: 'entry' };
   const forced = { ...report(checkedIn, 'OUT'), isEarlyDeparture: true, earlyDepartureReason: 'Départ anticipé pour motif personnel' };
-  assert.throws(() => prepareInventoryReport(checkedIn, listing, 'tenant', forced, new Date(2026, 10, 15, 10)), /dépassée/);
-  assert.throws(() => prepareInventoryReport(checkedIn, listing, 'tenant', forced, new Date(2026, 10, 6, 10)), /disponible/);
-  assert.doesNotThrow(() => prepareInventoryReport(checkedIn, listing, 'tenant', report(checkedIn, 'OUT'), new Date(2026, 10, 14, 8)));
+  assert.throws(() => prepareInventoryReport(checkedIn, listing, 'tenant', forced, new Date('2026-11-15T10:00:00+01:00')), /dépassée/);
+  assert.throws(() => prepareInventoryReport(checkedIn, listing, 'tenant', forced, new Date('2026-11-06T10:00:00+01:00')), /disponible/);
+  assert.doesNotThrow(() => prepareInventoryReport(checkedIn, listing, 'tenant', report(checkedIn, 'OUT'), new Date('2026-11-14T08:00:00+01:00')));
 });

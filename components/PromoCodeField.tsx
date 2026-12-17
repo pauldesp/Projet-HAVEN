@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../services/serverApi';
-import { discountOnFee } from '../services/growth';
+import { rewardOnFee } from '../services/sponsorship';
 
 /**
  * Lot 8: promo code or referral code, and the member's credit. Only an estimate here: the server applies the
  * discount when the booking is created, always on Haven's fee (the owner's share never changes).
  */
 export type PromoQuote = { discountCents: number; label: string };
-type Check = { ok: boolean; message: string; creditCents: number; kind?: 'PERCENT' | 'AMOUNT'; value?: number; referral?: boolean };
+type Check = { ok: boolean; message: string; creditCents: number; percentReward?: number; kind?: 'PERCENT' | 'AMOUNT'; value?: number; referral?: boolean };
 
 export function PromoCodeField({ feeCents, value, onChange, onQuote }: { feeCents: number; value: string; onChange: (code: string) => void; onQuote: (quote: PromoQuote | null) => void }) {
   const [draft, setDraft] = useState(value);
@@ -25,8 +25,13 @@ export function PromoCodeField({ feeCents, value, onChange, onQuote }: { feeCent
   useEffect(() => { void run(''); }, []);
   useEffect(() => {
     if (!check) { onQuote(null); return; }
-    const discount = discountOnFee(feeCents, check.ok && check.kind ? { kind: check.kind, value: check.value || 0 } : null, check.creditCents);
-    onQuote(discount.totalCents ? { discountCents: discount.totalCents, label: discount.promoCents && discount.creditCents ? 'Code et crédit Haven' : discount.promoCents ? 'Code promo' : 'Crédit Haven' } : null);
+    // Same order as the server: the code (promo or referral), then credits, then one percentage reward.
+    const codeCents = check.ok && check.kind ? rewardOnFee({ kind: check.kind, value: check.value || 0 }, feeCents) : 0;
+    const creditCents = Math.min(feeCents - codeCents, Math.max(0, check.creditCents));
+    const percentCents = check.percentReward ? Math.min(feeCents - codeCents - creditCents, Math.round((feeCents - codeCents) * check.percentReward / 100)) : 0;
+    const total = codeCents + creditCents + percentCents;
+    const codeLabel = check.referral ? 'Parrainage' : 'Code promo';
+    onQuote(total ? { discountCents: total, label: codeCents && (creditCents || percentCents) ? `${codeLabel} et récompenses` : codeCents ? codeLabel : 'Récompenses Haven' } : null);
   }, [check, feeCents]);
   return <div className="space-y-1 pt-2">
     <div className="flex gap-2">

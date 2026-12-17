@@ -52,8 +52,12 @@ article.post .cover{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:
 .cta-box a{display:inline-block;background:#fff;color:var(--navy);font-weight:700;text-decoration:none;padding:12px 22px;border-radius:14px}
 .related{border-top:1px solid var(--line);padding:36px 0 56px}.related h2{font-size:24px}
 .empty{background:#fff;border:1px dashed var(--line);border-radius:20px;padding:40px;text-align:center;color:var(--muted);margin-bottom:56px}
+.empty p{margin:0 0 8px}.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:18px!important}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:14px;background:var(--navy);color:#fff;font-weight:700;text-decoration:none}
+.btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--line)}
+.notice{max-width:620px;margin:56px auto 72px;background:#fff;border:1px solid var(--line);border-radius:22px;padding:36px 28px;text-align:center}.notice h1{font-size:clamp(28px,4vw,40px);margin:0 0 10px}.notice p{color:var(--muted);margin:0}
 footer.site{border-top:1px solid var(--line);background:#fff;padding:28px 0;font-size:14px;color:var(--muted)}
-footer.site .wrap{display:flex;flex-wrap:wrap;gap:12px 22px;justify-content:space-between}footer.site a{color:var(--muted);text-decoration:none}
+footer.site .wrap{display:flex;flex-wrap:wrap;gap:12px 22px;justify-content:space-between}footer.site a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
 @media (max-width:640px){header.site nav a:not(.cta){display:none}.body{font-size:17px}.body h2{font-size:24px}}
 `;
 
@@ -110,7 +114,7 @@ export function renderArticleList(list: ArticleSummary[], origin: string, catego
   const body = `<p class="crumbs"><a href="/">Accueil</a> › ${category ? `<a href="/articles">Articles</a> › ${e(category)}` : 'Articles'}</p>
 <div class="hero"><span class="cat">Le blog Haven</span><h1>${category ? e(category) : 'Articles et conseils'}</h1><p>${e(description)}</p></div>
 ${categories.length > 1 ? `<nav class="chips" aria-label="Catégories"><a href="/articles"${category ? '' : ' aria-current="page"'}>Tous</a>${categories.map(item => `<a href="/articles?categorie=${encodeURIComponent(item)}"${item === category ? ' aria-current="page"' : ''}>${e(item)}</a>`).join('')}</nav>` : ''}
-${shown.length ? `<div class="grid">${shown.map(card).join('')}</div>` : '<p class="empty">Les premiers articles arrivent bientôt.</p>'}`;
+${shown.length ? `<div class="grid">${shown.map(card).join('')}</div>` : `<div class="empty"><p>Aucun article publié pour le moment.</p><p class="actions">${category ? '<a class="btn" href="/articles">Voir tous les articles</a>' : ''}<a class="btn${category ? ' ghost' : ''}" href="/">Retour à Haven</a></p></div>`}`;
   const head = jsonLd({
     '@context': 'https://schema.org', '@type': 'CollectionPage', name: title, description, url: canonical,
     mainEntity: { '@type': 'ItemList', itemListElement: shown.map((article, index) => ({ '@type': 'ListItem', position: index + 1, url: `${origin}/articles/${article.slug}`, name: article.title })) },
@@ -158,6 +162,30 @@ ${related.length ? `<section class="related" aria-labelledby="related-title"><h2
     }),
   ].join('\n');
   return layout({ title, description, canonical: url, image, type: 'article', body, head });
+}
+
+/**
+ * Articles that cannot be shown (Paul's instructions of 16 December 2026, point 36): a Haven page, never a bare
+ * error text. UNAVAILABLE: the articles could not be read (status 503, worth retrying); BROKEN: they were read but
+ * the page could not be built (status 500). The public link to the articles stays in place in both cases.
+ */
+export function renderArticlesProblem(origin: string, kind: 'UNAVAILABLE' | 'BROKEN', path = '/articles') {
+  const title = kind === 'UNAVAILABLE' ? 'Articles momentanément indisponibles' : 'Cette page n’a pas pu s’afficher';
+  const text = kind === 'UNAVAILABLE'
+    ? 'Les articles ne peuvent pas être chargés pour le moment. Réessayez dans quelques instants.'
+    : 'Un problème empêche l’affichage de cette page. L’équipe Haven en est informée.';
+  return layout({ title: `${title} | ${SITE}`, description: text, canonical: `${origin}/articles`, image: imageUrl(origin), type: 'website', noindex: true,
+    body: `<section class="notice" aria-labelledby="problem-title"><h1 id="problem-title">${title}</h1><p>${text}</p>
+<p class="actions"><a class="btn" href="${e(path)}">Réessayer</a><a class="btn ghost" href="/#/help">Centre d’aide</a><a class="btn ghost" href="/">Retour à Haven</a></p></section>` });
+}
+
+/** Builds an article page: a failed read and a failed rendering are told apart. */
+export async function articlePageResponse<T>(load: () => Promise<T>, render: (data: T) => { html: string; status?: number }, origin: string, path: string, onRenderError?: (error: unknown) => void) {
+  let data: T;
+  try { data = await load(); }
+  catch { return { status: 503, html: renderArticlesProblem(origin, 'UNAVAILABLE', path) }; }
+  try { const page = render(data); return { status: page.status ?? 200, html: page.html }; }
+  catch (error) { onRenderError?.(error); return { status: 500, html: renderArticlesProblem(origin, 'BROKEN', path) }; }
 }
 
 export function renderNotFound(origin: string) {

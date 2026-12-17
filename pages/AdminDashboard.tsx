@@ -40,7 +40,8 @@ import { db } from '../firebase';
 import { MemberAvatar, MemberStatusChip, memberSummary, AdminVerificationSteps, bookingStatusChip, bookingCancellationLine } from '../components/AdminMemberHeader';
 import { AdminMemberDossier } from '../components/AdminMemberDossier';
 import { formatEuros } from '../services/money';
-import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper } from 'lucide-react';
+import { AdminSponsorship } from '../components/AdminSponsorship';
+import { ExternalLink, MoreHorizontal, LifeBuoy, Users, Home, AlertTriangle, Euro, CheckCircle, XCircle, Shield, Eye, FileText, MessageSquare, UserCheck, AlertCircle, Mail, Flag, Plus, Loader2, Calendar, ArrowUpDown, ChevronUp, ChevronDown, BarChart3, Newspaper, Gift } from 'lucide-react';
 import { toast } from 'sonner';
 import { useListings } from '../contexts/ListingContext';
 import { apiService } from '../services/api';
@@ -52,7 +53,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The open section survives a reload and a return from another page (lot 2: no lost context).
-  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'MESSAGES' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SETTINGS' | 'MARGINS' | 'SUPPLY' | 'STAYS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
+  const [activeTab, setActiveTab] = useKeptState<'HOME' | 'MESSAGES' | 'SUPPORT' | 'COMPLIANCE' | 'GROWTH' | 'SPONSORSHIP' | 'SETTINGS' | 'MARGINS' | 'SUPPLY' | 'STAYS' | 'LISTINGS' | 'USERS' | 'BOOKINGS' | 'FINANCES' | 'AUDIENCE' | 'ARTICLES' | 'MONITORING' | 'MODERATION' | 'OVERVIEW' | 'CONTACTS' | 'REPORTS' | 'LEGAL' | 'INCIDENTS' | 'PLATFORM_FEEDBACK'>('section', 'HOME');
   const { listings, refreshListings, isLoading: listingsLoading } = useListings();
   const [exceptionTarget, setExceptionTarget] = useState<{ type: 'USER' | 'LISTING'; id: string; label: string; revoke: boolean } | null>(null);
   const [listingReview, setListingReview] = useState<Listing | null>(null);
@@ -670,7 +671,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'COMPLIANCE', label: 'Conformité', icon: Shield, group: 'Contenu' },
   ];
   const TAB_PERMISSION: Partial<Record<typeof activeTab, AdminPermission>> = {
-    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', SUPPLY: 'stats.read', STAYS: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
+    HOME: 'admin.read', BOOKINGS: 'bookings.read', FINANCES: 'finances.read', SPONSORSHIP: 'finances.read', MARGINS: 'finances.read', OVERVIEW: 'stats.read', SUPPLY: 'stats.read', STAYS: 'stats.read', AUDIENCE: 'stats.read', GROWTH: 'stats.read', SETTINGS: 'admin.read',
     LISTINGS: 'listings.read', USERS: 'members.read', MESSAGES: 'support.read', SUPPORT: 'support.read', REPORTS: 'support.read', INCIDENTS: 'support.read', CONTACTS: 'support.read',
     MONITORING: 'monitoring.read', ARTICLES: 'content.read', MODERATION: 'content.read', PLATFORM_FEEDBACK: 'content.read', LEGAL: 'content.read', COMPLIANCE: 'members.rgpd',
   };
@@ -681,6 +682,8 @@ export const AdminDashboard: React.FC = () => {
     { key: 'HOME', label: 'Vue d’ensemble', icon: Home, group: 'Pilotage', tabs: [{ id: 'HOME', label: 'Vue d’ensemble' }] },
     { key: 'BOOKINGS', label: 'Réservations', icon: Calendar, group: 'Pilotage', tabs: [{ id: 'BOOKINGS', label: 'Réservations' }] },
     { key: 'FINANCES', label: 'Finances', icon: Euro, group: 'Pilotage', tabs: [{ id: 'FINANCES', label: 'Finances' }] },
+    // Referral and introducers (Paul, 17 December 2026).
+    { key: 'SPONSORSHIP', label: 'Parrainage et apporteurs', icon: Gift, group: 'Pilotage', tabs: [{ id: 'SPONSORSHIP', label: 'Parrainage et apporteurs' }] },
     { key: 'STATS', label: 'Statistiques', icon: BarChart3, group: 'Pilotage', tabs: [{ id: 'OVERVIEW', label: 'Vue d’ensemble' }, { id: 'SUPPLY', label: 'Offre et occupation' }, { id: 'STAYS', label: 'Locataires et réservations' }, { id: 'AUDIENCE', label: 'Audience et acquisition' }] },
     { key: 'LISTINGS', label: 'Annonces', icon: CheckCircle, group: 'Catalogue', tabs: [{ id: 'LISTINGS', label: 'Annonces' }], count: pendingListings.length },
     { key: 'USERS', label: 'Membres', icon: Users, group: 'Catalogue', tabs: [{ id: 'USERS', label: 'Membres' }], count: pendingUsers.length },
@@ -1551,6 +1554,7 @@ export const AdminDashboard: React.FC = () => {
           {(['OVERVIEW', 'SUPPLY', 'STAYS', 'AUDIENCE'] as const).includes(activeTab as StatsView) && <AdminStats view={activeTab as StatsView} bookings={bookings} listings={listings} users={users} includeTests={includeTests}
             canEditCities={roleCan(myRole, 'listings.write')} canReadFinances={roleCan(myRole, 'finances.read')} onNavigate={setActiveTab} onOpenListing={(id, back) => { setListingBack(back || null); reopen('listing'); setListingFileId(id); }} onOpenFinances={openFinancesFor} />}
           {activeTab === 'ARTICLES' && <AdminArticles />}
+          {activeTab === 'SPONSORSHIP' && <AdminSponsorship canEdit={roleCan(myRole, 'finances.write')} />}
         </div>
       </div>
 

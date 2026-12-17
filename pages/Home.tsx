@@ -1,7 +1,7 @@
 import { PRICE_COMPARISON, comparisonNotice, havenIsCheapest } from '../services/priceComparison';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Info, KeyRound, Search, CalendarRange, ShieldCheck, Sofa, Calculator } from 'lucide-react';
 import { Reveal } from '../components/Reveal';
 import { HomeSearchPreview } from '../components/HomeSearchPreview';
@@ -9,7 +9,8 @@ import { Logo } from '../components/Logo';
 import { HavenPhotoBackground } from '../components/HavenPhotoBackground';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
-import { UserRole } from '../types';
+import { ownerPublishTarget } from '../services/ownerEntry';
+import { wantsRecurringSearch } from '../services/homeSearchDraft';
 
 // Paul's own texts (translations, section titles, comparison wording) are kept word for word. The additions
 // (hero label, rotating sentence, promises, steps) were proposed during the redesign and approved by him.
@@ -68,17 +69,24 @@ export const Home: React.FC = () => {
   const { currentUser } = useAuth();
   const searchRef = useRef<HTMLDivElement>(null);
   const [recurringRequest, setRecurringRequest] = useState(0);
+  // Back from the recurring guide ("Préparer mes séjours"): Récurrence selected, the search shown. A normal visit is unchanged.
+  const routerLocation = useLocation();
+  const [fromRecurringGuide] = useState(() => wantsRecurringSearch(routerLocation.state));
+  useEffect(() => {
+    if (!fromRecurringGuide) return;
+    searchRef.current?.scrollIntoView({ block: 'start' });
+    // Forget the request, so that reloading the page is a normal visit again.
+    navigate('.', { replace: true, state: null });
+    // Once, when the page opens.
+  }, []);
 
   const handleRecurringClick = () => {
     setRecurringRequest(count => count + 1);
     searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handlePublishClick = () => {
-    // Publishing needs an owner account: others sign in (or switch) as an owner first.
-    if (!currentUser || (currentUser.role !== UserRole.OWNER && currentUser.role !== UserRole.ADMIN)) navigate('/login?redirect=/owner/publish&role=OWNER');
-    else navigate('/owner/publish');
-  };
+  // Publishing needs an owner account: others sign in first, a signed-in tenant is offered owner mode (one entry point).
+  const handlePublishClick = () => navigate(ownerPublishTarget(currentUser));
 
   const havenPrice = PRICE_COMPARISON.haven.priceEuros;
 
@@ -98,7 +106,7 @@ export const Home: React.FC = () => {
             {t('hero.subtitle')}
           </p>
           <div ref={searchRef} className="w-full scroll-mt-20 pt-8 md:pt-10">
-            <HomeSearchPreview recurringRequest={recurringRequest} />
+            <HomeSearchPreview recurringRequest={recurringRequest} restoreDraft={fromRecurringGuide} />
           </div>
         </div>
       </div>

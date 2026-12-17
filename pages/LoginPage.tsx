@@ -17,6 +17,8 @@ import { normalizeAccountIdentifier, normalizeEmailInput } from '../services/acc
 import { clearPhoneRecaptcha, normalizePhoneForVerification, isValidPhoneForVerification, phoneVerificationErrorMessage } from '../services/phoneVerification';
 import { ADULT_REQUIRED_MESSAGE, isAdultBirthDate, isValidPastBirthDate } from '../services/profileVerification';
 import { registrationPasswordError } from '../services/accountTerms';
+import { needsOwnerSwitch } from '../services/ownerEntry';
+import { cleanSponsorCode, readPendingCode, savePendingCode } from '../services/pendingSponsorCode';
 import { googleSignInErrorMessage } from '../services/googleSignIn';
 
 type AuthStep = 'IDENTIFIER' | 'LOGIN' | 'PROFILE' | 'PHONE_VERIFY' | 'FORGOT_PASSWORD' | 'FORGOT_PASSWORD_SUCCESS';
@@ -24,7 +26,7 @@ type AuthStep = 'IDENTIFIER' | 'LOGIN' | 'PROFILE' | 'PHONE_VERIFY' | 'FORGOT_PA
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, register, loginWithGoogle, logout, currentUser, resetPassword, authError } = useAuth();
+  const { login, register, loginWithGoogle, currentUser, resetPassword, authError, updateUserRole } = useAuth();
 
   const queryParams = new URLSearchParams(location.search);
   const redirectPath = queryParams.get('redirect');
@@ -45,6 +47,9 @@ export const LoginPage: React.FC = () => {
   const [birthDate, setBirthDate] = useState('');
   const [otherContact, setOtherContact] = useState(''); // Phone if identifier is email, vice versa
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  // Referral or introducer code (17 December 2026): from a share link (?code=) or typed; attached once signed in.
+  const [sponsorCode, setSponsorCode] = useState(() => cleanSponsorCode(queryParams.get('code')) || readPendingCode());
+  useEffect(() => { const fromLink = cleanSponsorCode(queryParams.get('code')); if (fromLink) savePendingCode(fromLink); }, [location.search]);
   // The privacy policy link appears once the document is published from the back office.
   const [privacyPublished, setPrivacyPublished] = useState(false);
   useEffect(() => { void apiService.settings.getLegalDocument('politique-de-confidentialite').then(doc => setPrivacyPublished(Boolean(doc?.content))).catch(() => undefined); }, []);
@@ -53,8 +58,18 @@ export const LoginPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
 
+  // Point 15: a signed-in tenant who wants to publish is offered the switch to owner mode here, never sent in a loop.
+  const offerOwnerSwitch = needsOwnerSwitch(currentUser, queryParams.get('role'), redirectPath);
+  const [switchError, setSwitchError] = useState('');
+  const switchToOwner = async () => {
+    setSwitchError('');
+    try { await updateUserRole(UserRole.OWNER); }
+    catch { setSwitchError('Le passage en mode propriétaire n’a pas abouti. Réessayez, ou utilisez le bouton à flèches en haut de l’écran.'); }
+  };
+
   useEffect(() => {
     if (currentUser) {
+      if (needsOwnerSwitch(currentUser, new URLSearchParams(location.search).get('role'), redirectPath)) return;
       if (redirectPath) {
         navigate(redirectPath);
       } else {
@@ -63,7 +78,7 @@ export const LoginPage: React.FC = () => {
         navigate(path);
       }
     }
-  }, [currentUser, navigate, redirectPath]);
+  }, [currentUser, navigate, redirectPath, location.search]);
 
   useEffect(() => () => clearPhoneRecaptcha(recaptchaVerifier), []);
 
@@ -407,6 +422,14 @@ export const LoginPage: React.FC = () => {
                 value={passwordConfirmation} onChange={e => setPasswordConfirmation(e.target.value)}
                 className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm" />
             </div>
+            <div className="space-y-2">
+              <label htmlFor="registration-sponsor-code" className="block text-[11px] font-bold text-haven-stone ml-1">Code de parrainage ou d’apporteur (facultatif)</label>
+              <input id="registration-sponsor-code" type="text" value={sponsorCode} maxLength={24} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                onChange={e => { const value = e.target.value.toUpperCase(); setSponsorCode(value); savePendingCode(value); }}
+                placeholder="PARRAIN-… ou APPORT-…" aria-describedby="registration-sponsor-code-help"
+                className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm font-mono" />
+              <p id="registration-sponsor-code-help" className="text-xs text-haven-stone">Une personne vous a recommandé Haven ? Son code est enregistré avec votre compte.</p>
+            </div>
             <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
               <input 
                 type="checkbox" id="marketing" checked={marketingOptIn} onChange={(e) => setMarketingOptIn(e.target.checked)}
@@ -518,7 +541,7 @@ export const LoginPage: React.FC = () => {
         <HavenPhotoBackground imageClassName="object-[35%_center]" />
         <div className="relative z-10 max-w-md lg:pb-8">
           <h1 className="font-heading font-normal text-2xl sm:text-3xl lg:text-4xl xl:text-5xl leading-tight tracking-tight">Bienvenue chez Haven.</h1>
-          <p className="mt-4 text-base xl:text-lg leading-relaxed text-white/85">Réservez votre chambre en toute simplicité.</p>
+          <p className="mt-4 text-base xl:text-lg leading-relaxed text-white/85">{initialRole === UserRole.OWNER ? 'Proposez vos chambres aux dates qui vous conviennent.' : 'Réservez votre chambre en toute simplicité.'}</p>
         </div>
       </aside>
 
@@ -536,7 +559,7 @@ export const LoginPage: React.FC = () => {
                 <ArrowLeft size={20} />
               </button>
               <h2 className="text-base font-bold text-haven-ink">
-                Connexion ou inscription
+                {initialRole === UserRole.OWNER ? 'Connectez-vous pour préparer votre annonce' : 'Connexion ou inscription'}
               </h2>
             </div>
 
@@ -548,30 +571,22 @@ export const LoginPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Role Mismatch Warning */}
-              {currentUser && initialRole === UserRole.OWNER && currentUser.role === UserRole.TENANT && (
-                <div className="mb-8 p-6 bg-haven-sand border border-gray-200 rounded-2xl flex items-start gap-4 animate-fade-in">
-                  <div className="w-10 h-10 bg-haven-blush rounded-xl flex items-center justify-center shrink-0">
-                    <AlertCircle className="text-haven-red" size={24} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-haven-ink mb-1">Compte locataire détecté</p>
-                    <p className="text-xs text-gray-700 leading-relaxed mb-3">
-                      Vous êtes actuellement connecté avec un compte locataire. Pour publier une annonce, vous devez vous déconnecter et utiliser un compte propriétaire.
-                    </p>
-                    <button 
-                      onClick={() => logout()}
-                      className="text-xs font-bold text-haven-ink hover:opacity-70 transition-opacity"
-                    >
-                      Se déconnecter
-                    </button>
+              {/* A tenant already signed in: switch to owner mode (allowed for every member), or stay a tenant. */}
+              {offerOwnerSwitch && (
+                <div className="mb-6 p-5 bg-haven-sand border border-gray-200 rounded-2xl animate-fade-in" role="region" aria-labelledby="owner-switch-title">
+                  <p id="owner-switch-title" className="text-base font-bold text-haven-ink mb-1">Vous êtes connecté en mode locataire</p>
+                  <p className="text-sm text-gray-700 leading-relaxed mb-4">Pour préparer votre annonce, passez en mode propriétaire. Vous gardez le même compte et pourrez revenir au mode locataire à tout moment.</p>
+                  {switchError && <p role="alert" className="mb-3 text-sm font-semibold text-red-700">{switchError}</p>}
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button type="button" onClick={() => void switchToOwner()} className="min-h-11 rounded-xl bg-haven-red px-4 text-sm font-bold text-white hover:bg-haven-red/90">Passer en mode propriétaire</button>
+                    <button type="button" onClick={() => navigate('/dashboard', { replace: true })} className="min-h-11 rounded-xl border border-gray-300 bg-white px-4 text-sm font-semibold text-haven-ink hover:bg-gray-50">Rester en mode locataire</button>
                   </div>
                 </div>
               )}
 
-              {renderStep()}
+              {!offerOwnerSwitch && renderStep()}
 
-              {step === 'IDENTIFIER' && (
+              {step === 'IDENTIFIER' && !offerOwnerSwitch && (
                 <>
                   <div className="relative py-6">
                     <div className="absolute inset-0 flex items-center">

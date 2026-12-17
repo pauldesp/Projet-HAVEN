@@ -14,7 +14,7 @@ import { createErrorTracking } from './services/errorTrackingServer';
 import { createRateGuard } from './services/errorTracking';
 import { createAnalytics } from './services/analyticsServer';
 import { ArticleError, createArticles, toSummary } from './services/articlesServer';
-import { renderArticle, renderArticleList, renderFeed, renderNotFound, renderRobots, renderSitemap } from './services/articlePages';
+import { articlePageResponse, renderArticle, renderArticleList, renderFeed, renderNotFound, renderRobots, renderSitemap } from './services/articlePages';
 import { ARTICLE_CATEGORIES } from './services/articles';
 import { parisDayAndHour } from './services/analytics';
 import { CONNECT_POLICY_VERSION, DEPOSIT_POLICY } from './services/stripeConnect';
@@ -93,6 +93,7 @@ import { createSupport, isSupportMailJob, SupportError } from './services/suppor
 import { createFlatshare, FlatshareError } from './services/flatshareServer';
 import { ComplianceError, createCompliance } from './services/complianceServer';
 import { createGrowth, GrowthError } from './services/growthServer';
+import { createSponsorship } from './services/sponsorshipServer';
 import { createOperations, OperationsError } from './services/operationsServer';
 import { bookingContractPdf } from './services/bookingContractPdf';
 import { AWAITING_PAYOUTS_MESSAGE, newPayoutWait, payoutWaitOutcome, type ListingPayoutWait } from "./services/listingPayoutWait";
@@ -443,6 +444,8 @@ const compliance = createCompliance({
   eraseMember: uid => { if (!eraseMemberHook) throw new Error('Effacement indisponible.'); return eraseMemberHook(uid); },
 });
 const growth = createGrowth({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN });
+// Referral of tenants and introducers of owners (Paul, 17 December 2026).
+const sponsorship = createSponsorship({ db: adminDb, notifyMail: () => void deliverReservationMail(), appOrigin: () => process.env.APP_ORIGIN });
 const operations = createOperations({ db: adminDb, raiseAlert: input => support.openAlert(input) });
 const flatshare = createFlatshare({
   db: adminDb, notifyMail: () => void deliverReservationMail(),
@@ -566,6 +569,8 @@ async function settleBookingPayment(receipt: PaymentReceipt, actorId?: string) {
     void compliance.freezeContract(receipt.bookingId).catch(error => console.error('Contract not frozen yet', error));
     // Lot 8: the promo code is counted, the credit used, and a referred first stay rewards both members.
     void growth.onPaid(receipt.bookingId).catch(error => console.error('Discount settlement will be retried', error));
+    // Referral and rewards: rewards used on this stay, referral link recorded when the code was typed at booking.
+    void sponsorship.onPaid(receipt.bookingId).catch(error => console.error('Reward settlement will be retried', error));
     // Money collected for this owner: the right moment to ask for their status and tax details, never earlier.
     void startOwnerTaxRequest(result.booking.ownerId).catch(() => console.error('Owner tax request will be retried.'));
     void deliverReservationMail();
@@ -1115,7 +1120,7 @@ async function startServer() {
         const cleaningFee = Number.isFinite(Number(listing.cleaningFee)) ? Math.max(0, Number(listing.cleaningFee)) : 0;
         const fullFee = serviceFee(basePrice);
         // Lot 8: a promo code or the member's credit lowers Haven's fee only; the owner's share never changes.
-        const discount = await growth.quote(transaction, req.user!.uid, req.body?.promoCode, Math.round(fullFee * 100));
+        const discount = await sponsorship.quote(transaction, req.user!.uid, req.body?.promoCode, Math.round(fullFee * 100));
         const platformFee = Math.round(fullFee * 100 - discount.totalCents) / 100;
         const access = await transaction.get(adminDb.collection('listing_access').doc(listingId));
         const booking: Booking = {
@@ -1239,6 +1244,8 @@ async function startServer() {
       });
       void deliverReservationMail();
       if (report.type === 'IN') void ownerConnect.releaseArrivedBookings().catch(() => console.error('Arrival transfer queued for retry.'));
+      // A real arrival: the sponsor of a first stay is rewarded, the owner's introducer earns their share.
+      if (report.type === 'IN') void sponsorship.onArrival(id).catch(error => console.error('Sponsorship arrival will be retried', error));
       return report;
   }
 
@@ -1883,7 +1890,20 @@ async function startServer() {
       return res.status(201).json({ ok: true });
     } catch (error) { if (error instanceof GrowthError) return sendApiError(res, error.status, error.message); console.error('Review contest failed', error); return sendApiError(res, 503, 'Envoi impossible pour le moment.'); }
   });
-  app.get('/api/promo/check', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => growth.check(uid, req.query.code)));
+  app.get('/api/promo/check', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.check(uid, req.query.code)));
+  // Referral and introducers (17 December 2026): the member's codes and follow-up, attaching a code, bank details for payouts.
+  app.get('/api/sponsorship/terms', async (_req, res) => { try { res.setHeader('Cache-Control', 'public, max-age=60'); return res.json(await sponsorship.publicTerms()); } catch { return sendApiError(res, 503, 'Momentanément indisponible.'); } });
+  app.get('/api/me/sponsorship', sensitiveApiLimiter, requireAuth, memberGrowth(uid => sponsorship.mine(uid)));
+  app.post('/api/me/sponsorship/attach', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.attachCode(uid, req.body?.code, req.body?.source === 'SIGNUP' ? 'SIGNUP' : 'ACCOUNT')));
+  app.post('/api/me/introducer/payout', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => sponsorship.savePayoutDetails(uid, req.body || {})));
+  app.get('/api/admin/sponsorship', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', () => sponsorship.overview()));
+  app.post('/api/admin/sponsorship/campaigns', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.saveCampaign(admin, req.body || {}); return sponsorship.overview(); }));
+  app.post('/api/admin/sponsorship/campaigns/:id/end', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.endCampaign(admin, req.params.id); return sponsorship.overview(); }));
+  app.post('/api/admin/sponsorship/terms', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.saveTerms(admin, req.body || {}); return sponsorship.overview(); }));
+  app.post('/api/admin/sponsorship/attach-owner', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.adminAttachOwner(admin, req.body?.owner, req.body?.code); return sponsorship.overview(); }));
+  app.post('/api/admin/sponsorship/codes/block', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', async (admin, req) => { await sponsorship.setCodeBlocked(admin, req.body?.code, req.body?.blocked); return sponsorship.overview(); }));
+  app.post('/api/admin/sponsorship/statements/paid', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => sponsorship.markStatementPaid(admin, req.body?.introducerId, req.body?.month)));
+  app.post('/api/admin/sponsorship/earnings/:id/cancel', sensitiveApiLimiter, requireAuth, financeRoute('finances.write', (admin, req) => sponsorship.cancelEarning(admin, req.params.id, req.body?.reason)));
   app.get('/api/me/referral', sensitiveApiLimiter, requireAuth, memberGrowth(uid => growth.myReferral(uid)));
   app.post('/api/me/marketing', sensitiveApiLimiter, requireAuth, memberGrowth((uid, req) => growth.setConsent(uid, req.body?.granted)));
   app.get('/api/admin/growth/promos', sensitiveApiLimiter, requireAuth, financeRoute('finances.read', async () => ({ promos: await growth.promos() })));
@@ -2694,25 +2714,33 @@ async function startServer() {
       return res.type(image.contentType).set('Cache-Control', 'public, max-age=31536000, immutable').send(image.bytes);
     } catch { return res.status(503).end(); }
   });
+  // A read failure (503) and a rendering error (500) are told apart, both on a Haven page with a way out.
+  const articleRenderError = (req: Request) => (error: unknown) => {
+    const cause = error as { message?: unknown; stack?: unknown };
+    void errorTracking.record({ source: 'SERVER', message: typeof cause?.message === 'string' ? cause.message : String(error), stack: typeof cause?.stack === 'string' ? cause.stack : '', context: `GET ${req.path.replace(/^\/articles\/.+/, '/articles/:slug')}` });
+  };
+  const sendArticlePage = (res: Response, page: { status: number; html: string }) => page.status === 200 ? sendPage(res, page.html) : res.status(page.status).type('html').set('Cache-Control', 'no-store').send(page.html);
   app.get('/articles', async (req, res) => {
-    try {
-      const list = (await articles.published()).map(toSummary);
-      const categories = ARTICLE_CATEGORIES.filter(category => list.some(article => article.category === category));
-      const requested = typeof req.query.categorie === 'string' ? req.query.categorie : '';
-      const category = (ARTICLE_CATEGORIES as readonly string[]).includes(requested) ? requested : undefined;
-      return sendPage(res, renderArticleList(list, siteOrigin(req), categories, category));
-    } catch { return res.status(503).send('Articles momentanément indisponibles.'); }
+    const requested = typeof req.query.categorie === 'string' ? req.query.categorie : '';
+    const category = (ARTICLE_CATEGORIES as readonly string[]).includes(requested) ? requested : undefined;
+    const page = await articlePageResponse(() => articles.published(), published => {
+      const list = published.map(toSummary);
+      const categories = ARTICLE_CATEGORIES.filter(item => list.some(article => article.category === item));
+      return { html: renderArticleList(list, siteOrigin(req), categories, category) };
+    }, siteOrigin(req), req.originalUrl, articleRenderError(req));
+    return sendArticlePage(res, page);
   });
   app.get('/articles/:slug', async (req, res) => {
-    try {
-      const slug = String(req.params.slug);
-      const article = await articles.bySlug(slug);
-      if (!article) return sendPage(res, renderNotFound(siteOrigin(req)), 404);
-      const others = (await articles.published()).filter(item => item.id !== article.id);
+    const slug = String(req.params.slug);
+    const page = await articlePageResponse(() => articles.published(), published => {
+      const article = published.find(item => item.slug === slug);
+      if (!article) return { html: renderNotFound(siteOrigin(req)), status: 404 };
+      const others = published.filter(item => item.id !== article.id);
       // Same category first, then the most recent ones: internal links help both readers and search engines.
       const related = [...others.filter(item => item.category === article.category), ...others.filter(item => item.category !== article.category)].slice(0, 3).map(toSummary);
-      return sendPage(res, renderArticle(article, related, siteOrigin(req)));
-    } catch { return res.status(503).send('Article momentanément indisponible.'); }
+      return { html: renderArticle(article, related, siteOrigin(req)) };
+    }, siteOrigin(req), req.originalUrl, articleRenderError(req));
+    return sendArticlePage(res, page);
   });
 
   // Anonymous audience measurement (CNIL-exempt): a few events per visit, added up in memory, daily totals only.
@@ -3616,6 +3644,9 @@ async function startServer() {
     // Installments are due by the day: every five minutes is plenty.
     const installmentSweep = setInterval(() => void systemHealth.track('INSTALLMENTS', () => recurringSeries.sweep()), 5 * 60_000);
     installmentSweep.unref();
+    // Arrivals missed by the immediate handling (restart, network): sponsor rewards and introducer earnings, hourly.
+    const sponsorshipSweep = setInterval(() => void sponsorship.sweepArrivals().catch(error => console.error('Sponsorship sweep failed', error)), 60 * 60_000);
+    sponsorshipSweep.unref();
     void expireBookings();
     const bookingSweep = setInterval(() => void expireBookings(), 60_000);
     // Support (lot 5): files kept in step with their sources, missed targets sent up, fraud signals scanned.

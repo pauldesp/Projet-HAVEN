@@ -108,12 +108,16 @@ export function createGrowth(deps: { db: Firestore; notifyMail: () => void; appO
         transaction.update(promoSnap.ref, { uses: FieldValue.increment(1) });
         transaction.set(db.collection('promo_redemptions').doc(`${discount.code}_${booking.tenantId}`), { code: discount.code, uid: booking.tenantId, bookingId, cents: discount.promoCents, at });
       }
-      if (discount.creditCents) {
+      // Since 17 December 2026 the credit used may also come from rewards (settled by the sponsorship module): only the former balance here.
+      const legacyCents = discount.legacyCreditCents ?? discount.creditCents;
+      if (legacyCents) {
         const balance = Number(creditSnap.data()?.balanceCents) || 0;
-        transaction.set(creditRef, { balanceCents: Math.max(0, balance - discount.creditCents), history: FieldValue.arrayUnion({ at, cents: -discount.creditCents, reason: `Utilisé pour la réservation ${bookingId}` }) }, { merge: true });
+        transaction.set(creditRef, { balanceCents: Math.max(0, balance - legacyCents), history: FieldValue.arrayUnion({ at, cents: -legacyCents, reason: `Utilisé pour la réservation ${bookingId}` }) }, { merge: true });
       }
+      // Referral (17 December 2026): the filleul's discount is applied at booking and the sponsor is rewarded after the
+      // arrival (sponsorship module). Bookings created before keep their earlier reward at payment.
       const firstPaid = earlier && earlier.docs.every(doc => doc.id === bookingId);
-      if (discount.referralSponsorId && firstPaid) {
+      if (discount.referralSponsorId && firstPaid && discount.referralCents === undefined) {
         const cents = rulesOf(booking).referralCreditCents;
         for (const uid of [discount.referralSponsorId, booking.tenantId]) {
           const balanceRef = db.collection('member_credits').doc(uid);

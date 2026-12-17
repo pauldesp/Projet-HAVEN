@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { Building2, GraduationCap, ArrowRight, Check } from 'lucide-react';
-import { toast } from 'sonner';
+import React, { useRef, useState } from 'react';
+import { Building2, GraduationCap, ArrowRight, Check, CheckCircle2, RotateCcw } from 'lucide-react';
 import { apiService } from '../services/api';
 import { prepareContactRequest } from '../services/contactRequest';
 
@@ -14,36 +13,47 @@ export const ForPartners: React.FC = () => {
     message: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Point 28: confirmation only once the request is received; on failure every field stays and "Réessayer" sends it again.
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [missing, setMissing] = useState(false);
+  const newId = () => globalThis.crypto?.randomUUID?.() || `contact_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+  // Same id until received: a retry never creates a second request in the Contacts tab.
+  const requestId = useRef(newId());
+  const sending = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
-    if (!formData.name || !formData.email || !formData.phone || !formData.message) {
-      toast.error('Veuillez remplir les champs obligatoires (nom, e-mail, téléphone, message).');
-      return;
-    }
+    if (sending.current) return;
+    // A missing field is not a failed sending: the button keeps its label.
+    const incomplete = !formData.name || !formData.email || !formData.phone || !formData.message;
+    setMissing(incomplete);
+    if (incomplete) return;
+    setFailure('');
+    sending.current = true;
     setIsSubmitting(true);
     try {
       // Sent like any contact request: it appears in the back office, Contacts tab.
       const type = { SCHOOL: 'Université / grande école', COMPANY: 'Entreprise / cabinet RH', ASSOCIATION: 'Association / autre' }[formData.orgType] || 'Autre';
-      const id = globalThis.crypto?.randomUUID?.() || `contact_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
       const request = prepareContactRequest({
         name: formData.name, email: formData.email, phone: formData.phone, subject: 'Partenariat',
         message: `Organisme : ${formData.organization || 'non précisé'} (${type})\n\n${formData.message}`,
-      }, id);
+      }, requestId.current);
       await apiService.contactRequests.create(request);
-      toast.success('Demande envoyée.', { description: 'L’équipe Haven vous répondra par e-mail.', duration: 5000 });
+      setIsSuccess(true);
       setFormData({ name: '', organization: '', orgType: 'SCHOOL', email: '', phone: '', message: '' });
+      requestId.current = newId();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'La demande n’a pas pu être envoyée. Réessayez.');
+      setFailure(error instanceof Error ? error.message : 'La demande n’a pas pu être envoyée.');
     } finally {
+      sending.current = false;
       setIsSubmitting(false);
     }
   };
 
 
   return (
-    <div className="bg-haven-cream min-h-screen py-8 sm:py-16 px-4 sm:px-6 lg:px-8 mt-4 sm:mt-12 animate-fade-in">
+    <div className="bg-haven-cream min-h-screen py-6 sm:py-10 px-4 sm:px-6 lg:px-8 sm:mt-4 animate-fade-in">
       <div className="max-w-5xl mx-auto">
         {/* Hero */}
         <div className="text-center mb-8 sm:mb-14">
@@ -69,7 +79,7 @@ export const ForPartners: React.FC = () => {
             <div key={title} className="bg-white rounded-[1.75rem] sm:rounded-[2rem] p-6 sm:p-8 border border-gray-100 shadow-premium">
               <div className={`w-12 h-12 ${tone} rounded-2xl flex items-center justify-center mb-5`}><Icon size={24} aria-hidden="true" /></div>
               <h2 className="text-xl sm:text-2xl font-heading font-normal text-haven-ink">{title}</h2>
-              <p className="mt-1 text-xs text-gray-400">{who}</p>
+              <p className="mt-1 text-sm text-gray-600">{who}</p>
               <ul className="mt-5 space-y-3">
                 {items.map(item => <li key={item} className="flex gap-2.5 text-sm text-gray-600"><Check size={16} className={`${check} shrink-0 mt-0.5`} aria-hidden="true" />{item}</li>)}
               </ul>
@@ -104,19 +114,25 @@ export const ForPartners: React.FC = () => {
               <ul className="mt-4 space-y-2 text-sm text-gray-200">
                 {['le nombre de personnes à loger', 'les villes concernées', 'les périodes (dates ou rythme d’alternance)'].map(item => <li key={item} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />{item}</li>)}
               </ul>
-              <p className="mt-6 pt-5 border-t border-white/10 text-xs text-gray-400">L’équipe Haven vous répond par e-mail.</p>
+              <p className="mt-6 pt-5 border-t border-white/10 text-sm text-white/80">L’équipe Haven vous répond par e-mail.</p>
             </div>
           </div>
 
           {/* Partner register form */}
           <div className="lg:col-span-7 bg-white rounded-[1.75rem] sm:rounded-[2rem] p-5 sm:p-10 border border-gray-100 shadow-premium">
             <h2 className="font-heading font-normal text-xl sm:text-2xl text-haven-ink mb-2">Nous contacter</h2>
-            <p className="text-xs text-gray-400 mb-6 font-medium">Les champs marqués d’un astérisque sont obligatoires.</p>
+            <p className="text-sm text-gray-700 mb-6 font-medium">Les champs marqués d’un astérisque sont obligatoires.</p>
             
+            {isSuccess ? <div role="status" className="rounded-2xl bg-green-50 p-6 text-center">
+              <CheckCircle2 className="mx-auto h-10 w-10 text-green-700" aria-hidden="true" />
+              <p className="mt-3 font-heading text-xl text-haven-ink">Votre demande a bien été reçue.</p>
+              <p className="mt-2 text-base text-gray-700">L’équipe Haven vous répondra par e-mail.</p>
+              <button type="button" onClick={() => setIsSuccess(false)} className="mt-5 min-h-11 rounded-xl border border-gray-300 bg-white px-5 text-sm font-semibold text-haven-ink hover:bg-gray-50">Envoyer une autre demande</button>
+            </div> :
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5 animate-fade-in">
-                  <label className="text-[11px] font-bold text-gray-400">Votre nom complet *</label>
+                  <label className="text-sm font-bold text-gray-700">Votre nom complet *</label>
                   <input
                     type="text"
                     required
@@ -128,7 +144,7 @@ export const ForPartners: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-400">Établissement / Organisme</label>
+                  <label className="text-sm font-bold text-gray-700">Établissement / Organisme</label>
                   <input
                     type="text"
                     value={formData.organization}
@@ -141,7 +157,7 @@ export const ForPartners: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-400">Vous êtes</label>
+                  <label className="text-sm font-bold text-gray-700">Vous êtes</label>
                   <select
                     value={formData.orgType}
                     onChange={e => setFormData(p => ({ ...p, orgType: e.target.value }))}
@@ -154,7 +170,7 @@ export const ForPartners: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-400">E-mail professionnel *</label>
+                  <label className="text-sm font-bold text-gray-700">E-mail professionnel *</label>
                   <input
                     type="email"
                     required
@@ -167,7 +183,7 @@ export const ForPartners: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400">Numéro de téléphone *</label>
+                <label className="text-sm font-bold text-gray-700">Numéro de téléphone *</label>
                 <input
                   type="tel"
                   value={formData.phone}
@@ -178,7 +194,7 @@ export const ForPartners: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400">Votre besoin *</label>
+                <label className="text-sm font-bold text-gray-700">Votre besoin *</label>
                 <textarea
                   required
                   rows={4}
@@ -189,15 +205,21 @@ export const ForPartners: React.FC = () => {
                 ></textarea>
               </div>
 
+              {missing && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800">Veuillez remplir les champs obligatoires (nom, e-mail, téléphone, message).</p>}
+              {failure && !missing && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                <p className="font-semibold">Votre demande n’a pas été envoyée.</p>
+                <p className="mt-1">{failure} Vos informations sont conservées.</p>
+              </div>}
+
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-4 bg-haven-navy hover:bg-haven-navy-deep text-white font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2"
+                aria-busy={isSubmitting}
+                className="w-full min-h-12 py-4 bg-haven-navy hover:bg-haven-navy-deep text-white font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
               >
-                {isSubmitting ? "Envoi en cours…" : "Envoyer ma demande"}
-                <ArrowRight size={18} />
+                {isSubmitting ? "Envoi en cours…" : failure ? <><RotateCcw size={18} aria-hidden="true" />Réessayer</> : <>Envoyer ma demande<ArrowRight size={18} aria-hidden="true" /></>}
               </button>
-            </form>
+            </form>}
           </div>
         </div>
 

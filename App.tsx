@@ -12,7 +12,9 @@ import { Home } from './pages/Home';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ListingProvider } from './contexts/ListingContext';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { authenticatedFetch } from './services/serverApi';
+import { clearPendingCode, readPendingCode } from './services/pendingSponsorCode';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { UserRole } from './types';
 
@@ -44,6 +46,27 @@ import { setCurrentRules } from './services/businessRules';
 
 // Lot 8: commission, cancellation thresholds, deposit and maximum stay come from the server (original values until loaded).
 void fetch('/api/business-rules').then(response => response.ok ? response.json() : null).then(rules => { if (rules && typeof rules.commissionRate === 'number') setCurrentRules(rules); }).catch(() => undefined);
+
+/** A referral or introducer code met before signing in is attached once the member is signed in, then forgotten. */
+function PendingSponsorCode() {
+  const { currentUser } = useAuth();
+  useEffect(() => {
+    const code = readPendingCode();
+    if (!currentUser || !code) return;
+    clearPendingCode();
+    void authenticatedFetch('/api/me/sponsorship/attach', { method: 'POST', body: JSON.stringify({ code, source: 'SIGNUP' }) })
+      .then(async response => { const data = await response.json().catch(() => null); if (response.ok) toast.success(data?.message || 'Code enregistré.'); else if (data?.error || data?.message) toast.message(String(data.error || data.message)); })
+      .catch(() => undefined);
+  }, [currentUser]);
+  return null;
+}
+
+/** Leaves the application for a page rendered by the server, keeping the path (for example #/articles/mon-article). */
+function ServerPage() {
+  const location = useLocation();
+  useEffect(() => { window.location.replace(location.pathname + location.search); }, [location]);
+  return null;
+}
 const SupportRequests = lazy(() => import('./pages/SupportRequests').then(module => ({ default: module.SupportRequests })));
 const ListingDetails = lazy(() => import('./pages/ListingDetails').then(module => ({ default: module.ListingDetails })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
@@ -67,6 +90,8 @@ const RecurringBookingGuide = lazy(() => import('./pages/RecurringBookingGuide')
 const ForPartners = lazy(() => import('./pages/ForPartners').then(module => ({ default: module.ForPartners })));
 const BecomeOwner = lazy(() => import('./pages/BecomeOwner').then(module => ({ default: module.BecomeOwner })));
 const OwnerSimulator = lazy(() => import('./pages/OwnerSimulator').then(module => ({ default: module.OwnerSimulator })));
+const ReferralPage = lazy(() => import('./pages/SponsorshipPages').then(module => ({ default: module.ReferralPage })));
+const IntroducerPage = lazy(() => import('./pages/SponsorshipPages').then(module => ({ default: module.IntroducerPage })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then(module => ({ default: module.HelpPage })));
 const TrustAndSafetyPage = lazy(() => import('./pages/TrustAndSafetyPage').then(module => ({ default: module.TrustAndSafetyPage })));
 const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage').then(module => ({ default: module.CookiePolicyPage })));
@@ -141,6 +166,7 @@ const AppContent: React.FC = () => {
       <HavenDialogHost />
       {!isAdminLogin && !isPaymentPage && !isEmbedded && <Header />}
       {!isAdminLogin && <LegalUpdateGate />}
+      {!isAdminLogin && <PendingSponsorCode />}
       {!isAdminLogin && !isPaymentPage && <SiteBanner />}
       
       <main className="min-w-0 flex-grow">
@@ -172,11 +198,15 @@ const AppContent: React.FC = () => {
           <Route path="/partners" element={<ForPartners />} />
           <Route path="/become-owner" element={<BecomeOwner />} />
           <Route path="/simulateur-proprietaire" element={<OwnerSimulator />} />
+          <Route path="/parrainage" element={<ReferralPage />} />
+          <Route path="/apporteur" element={<IntroducerPage />} />
           {/* Former FAQ and help centre, merged into one page. */}
           <Route path="/faq" element={<Navigate to="/help" replace />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/trust-and-safety" element={<TrustAndSafetyPage />} />
           <Route path="/cookies" element={<CookiePolicyPage />} />
+          {/* The articles are pages of the server (/articles), not of the application: an old "#/articles" address goes there. */}
+          <Route path="/articles/*" element={<ServerPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <RouteScrollReset />

@@ -28,3 +28,11 @@ export function simulateOwnerEarnings(input: SimulatorInput) {
     })(),
   };
 }
+
+/**
+ * The result shown as a sum (Paul's instructions of 16 December 2026, point 14): nights + cleaning = monthly total.
+ * The nights part is the monthly total minus the cleaning, so that the three amounts shown always add up.
+ */
+export function earningsBreakdown(result: Pick<ReturnType<typeof simulateOwnerEarnings>, 'monthly' | 'cleaning'>) {
+  return { nights: result.monthly - result.cleaning, cleaning: result.cleaning, monthly: result.monthly };
+}

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ClipboardList, Mail, Search } from 'lucide-react';
+import { HELP_SHORTCUTS, cancellationAudience, helpMatches, shortcutTargets, type HelpShortcut } from '../services/helpSearch';
 
 type Theme = 'BOOK' | 'PAY' | 'STAY' | 'OWNER';
 interface Question { theme: Theme; q: string; a: string }
@@ -40,91 +41,115 @@ export const HELP_QUESTIONS: Question[] = [
 
   { theme: 'OWNER', q: 'Comment proposer mon logement ?', a: 'Faites vérifier votre compte, puis configurez vos versements avec Stripe (identité et compte bancaire) dans l’onglet Finances. Choisissez ensuite « Ajouter un logement » : décrivez le logement et chaque chambre, ajoutez vos photos, vos prix, votre forfait ménage, votre minimum de nuits et vos consignes d’accès. Haven vérifie l’annonce avant sa mise en ligne.' },
   { theme: 'OWNER', q: 'Combien cela me coûte-t-il ?', a: 'Rien. La publication est gratuite et vous recevez 100 % du prix des nuits et du forfait ménage que vous fixez. Les frais de service Haven sont payés par le locataire, et Haven prend en charge les frais bancaires.' },
-  { theme: 'OWNER', q: 'Quand suis-je payé ?', a: 'Après l’arrivée de chaque locataire, une fois son état des lieux d’entrée enregistré. Le virement part automatiquement vers votre compte bancaire, séjour par séjour. En cas de litige signalé, Haven peut suspendre ce versement le temps de l’examiner.' },
+  { theme: 'OWNER', q: 'Quand suis-je payé ?', a: 'Après l’arrivée de chaque locataire, une fois son état des lieux d’entrée enregistré. Le virement part automatiquement vers votre compte bancaire, séjour par séjour. En cas de litige signalé, Haven peut suspendre ce versement le temps de l’examiner. Trois moments à distinguer : le locataire paie à la réservation ; le virement est lancé dès que son état des lieux d’entrée est enregistré ; l’argent arrive ensuite sur votre compte bancaire selon les délais de Stripe et de votre banque.' },
   { theme: 'OWNER', q: 'Comment bloquer des dates ?', a: 'Dans la modification de votre annonce, onglet Disponibilités : bloquez tout le logement ou une seule chambre. Bloquer des dates n’annule jamais une réservation existante.' },
   { theme: 'OWNER', q: 'Puis-je annuler une réservation ?', a: 'Oui, seul, jusqu’à 30 jours avant l’arrivée ; le locataire est alors remboursé intégralement. Plus tard, seule Haven peut annuler, pour un motif sérieux.' },
 ];
-
-const normalize = (text: string) => text.toLocaleLowerCase('fr').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Help: one searchable page, questions grouped by theme in accordions. Replaces the FAQ and the help centre. */
 export const HelpPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [theme, setTheme] = useState<Theme | 'ALL'>('ALL');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Lot 8: the questions edited in the back office replace these ones once published (same texts to begin with).
   const [questions, setQuestions] = useState<Question[]>(HELP_QUESTIONS);
   useEffect(() => { void fetch('/api/help-content').then(response => response.ok ? response.json() : null).then(data => { if (Array.isArray(data?.questions) && data.questions.length) setQuestions(data.questions); }).catch(() => undefined); }, []);
   const groups = useMemo(() => {
-    const words = normalize(query).split(/\s+/).filter(Boolean);
-    const matches = questions.filter(item => (theme === 'ALL' || item.theme === theme)
-      && words.every(word => normalize(`${item.q} ${item.a}`).includes(word)));
+    const matches = questions.filter(item => (theme === 'ALL' || item.theme === theme) && helpMatches(item, query));
     return HELP_THEMES.map(t => ({ ...t, items: matches.filter(item => item.theme === t.id) })).filter(group => group.items.length);
   }, [query, theme, questions]);
 
+  // A shortcut clears the filters, opens the answers it targets and moves the focus to the first one.
+  const openShortcut = (shortcut: HelpShortcut['id']) => {
+    const targets = shortcutTargets(questions, shortcut);
+    if (!targets.length) return;
+    setQuery(''); setTheme('ALL');
+    setOpen(new Set(targets.map(item => item.q)));
+    setFocusTarget(targets[0].q);
+  };
+  useEffect(() => {
+    if (!focusTarget) return;
+    const button = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('button[data-question]') || [])].find(item => item.dataset.question === focusTarget);
+    button?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    button?.focus({ preventScroll: true });
+    setFocusTarget(null);
+  }, [focusTarget, groups]);
+  const toggle = (q: string) => setOpen(current => { const next = new Set(current); if (next.has(q)) next.delete(q); else next.add(q); return next; });
+
   return (
-    <div className="bg-haven-cream min-h-screen py-8 sm:py-16 px-4 sm:px-6 lg:px-8 mt-4 sm:mt-12 animate-fade-in">
+    <div className="bg-haven-cream min-h-screen py-6 sm:py-10 px-4 sm:px-6 lg:px-8 sm:mt-4 animate-fade-in">
       <div className="max-w-3xl mx-auto">
-        <div className="text-center mb-6 sm:mb-10">
-          <span className="px-4 py-1.5 bg-haven-navy/5 text-haven-ink rounded-full text-xs font-bold">Aide</span>
-          <h1 className="text-[1.75rem] sm:text-4xl font-heading font-normal text-haven-ink mt-4 mb-3">Comment pouvons-nous vous aider ?</h1>
-          <p className="text-gray-500 text-sm sm:text-base">Réservation, paiement, séjour, propriétaires : toutes les réponses au même endroit.</p>
+        <div className="text-center mb-6 sm:mb-8">
+          <h1 className="text-[1.75rem] sm:text-4xl font-heading font-normal text-haven-ink mb-3">Comment pouvons-nous vous aider ?</h1>
+          <p className="text-gray-600 text-base">Réservation, paiement, séjour, propriétaires : toutes les réponses au même endroit.</p>
         </div>
 
         <label className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 shadow-card focus-within:border-haven-navy">
-          <Search size={20} className="shrink-0 text-gray-400" aria-hidden="true" />
+          <Search size={20} className="shrink-0 text-gray-500" aria-hidden="true" />
           <span className="sr-only">Rechercher une question</span>
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Rechercher (ex. : annulation, ménage, paiement…)"
-            className="h-14 w-full bg-transparent text-sm text-haven-ink placeholder-gray-400 focus:outline-none" />
+            className="h-14 w-full bg-transparent text-base text-haven-ink placeholder-gray-500 focus:outline-none" />
         </label>
+
+        <nav className="mt-3 flex flex-wrap gap-2" aria-label="Raccourcis">
+          {HELP_SHORTCUTS.map(shortcut => (
+            <button key={shortcut.id} type="button" onClick={() => openShortcut(shortcut.id)}
+              className="min-h-11 rounded-full border border-haven-navy/20 bg-white px-4 text-sm font-semibold text-haven-navy hover:bg-haven-sand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-haven-navy">
+              {shortcut.label}
+            </button>
+          ))}
+        </nav>
 
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrer par thème">
           {[{ id: 'ALL' as const, label: 'Tout' }, ...HELP_THEMES].map(item => (
             <button key={item.id} type="button" aria-pressed={theme === item.id} onClick={() => setTheme(item.id)}
-              className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors ${theme === item.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:border-haven-navy/40'}`}>
+              className={`min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${theme === item.id ? 'border-haven-navy bg-haven-navy text-white' : 'border-gray-200 bg-white text-haven-ink hover:border-haven-navy/40'}`}>
               {item.label}
             </button>
           ))}
         </div>
 
-        <div className="mt-8 space-y-8">
+        <div ref={listRef} className="mt-8 space-y-8">
           {groups.map(group => (
             <section key={group.id} aria-labelledby={`help-${group.id}`}>
               <h2 id={`help-${group.id}`} className="mb-3 font-heading text-lg font-normal text-haven-ink">{group.label}</h2>
               <div className="divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white shadow-card">
                 {group.items.map(item => {
-                  const isOpen = open === item.q || query.trim().length > 2;
+                  const isOpen = open.has(item.q) || query.trim().length > 2;
+                  const audience = cancellationAudience(item);
                   return (
                     <div key={item.q}>
-                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(open === item.q ? null : item.q)}
+                      <button type="button" data-question={item.q} aria-expanded={isOpen} onClick={() => toggle(item.q)}
                         className="flex min-h-14 w-full items-center justify-between gap-4 px-5 py-3 text-left font-semibold text-haven-ink">
-                        {item.q}
-                        <ChevronDown size={18} className={`shrink-0 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                        <span>{audience && <span className="mr-2 inline-block rounded-full bg-haven-sand px-2 py-0.5 align-middle text-xs font-bold text-haven-navy">{audience === 'Locataire' ? 'Annulation par le locataire' : 'Annulation par le propriétaire'}</span>}{item.q}</span>
+                        <ChevronDown size={18} className={`shrink-0 text-gray-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
                       </button>
-                      {isOpen && <p className="px-5 pb-5 text-sm leading-relaxed text-gray-600">{item.a}</p>}
+                      {isOpen && <p className="px-5 pb-5 text-base leading-relaxed text-gray-700">{item.a}</p>}
                     </div>
                   );
                 })}
               </div>
             </section>
           ))}
-          {!groups.length && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center text-sm text-gray-500">Aucune réponse pour cette recherche. Essayez un autre mot, ou contactez-nous.</p>}
+          {!groups.length && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center text-base text-gray-600">Aucune réponse pour cette recherche. Essayez un autre mot, ou contactez-nous.</p>}
         </div>
 
-        <p className="mt-8 text-center text-sm text-gray-500">
+        <p className="mt-8 text-center text-base text-gray-600">
           Pour aller plus loin : <Link to="/how-it-works" className="font-semibold text-haven-red underline underline-offset-4">Comment ça marche</Link> et le <Link to="/reservation-recurrente" className="font-semibold text-haven-red underline underline-offset-4">guide de la réservation récurrente</Link>.
         </p>
 
         {/* Two clear ways out: a stay issue goes through the stay, anything else through Contact. */}
         <div className="mt-8 grid gap-3 sm:grid-cols-2">
           <Link to="/dashboard" className="flex gap-4 rounded-2xl bg-haven-navy p-5 text-white transition-colors hover:bg-haven-navy-deep">
-            <ClipboardList size={22} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />
-            <span><span className="block font-bold">Un problème pendant un séjour ?</span><span className="mt-1 block text-sm text-gray-300">Signalez-le depuis « Mes séjours » : le propriétaire est prévenu, puis Haven si besoin.</span></span>
+            <ClipboardList size={22} className="mt-0.5 shrink-0 text-white" aria-hidden="true" />
+            <span><span className="block font-bold">Un problème pendant un séjour ?</span><span className="mt-1 block text-base text-white/85">Signalez-le depuis « Mes séjours » : le propriétaire est prévenu, puis Haven si besoin.</span></span>
           </Link>
           <Link to="/contact" className="flex gap-4 rounded-2xl border border-gray-200 bg-white p-5 transition-colors hover:border-haven-navy/40">
             <Mail size={22} className="mt-0.5 shrink-0 text-haven-red" aria-hidden="true" />
-            <span><span className="block font-bold text-haven-ink">Une autre question ?</span><span className="mt-1 block text-sm text-gray-500">Écrivez à l’équipe Haven, qui vous répond par e-mail.</span></span>
+            <span><span className="block font-bold text-haven-ink">Une autre question ?</span><span className="mt-1 block text-base text-gray-600">Écrivez à l’équipe Haven, qui vous répond par e-mail.</span></span>
           </Link>
         </div>
       </div>

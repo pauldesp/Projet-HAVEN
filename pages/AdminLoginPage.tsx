@@ -3,9 +3,9 @@ import React, { useState } from 'react';
 import { SecondFactorCode } from '../components/SecondFactorCode';
 import { isSecondFactorRequired } from '../services/secondFactor';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button';
-import { ShieldCheck, Lock, Mail, ArrowRight, Building, AlertCircle, Loader2 } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, ArrowRight, ArrowLeft, AlertCircle, Loader2 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { userFacingErrorMessage } from '../services/errorHandling';
 
@@ -80,6 +80,9 @@ export const AdminLoginPage: React.FC = () => {
       </div>
 
       <div className="w-full max-w-md relative z-10">
+        <Link to="/" className="mb-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-white/85 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+          <ArrowLeft size={16} aria-hidden="true" />Retour au site
+        </Link>
         {/* Logo Section */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center justify-center p-4 bg-white/5 rounded-[2rem] border border-white/10 mb-6 shadow-2xl">
@@ -89,7 +92,7 @@ export const AdminLoginPage: React.FC = () => {
             <ShieldCheck size={20} />
             <span className="text-[11px] font-bold uppercase tracking-[0.3em]">Accès Sécurisé Salariés</span>
           </div>
-          <h1 className="text-3xl font-heading font-normal text-white">Portail Administration</h1>
+          <h1 className="text-3xl font-heading font-normal text-white">Espace équipe</h1>
           <p className="text-gray-400 mt-2 text-sm">
             {showReset ? "Réinitialisation du mot de passe" : "Connectez-vous à votre espace de gestion HAVEN."}
           </p>
@@ -237,14 +240,6 @@ export const AdminLoginPage: React.FC = () => {
 
         {/* Footer Info */}
         <div className="mt-10 text-center space-y-4">
-          <div className="flex items-center justify-center gap-6 text-gray-500">
-            <div className="flex items-center gap-2">
-              <Building size={14} />
-              <span className="text-[11px] font-bold uppercase tracking-wider">HAVEN HQ</span>
-            </div>
-            <div className="w-1 h-1 bg-gray-700 rounded-full"></div>
-            <span className="text-[11px] font-bold uppercase tracking-wider">v2.4.0-admin</span>
-          </div>
           <p className="text-[11px] text-gray-600 max-w-[280px] mx-auto leading-relaxed">
             L'accès non autorisé à ce système est strictement interdit et peut faire l'objet de poursuites.
           </p>

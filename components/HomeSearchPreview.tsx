@@ -5,6 +5,7 @@ import './HomeSearchPreview.css';
 import { CityAutocomplete } from './CityAutocomplete';
 import { Link, useNavigate } from 'react-router-dom';
 import { MAX_STAY_NIGHTS } from '../services/stay';
+import { readHomeSearchDraft, saveHomeSearchDraft } from '../services/homeSearchDraft';
 
 type Mode = 'single' | 'recurring';
 type Period = { id: number; start: string; end: string };
@@ -30,21 +31,43 @@ const periodLabel = (index: number) => {
   return `Dates du ${ordinal} séjour`;
 };
 const nightsBetween = (start: string, end: string) => start && end ? Math.round((Date.parse(end) - Date.parse(start)) / 86400000) : 0;
-export function HomeSearchPreview({ recurringRequest = 0 }: { recurringRequest?: number }) {
+export function HomeSearchPreview({ recurringRequest = 0, restoreDraft = false }: { recurringRequest?: number; restoreDraft?: boolean }) {
   const id = useId();
   const navigate = useNavigate();
-  const [cityCode, setCityCode] = useState('');
-  const nextPeriodId = useRef(3);
-  const [mode, setMode] = useState<Mode | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  // Point 21: back from the recurring guide, the city and periods already typed come back (this tab only).
+  const [draft] = useState(() => restoreDraft ? readHomeSearchDraft() : null);
+  const [cityCode, setCityCode] = useState(draft?.cityCode || '');
+  const nextPeriodId = useRef(Math.max(3, (draft?.periods.length || 0) + 1));
+  const [mode, setMode] = useState<Mode | null>(restoreDraft ? 'recurring' : null);
   useEffect(() => {
     if (recurringRequest > 0) setMode('recurring');
   }, [recurringRequest]);
-  const [location, setLocation] = useState('');
+  const [location, setLocation] = useState(draft?.location || '');
   const [arrival, setArrival] = useState('');
   const [departure, setDeparture] = useState('');
-  const [periods, setPeriods] = useState<Period[]>([
-    { id: 1, start: '', end: '' }, { id: 2, start: '', end: '' },
-  ]);
+  const [periods, setPeriods] = useState<Period[]>(() => {
+    const kept = (draft?.periods || []).map((period, index) => ({ id: index + 1, ...period }));
+    while (kept.length < 2) kept.push({ id: kept.length + 1, start: '', end: '' });
+    return kept;
+  });
+  useEffect(() => {
+    if (mode === 'recurring') saveHomeSearchDraft({ location, cityCode, periods: periods.map(({ start, end }) => ({ start, end })) });
+  }, [mode, location, cityCode, periods]);
+  // Focus on the first field still to fill in: the city, then the first period without dates, else the search button.
+  useEffect(() => {
+    if (!restoreDraft) return;
+    const timer = window.setTimeout(() => {
+      const root = form.current;
+      if (!root) return;
+      const target = !draft?.location || !draft.cityCode ? root.querySelector<HTMLElement>(`[id="${id}-location"]`)
+        : [...root.querySelectorAll<HTMLElement>('.home-search-period')].find((_section, index) => !periods[index]?.start || !periods[index]?.end)?.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')
+          || root.querySelector<HTMLElement>('.home-search-submit');
+      target?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+    // Once, when the page opens.
+  }, []);
   const completePeriods = periods.filter(period => nightsBetween(period.start, period.end) > 0);
   const overlappingIds = new Set(completePeriods.filter(period => completePeriods.some(other =>
     other.id !== period.id && period.start < other.end && other.start < period.end
@@ -63,7 +86,7 @@ export function HomeSearchPreview({ recurringRequest = 0 }: { recurringRequest?:
   };
 
   return <div className="home-search-preview">
-    <form className="home-search-card" onSubmit={submit} aria-label="Préparer ma recherche de logement">
+    <form ref={form} className="home-search-card" onSubmit={submit} aria-label="Préparer ma recherche de logement">
       <div className="home-search-modes" role="group" aria-label="Type de réservation">
         {([
           { value: 'single' as const, title: 'Réservation unique', description: 'Quelques nuits, une semaine ou plus', Icon: CalendarDays },
