@@ -7,7 +7,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { BirthDateInput } from '../components/BirthDateInput';
 import { HavenPhotoBackground } from '../components/HavenPhotoBackground';
-import { ArrowLeft, Mail, Lock, Loader2, AlertCircle, Phone, CheckCircle } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Mail, Lock, Loader2, AlertCircle, Phone, CheckCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { UserRole, User } from '../types';
 import { userFacingErrorMessage } from '../services/errorHandling';
@@ -33,7 +33,10 @@ export const LoginPage: React.FC = () => {
   const initialRole = queryParams.get('role') as UserRole || UserRole.TENANT;
 
   // Multi-step state
-  const [step, setStep] = useState<AuthStep>('IDENTIFIER');
+  // An invitation link (?code=PARRAIN-… or APPORT-…) opens the sign-up form directly, the code already filled in.
+  const invitationCode = cleanSponsorCode(queryParams.get('code'));
+  const [step, setStep] = useState<AuthStep>(invitationCode ? 'PROFILE' : 'IDENTIFIER');
+  const [invitedSignup, setInvitedSignup] = useState(Boolean(invitationCode));
   // Administrators sign in with a second factor: the code step replaces the password form.
   const [pendingMfa, setPendingMfa] = useState<unknown>(null);
   const [identifier, setIdentifier] = useState(''); // Email or Phone
@@ -45,7 +48,9 @@ export const LoginPage: React.FC = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [birthDate, setBirthDate] = useState('');
-  const [otherContact, setOtherContact] = useState(''); // Phone if identifier is email, vice versa
+  // Sign-up form (18 December 2026): both the e-mail and the phone are shown; the one typed at the first step is filled in.
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   // Referral or introducer code (17 December 2026): from a share link (?code=) or typed; attached once signed in.
   const [sponsorCode, setSponsorCode] = useState(() => cleanSponsorCode(queryParams.get('code')) || readPendingCode());
@@ -100,8 +105,11 @@ export const LoginPage: React.FC = () => {
       if (!response.ok) throw new Error(result.error || 'Impossible de vérifier ce compte.');
       setIdentifier(normalized.value);
       setPassword('');
-      setOtherContact('');
-      if (!result.exists) setStep('PROFILE');
+      if (!result.exists) {
+        setRegEmail(normalized.kind === 'email' ? normalized.value : '');
+        setRegPhone(normalized.kind === 'email' ? '' : normalized.value);
+        setStep('PROFILE');
+      }
       else if (normalized.kind === 'email') setStep('LOGIN');
       else {
         setStep('PHONE_VERIFY');
@@ -151,8 +159,8 @@ export const LoginPage: React.FC = () => {
 
   const handleProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const email = normalizeEmailInput(identifier.includes('@') ? identifier : otherContact).trim();
-    const phone = identifier.includes('@') ? normalizePhone(otherContact) : identifier;
+    const email = normalizeEmailInput(regEmail).trim();
+    const phone = normalizePhone(regPhone);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Saisissez une adresse e-mail valide.');
       return;
@@ -213,13 +221,12 @@ export const LoginPage: React.FC = () => {
     setError('');
     setIsLoading(true);
     try {
-      const isEmail = identifier.includes('@');
       const newUser: User = {
         id: '',
         firstName,
         lastName,
-        email: normalizeEmailInput(isEmail ? identifier : otherContact).trim(),
-        phone: isEmail ? normalizePhone(otherContact) : identifier,
+        email: normalizeEmailInput(regEmail).trim(),
+        phone: normalizePhone(regPhone),
         birthDate,
         marketingOptIn,
         legalAccepted: false,
@@ -245,7 +252,7 @@ export const LoginPage: React.FC = () => {
       const errorMessage = err.message || "";
 
       if (errorCode === 'auth/email-already-in-use' || errorMessage.includes('email-already-in-use')) {
-        setIdentifier(normalizeEmailInput(identifier.includes('@') ? identifier : otherContact).trim());
+        setIdentifier(normalizeEmailInput(regEmail).trim());
         setError("Un compte existe déjà avec cette adresse e-mail. Veuillez vous connecter à l'aide de votre mot de passe.");
         setStep('LOGIN');
       } else if (errorCode === 'auth/weak-password' || errorMessage.includes('weak-password')) {
@@ -350,7 +357,7 @@ export const LoginPage: React.FC = () => {
             <Button type="submit" fullWidth size="lg" disabled={isLoading}>
               {isLoading ? <Loader2 className="animate-spin" /> : "Se connecter"}
             </Button>
-            <button type="button" onClick={() => { setError(''); setStep('PROFILE'); }} disabled={isLoading} className="w-full text-center text-sm font-bold text-haven-red hover:text-haven-red/80 disabled:opacity-50">
+            <button type="button" onClick={() => { setError(''); setRegEmail(normalizeEmailInput(identifier).trim()); setRegPhone(''); setStep('PROFILE'); }} disabled={isLoading} className="w-full text-center text-sm font-bold text-haven-red hover:text-haven-red/80 disabled:opacity-50">
               Créer un compte Haven
             </button>
             <button type="button" onClick={() => setStep('IDENTIFIER')} className="w-full text-center text-sm font-bold text-haven-stone hover:text-haven-ink">
@@ -364,8 +371,9 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleProfileSubmit} className="space-y-6">
             <div className="space-y-1">
               <h3 className="text-xl font-heading font-normal text-haven-ink">Créez votre compte Haven</h3>
-              <p className="text-sm text-haven-stone">Complétez vos informations pour vous inscrire avec {identifier}.</p>
+              <p className="text-sm text-haven-stone">{invitedSignup ? 'Vous avez été invité : votre code est déjà enregistré ci-dessous.' : 'Complétez vos informations pour créer votre compte.'}</p>
             </div>
+            {invitedSignup && sponsorCode && <InvitationBanner code={sponsorCode} />}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="block text-[11px] font-bold text-haven-stone ml-1">Prénom</label>
@@ -387,20 +395,21 @@ export const LoginPage: React.FC = () => {
               <BirthDateInput value={birthDate} onChange={setBirthDate} />
             </div>
             <div className="space-y-2">
-              <label className="block text-[11px] font-bold text-haven-stone ml-1">
-                {identifier.includes('@') ? 'Numéro de téléphone' : 'Adresse Email'}
-              </label>
+              <label htmlFor="registration-email" className="block text-[11px] font-bold text-haven-stone ml-1">Adresse e-mail</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300">
-                  {identifier.includes('@') ? <Phone size={18} /> : <Mail size={18} />}
-                </div>
-                <input 
-                  type={identifier.includes('@') ? 'tel' : 'email'} 
-                  required value={otherContact} onChange={(e) => setOtherContact(identifier.includes('@') ? e.target.value : normalizeEmailInput(e.target.value))}
-                  autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={identifier.includes('@') ? 'tel' : 'email'}
-                  placeholder={identifier.includes('@') ? '+33 6...' : 'email@example.com'}
-                  className="w-full pl-12 pr-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm"
-                />
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={18} aria-hidden="true" />
+                <input id="registration-email" type="email" required value={regEmail} onChange={(e) => setRegEmail(normalizeEmailInput(e.target.value))}
+                  autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="email" placeholder="email@example.com"
+                  className="w-full pl-12 pr-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="registration-phone" className="block text-[11px] font-bold text-haven-stone ml-1">Numéro de téléphone</label>
+              <div className="relative">
+                <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={18} aria-hidden="true" />
+                <input id="registration-phone" type="tel" required value={regPhone} onChange={(e) => setRegPhone(e.target.value)}
+                  autoComplete="tel" placeholder="+33 6..."
+                  className="w-full pl-12 pr-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm" />
               </div>
             </div>
             <div className="space-y-2">
@@ -422,14 +431,21 @@ export const LoginPage: React.FC = () => {
                 value={passwordConfirmation} onChange={e => setPasswordConfirmation(e.target.value)}
                 className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm" />
             </div>
-            <div className="space-y-2">
-              <label htmlFor="registration-sponsor-code" className="block text-[11px] font-bold text-haven-stone ml-1">Code de parrainage ou d’apporteur (facultatif)</label>
-              <input id="registration-sponsor-code" type="text" value={sponsorCode} maxLength={24} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                onChange={e => { const value = e.target.value.toUpperCase(); setSponsorCode(value); savePendingCode(value); }}
-                placeholder="PARRAIN-… ou APPORT-…" aria-describedby="registration-sponsor-code-help"
-                className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-100 outline-none focus:border-haven-navy text-sm font-mono" />
-              <p id="registration-sponsor-code-help" className="text-xs text-haven-stone">Une personne vous a recommandé Haven ? Saisissez son code maintenant : il ne pourra plus être ajouté après la création du compte.</p>
-            </div>
+            {/* Without an invitation the code stays folded away; it opens on click (Paul, 18 December 2026). */}
+            <details open={Boolean(invitationCode || readPendingCode())} className="group rounded-2xl border border-gray-100 bg-gray-50">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-haven-ink [&::-webkit-details-marker]:hidden">
+                Vous avez un code de parrainage ou d’apporteur ?
+                <ChevronDown size={18} className="shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="space-y-2 px-4 pb-4">
+                <label htmlFor="registration-sponsor-code" className="block text-[11px] font-bold text-haven-stone ml-1">Code de parrainage ou d’apporteur (facultatif)</label>
+                <input id="registration-sponsor-code" type="text" value={sponsorCode} maxLength={24} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                  onChange={e => { const value = e.target.value.toUpperCase(); setSponsorCode(value); savePendingCode(value); }}
+                  placeholder="PARRAIN-… ou APPORT-…" aria-describedby="registration-sponsor-code-help"
+                  className="w-full px-4 py-3 bg-white rounded-xl border border-gray-200 outline-none focus:border-haven-navy text-sm font-mono" />
+                <p id="registration-sponsor-code-help" className="text-xs text-haven-stone">Une personne vous a recommandé Haven ? Saisissez son code maintenant : il ne pourra plus être ajouté après la création du compte.</p>
+              </div>
+            </details>
             <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-2xl border border-gray-100">
               <input 
                 type="checkbox" id="marketing" checked={marketingOptIn} onChange={(e) => setMarketingOptIn(e.target.checked)}
@@ -440,6 +456,7 @@ export const LoginPage: React.FC = () => {
               </label>
             </div>
             <Button type="submit" fullWidth size="lg" disabled={isLoading}>{isLoading ? <Loader2 className="animate-spin" /> : 'Créer mon compte'}</Button>
+            {invitedSignup && <button type="button" onClick={() => { setError(''); setInvitedSignup(false); setStep('IDENTIFIER'); }} className="w-full min-h-11 text-center text-sm font-bold text-haven-stone hover:text-haven-ink">J’ai déjà un compte : me connecter</button>}
             {/* Information owed at collection time (GDPR art. 13). */}
             <p className="text-[11px] leading-relaxed text-haven-stone">
               Haven utilise vos informations pour créer votre compte, vérifier votre identité et gérer vos réservations et paiements. Elles ne sont jamais vendues. Vous pouvez les télécharger ou supprimer votre compte à tout moment depuis « Mon compte ». <Link to="/cookies" className="underline">Cookies et mesure d’audience</Link>{privacyPublished && <> · <Link to="/legal/politique-de-confidentialite" className="underline">Politique de confidentialité</Link></>}.
@@ -453,7 +470,7 @@ export const LoginPage: React.FC = () => {
             <div className="text-center space-y-2">
               <div className="w-16 h-16 bg-green-50 rounded-2xl flex items-center justify-center text-green-600 mx-auto"><Phone size={30} /></div>
               <h3 className="text-xl font-heading font-normal text-haven-ink">Connexion par SMS</h3>
-              <p className="text-sm text-haven-stone">Saisissez le code envoyé par SMS au <strong>{identifier.includes('@') ? normalizePhone(otherContact) : identifier}</strong>.</p>
+              <p className="text-sm text-haven-stone">Saisissez le code envoyé par SMS au <strong>{identifier.includes('@') ? normalizePhone(regPhone) : identifier}</strong>.</p>
             </div>
             <input
               type="text" inputMode="numeric" autoComplete="one-time-code" required
@@ -559,7 +576,7 @@ export const LoginPage: React.FC = () => {
                 <ArrowLeft size={20} />
               </button>
               <h2 className="text-base font-bold text-haven-ink">
-                {initialRole === UserRole.OWNER ? 'Connectez-vous pour préparer votre annonce' : 'Connexion ou inscription'}
+                {step === 'PROFILE' ? 'Inscription' : initialRole === UserRole.OWNER ? 'Connectez-vous pour préparer votre annonce' : 'Connexion ou inscription'}
               </h2>
             </div>
 
@@ -630,3 +647,22 @@ export const LoginPage: React.FC = () => {
     </div>
   );
 };
+
+/** What the invitation gives, shown at the top of the sign-up form (amounts in force, read from the server). */
+function InvitationBanner({ code }: { code: string }) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/sponsorship/terms').then(response => response.ok ? response.json() : null).then(terms => {
+      if (!active || !terms) return;
+      const reward = terms.tenant as { kind: 'PERCENT' | 'AMOUNT'; value: number };
+      const value = reward.kind === 'PERCENT' ? `${reward.value} % des frais Haven` : `${(reward.value / 100).toLocaleString('fr-FR')} € sur les frais Haven`;
+      setText(code.startsWith('PARRAIN-') ? `Votre avantage : ${value} sur une prochaine réservation.` : 'Vous avez été recommandé par un membre Haven.');
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [code]);
+  return <div className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-900" role="status">
+    <p className="font-bold">Code {code} appliqué</p>
+    {text && <p className="mt-1">{text}</p>}
+  </div>;
+}

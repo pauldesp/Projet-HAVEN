@@ -12,7 +12,7 @@ const text = (value: unknown) => typeof value === 'string' ? value : '';
 /** Reads only what is waiting (narrow queries), never whole collections of finished records. */
 export async function loadInboxSources(db: Firestore): Promise<InboxSources> {
   const pending = (name: string, field: string, values: string[]) => db.collection(name).where(field, 'in', values).get();
-  const [listings, members, reports, contacts, incidents, claims, installments, transfers, taxes, mails, errors, supportCases] = await Promise.all([
+  const [listings, members, reports, contacts, incidents, claims, installments, transfers, taxes, mails, errors, supportCases, payoutRequests] = await Promise.all([
     pending('listings', 'status', ['PENDING']),
     pending('users', 'status', ['PENDING']),
     pending('reports', 'status', ['NEW', 'INVESTIGATING', 'WAITING_OWNER']),
@@ -25,6 +25,7 @@ export async function loadInboxSources(db: Firestore): Promise<InboxSources> {
     pending('reservation_mail_outbox', 'status', ['REVIEW_REQUIRED']),
     pending('error_reports', 'status', ['OPEN']),
     pending('support_cases', 'status', ['OPEN', 'IN_PROGRESS', 'WAITING_MEMBER']),
+    pending('introducer_payout_requests', 'status', ['OPEN']),
   ]);
   const listingTitles = new Map(listings.docs.map(doc => [doc.id, text(doc.data().title)]));
   const titleOf = async (listingId: string) => listingTitles.get(listingId) || text((await db.collection('listings').doc(listingId).get()).data()?.title) || 'Logement';
@@ -42,6 +43,7 @@ export async function loadInboxSources(db: Firestore): Promise<InboxSources> {
     taxRequests: await Promise.all(taxes.docs.map(async doc => ({ ownerId: doc.id, name: await ownerName(doc.id), deadlineAt: text(doc.data().deadlineAt) }))),
     mailsToCheck: mails.size,
     openErrors: errors.size,
+    payoutRequests: await Promise.all(payoutRequests.docs.map(async doc => ({ introducerId: doc.id, name: await ownerName(doc.id), amountCents: Number(doc.data().amountCents) || 0, requestedAt: text(doc.data().requestedAt) }))),
     supportAlerts: supportCases.docs.map(doc => doc.data()).filter(file => file.source === 'FRAUD' || file.escalation).map(file => ({ id: String(file.id), number: String(file.number), title: String(file.title), fraud: file.source === 'FRAUD', at: String(file.escalation?.at || file.openedAt) })),
   };
 }

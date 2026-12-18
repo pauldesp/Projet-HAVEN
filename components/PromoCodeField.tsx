@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../services/serverApi';
-import { rewardOnFee } from '../services/sponsorship';
+import { estimateDiscount } from '../services/sponsorship';
 
 /**
  * Lot 8: promo code or referral code, and the member's credit. Only an estimate here: the server applies the
  * discount when the booking is created, always on Haven's fee (the owner's share never changes).
  */
 export type PromoQuote = { discountCents: number; label: string };
-type Check = { ok: boolean; message: string; creditCents: number; percentReward?: number; kind?: 'PERCENT' | 'AMOUNT'; value?: number; referral?: boolean };
+type Check = { ok: boolean; message: string; creditCents: number; percentReward?: number; amountRewards?: number[]; legacyCents?: number; kind?: 'PERCENT' | 'AMOUNT'; value?: number; referral?: boolean };
 
 export function PromoCodeField({ feeCents, value, onChange, onQuote }: { feeCents: number; value: string; onChange: (code: string) => void; onQuote: (quote: PromoQuote | null) => void }) {
   const [draft, setDraft] = useState(value);
@@ -25,13 +25,11 @@ export function PromoCodeField({ feeCents, value, onChange, onQuote }: { feeCent
   useEffect(() => { void run(''); }, []);
   useEffect(() => {
     if (!check) { onQuote(null); return; }
-    // Same order as the server: the code (promo or referral), then credits, then one percentage reward.
-    const codeCents = check.ok && check.kind ? rewardOnFee({ kind: check.kind, value: check.value || 0 }, feeCents) : 0;
-    const creditCents = Math.min(feeCents - codeCents, Math.max(0, check.creditCents));
-    const percentCents = check.percentReward ? Math.min(feeCents - codeCents - creditCents, Math.round((feeCents - codeCents) * check.percentReward / 100)) : 0;
-    const total = codeCents + creditCents + percentCents;
+    // Same order and rules as the server: the code (promo, or referral when Haven's fee covers it), then rewards.
+    const estimate = estimateDiscount(feeCents, check.ok && check.kind ? { kind: check.kind, value: check.value || 0, referral: check.referral } : null,
+      check.amountRewards || [], check.legacyCents ?? (check.amountRewards ? 0 : check.creditCents), check.percentReward || 0);
     const codeLabel = check.referral ? 'Parrainage' : 'Code promo';
-    onQuote(total ? { discountCents: total, label: codeCents && (creditCents || percentCents) ? `${codeLabel} et récompenses` : codeCents ? codeLabel : 'Récompenses Haven' } : null);
+    onQuote(estimate.totalCents ? { discountCents: estimate.totalCents, label: estimate.codeCents && estimate.creditCents ? `${codeLabel} et récompenses` : estimate.codeCents ? codeLabel : 'Récompenses Haven' } : null);
   }, [check, feeCents]);
   return <div className="space-y-1 pt-2">
     <div className="flex gap-2">

@@ -17,4 +17,5 @@ export function savePendingCode(code: string) {
   try { if (cleanSponsorCode(code)) sessionStorage.setItem(PENDING_CODE_KEY, cleanSponsorCode(code)); else sessionStorage.removeItem(PENDING_CODE_KEY); } catch { /* the code can still be added in Mon compte */ }
 }
 export function clearPendingCode() { try { sessionStorage.removeItem(PENDING_CODE_KEY); } catch { /* nothing to clear */ } }
-export const shareLink = (origin: string, code: string) => `${origin}/#/login?code=${encodeURIComponent(code)}`;
+/** Invitation link: opens the sign-up form directly with the code; an introducer's link signs up an owner. */
+export const shareLink = (origin: string, code: string) => `${origin}/#/inscription?code=${encodeURIComponent(code)}${code.startsWith('APPORT-') ? '&role=OWNER' : ''}`;

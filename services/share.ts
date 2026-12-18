@@ -45,7 +45,8 @@ export async function shareOrCopy(
     }
   }
 
-  const text = data.url || '';
+  // Without a link, the text itself is copied (an invitation message already contains its link).
+  const text = data.url || data.text || '';
   if (browserNavigator.clipboard) {
     try {
       await browserNavigator.clipboard.writeText(text);

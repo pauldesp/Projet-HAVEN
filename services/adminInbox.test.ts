@@ -38,3 +38,14 @@ it('lists recent events newest first, once each, with their acknowledgement', ()
   assert.deepEqual(items.map(item => item.id), ['REPORT_R1', 'CONTACT_C1']);
   assert.equal(items[1].acknowledged?.by, 'Paul');
 });
+
+it('demande de paiement d’un apporteur : tâche et notification pour les Finances', () => {
+  const sources = { listingsToReview: [], membersToReview: [], reports: [], contacts: [], incidents: [], claims: [], failedInstallments: [], transfersToReview: [], taxRequests: [], mailsToCheck: 0, openErrors: 0,
+    payoutRequests: [{ introducerId: 'u1', name: 'David Noir', amountCents: 6250, requestedAt: new Date().toISOString() }] };
+  const tasks = buildTasks(sources, 'FINANCES');
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].section, 'SPONSORSHIP');
+  assert.match(tasks[0].title, /62,50/);
+  assert.equal(buildTasks(sources, 'CONTENU').length, 0);
+  assert.match(buildNotifications(sources, 'PRINCIPAL', new Map())[0].title, /David Noir demande le paiement/);
+});

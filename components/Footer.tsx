@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import { Logo } from './Logo';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -94,8 +95,11 @@ export const Footer: React.FC = () => {
             {legalLinks.map(doc => <Link key={doc.id} to={`/legal/${doc.id}`} className="inline-flex min-h-11 items-center hover:text-white">{shortLegalTitle(doc)}</Link>)}
             <Link to="/cookies" className="inline-flex min-h-11 items-center hover:text-white">Cookies</Link>
           </nav>
-          {/* The team's sign-in stays at /#/admin/login, no longer linked from the public footer (point 34). */}
-          <span>© {new Date().getFullYear()} Haven</span>
+          {/* Team access kept in the footer for now (Paul, 18 December 2026), discreet; also reachable at /#/admin/login. */}
+          <div className="flex items-center justify-between gap-6 md:justify-end">
+            <span>© {new Date().getFullYear()} Haven</span>
+            <Link to="/admin/login" className="inline-flex min-h-11 items-center gap-1 text-white/70 hover:text-white">{t('footer.admin')}<ArrowRight size={13} aria-hidden="true" /></Link>
+          </div>
         </div>
       </div>
     </footer>

@@ -30,3 +30,9 @@ test('un presse-papiers refusé passe aussi par la copie de secours', async () =
 test('le partage reste indisponible si toutes les solutions échouent', async () => {
   assert.equal(await shareOrCopy(data, {}, noFallback), 'unavailable');
 });
+
+test('sans lien, le texte du message est copié (message d’invitation)', async () => {
+  let copiedText = '';
+  assert.equal(await shareOrCopy({ title: 'Haven', text: 'Salut, voici mon lien https://haven.test/x' }, {}, text => { copiedText = text; return true; }), 'copied');
+  assert.equal(copiedText, 'Salut, voici mon lien https://haven.test/x');
+});

@@ -92,6 +92,11 @@ const BecomeOwner = lazy(() => import('./pages/BecomeOwner').then(module => ({ d
 const OwnerSimulator = lazy(() => import('./pages/OwnerSimulator').then(module => ({ default: module.OwnerSimulator })));
 const ReferralPage = lazy(() => import('./pages/SponsorshipPages').then(module => ({ default: module.ReferralPage })));
 const IntroducerPage = lazy(() => import('./pages/SponsorshipPages').then(module => ({ default: module.IntroducerPage })));
+const RecommendationsHub = lazy(() => import('./pages/RecommendationsPages').then(module => ({ default: module.RecommendationsHub })));
+const ReferralInvitePage = lazy(() => import('./pages/RecommendationsPages').then(module => ({ default: module.ReferralInvitePage })));
+const ReferralFollowPage = lazy(() => import('./pages/RecommendationsPages').then(module => ({ default: module.ReferralFollowPage })));
+const IntroducerInvitePage = lazy(() => import('./pages/RecommendationsPages').then(module => ({ default: module.IntroducerInvitePage })));
+const IntroducerFollowPage = lazy(() => import('./pages/RecommendationsPages').then(module => ({ default: module.IntroducerFollowPage })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then(module => ({ default: module.HelpPage })));
 const TrustAndSafetyPage = lazy(() => import('./pages/TrustAndSafetyPage').then(module => ({ default: module.TrustAndSafetyPage })));
 const CookiePolicyPage = lazy(() => import('./pages/CookiePolicyPage').then(module => ({ default: module.CookiePolicyPage })));
@@ -186,6 +191,7 @@ const AppContent: React.FC = () => {
           <Route path="/admin/governance" element={<ProtectedRoute roles={[UserRole.ADMIN]}><AdminSecurityGate><AdminGovernancePage /></AdminSecurityGate></ProtectedRoute>} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/inscription" element={<LoginPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/messages/:bookingId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
           <Route path="/support" element={<ProtectedRoute><SupportRequests /></ProtectedRoute>} />
@@ -200,6 +206,12 @@ const AppContent: React.FC = () => {
           <Route path="/simulateur-proprietaire" element={<OwnerSimulator />} />
           <Route path="/parrainage" element={<ReferralPage />} />
           <Route path="/apporteur" element={<IntroducerPage />} />
+          {/* « Recommander Haven » (18 December 2026): referral and introducer space, like a banking app. */}
+          <Route path="/recommandations" element={<ProtectedRoute><RecommendationsHub /></ProtectedRoute>} />
+          <Route path="/recommandations/parrainage" element={<ProtectedRoute><ReferralInvitePage /></ProtectedRoute>} />
+          <Route path="/recommandations/parrainage/suivi" element={<ProtectedRoute><ReferralFollowPage /></ProtectedRoute>} />
+          <Route path="/recommandations/apport" element={<ProtectedRoute><IntroducerInvitePage /></ProtectedRoute>} />
+          <Route path="/recommandations/apport/suivi" element={<ProtectedRoute><IntroducerFollowPage /></ProtectedRoute>} />
           {/* Former FAQ and help centre, merged into one page. */}
           <Route path="/faq" element={<Navigate to="/help" replace />} />
           <Route path="/help" element={<HelpPage />} />

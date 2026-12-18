@@ -1,5 +1,4 @@
 import { AccountGrowth } from '../components/AccountGrowth';
-import { AccountSponsorship } from '../components/AccountSponsorship';
 import { useLanguage } from '../contexts/LanguageContext';
 import { AccountPersonalDetails } from '../components/AccountPersonalDetails';
 import { AccountResidence } from '../components/AccountResidence';
@@ -7,7 +6,7 @@ import { AccountDocuments } from '../components/AccountDocuments';
 import { AccountPrivacy } from '../components/AccountPrivacy';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LockKeyhole, ShieldCheck } from 'lucide-react';
+import { ChevronRight, Gift, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { AccountStatusOverlay } from '../components/AccountStatusOverlay';
 import { isAccountVerificationComplete, isVerificationPending } from '../services/profileVerification';
@@ -54,7 +53,12 @@ export function AccountPage() {
       <button type="button" disabled={sending || resetSent} onClick={() => void resetPassword()} className="mt-4 rounded-xl border border-gray-200 px-5 py-3 text-sm font-bold text-haven-ink disabled:opacity-50">{sending ? tr("Envoi…") : resetSent ? tr("Demande envoyée") : tr("Modifier mon mot de passe")}</button>
       {message && <p role="status" className="mt-3 text-sm text-gray-600">{tr(message)}</p>}
     </section>
-    <AccountSponsorship />
+    {/* Referral and introducers have their own space (18 December 2026): one entry here. */}
+    <Link to="/recommandations" className="flex min-h-16 items-center gap-4 rounded-3xl border border-gray-100 bg-white p-6 shadow-soft hover:bg-haven-sand/60 md:p-8">
+      <Gift size={22} className="shrink-0 text-haven-red" aria-hidden="true" />
+      <span className="min-w-0 flex-1"><span className="block font-heading text-xl font-normal text-haven-ink">{tr("Parrainage et apport d’affaires")}</span><span className="mt-1 block text-sm text-gray-600">{tr("Invitez vos proches, recommandez un propriétaire, suivez vos récompenses et vos gains.")}</span></span>
+      <ChevronRight size={20} className="shrink-0 text-gray-500" aria-hidden="true" />
+    </Link>
     <AccountGrowth />
     <AccountPrivacy />
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-haven-navy p-6 text-white"><div><h2 className="font-bold">{tr("Votre présentation aux autres membres")}</h2><p className="mt-1 text-sm text-white/75">{tr("Prénom, âge, activité et centres d’intérêt.")}</p></div><Link to={`/profile/${currentUser.id}`} className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-haven-ink">{tr("Voir mon profil public")}</Link></div>

@@ -32,6 +32,7 @@ function memoryDb() {
     set: async (value: any, options?: { merge?: boolean }) => write(path, value, Boolean(options?.merge)),
     create: async (value: any) => { if (data.has(path)) throw Object.assign(new Error('exists'), { code: 6 }); write(path, value, false); },
     update: async (value: any) => { if (!data.has(path)) throw new Error('missing'); write(path, value, true); },
+    delete: async () => { data.delete(path); },
   });
   const query = (name: string, filters: [string, string, unknown][]): any => ({
     where: (field: string, op: string, value: unknown) => query(name, [...filters, [field, op, value]]),
@@ -106,7 +107,7 @@ test('parrainage : réduction du filleul à la réservation, récompense du parr
 
   store(data, 'b1', { platformFee: 14, discount: quote });
   await sponsorship.onPaid('b1');
-  assert.equal(data.get('referral_links/filleul').bookingId, 'b1');
+  assert.equal(data.get('referral_links/filleul').usedBookingId, 'b1');
   assert.equal([...data.keys()].filter(key => key.startsWith('member_rewards/')).length, 0, 'rien au paiement');
   await sponsorship.onArrival('b1');
   assert.equal([...data.keys()].filter(key => key.startsWith('member_rewards/')).length, 0, 'rien sans état des lieux d’entrée');
@@ -119,14 +120,15 @@ test('parrainage : réduction du filleul à la réservation, récompense du parr
   assert.ok(rewards[0].expiresAt > new Date(Date.now() + 360 * 86_400_000).toISOString(), 'valable 12 mois');
   assert.equal(mails(), 1);
 
-  // The sponsor's next booking uses the reward, and only what is used is taken.
-  const next = await quoteFor(db, sponsorship, 'sponsor', '', 1500);
-  assert.equal(next.totalCents, 1500);
-  store(data, 'b2', { tenantId: 'sponsor', platformFee: 0, discount: next });
+  // The sponsor's 25 € waits for a booking whose Haven fee covers it (15 € is not enough), then is used whole.
+  assert.equal((await quoteFor(db, sponsorship, 'sponsor', '', 1500)).totalCents, 0);
+  const next = await quoteFor(db, sponsorship, 'sponsor', '', 3000);
+  assert.equal(next.totalCents, 2500);
+  store(data, 'b2', { tenantId: 'sponsor', platformFee: 5, discount: next });
   await sponsorship.onPaid('b2');
-  const left = [...data.entries()].find(([key]) => key.startsWith('member_rewards/'))![1];
-  assert.equal(left.remainingCents, 1000);
-  assert.equal(left.usedAt, undefined);
+  const used = [...data.entries()].find(([key]) => key.startsWith('member_rewards/'))![1];
+  assert.equal(used.remainingCents, 0);
+  assert.ok(used.usedAt);
 });
 
 test('un seul code : un code promo remplace la réduction de parrainage ; pas de parrainage après un premier séjour', async () => {
@@ -175,16 +177,30 @@ test('apporteur : part des frais gardés après l’arrivée, pendant la durée 
   assert.equal(mine.introducer.dueCents, 400);
   assert.equal(mine.introducer.payoutNeeded, true);
   assert.equal(mine.introducer.owners[0].name, 'Claire');
+  // Asking to be paid: bank details first, then one request at a time.
+  await assert.rejects(sponsorship.requestPayout('owner'), /pas encore de gains/);
+  await assert.rejects(sponsorship.requestPayout('introducer'), /coordonnées bancaires/);
   await assert.rejects(sponsorship.savePayoutDetails('introducer', { status: 'PARTICULIER', holder: 'David Noir', iban: 'FR76 0000' }), /IBAN/);
   await assert.rejects(sponsorship.savePayoutDetails('introducer', { status: 'PROFESSIONNEL', holder: 'David Noir', iban: 'FR76 3000 6000 0112 3456 7890 189', siret: '123' }), /SIRET/);
   const saved = await sponsorship.savePayoutDetails('introducer', { status: 'PARTICULIER', holder: 'David Noir', iban: 'FR76 3000 6000 0112 3456 7890 189' });
   assert.equal(saved.iban, 'FR76 •••• 0189');
 
+  const request = await sponsorship.requestPayout('introducer');
+  assert.equal(request.amountCents, 400);
+  await assert.rejects(sponsorship.requestPayout('introducer'), /déjà en cours/);
+  assert.equal((await sponsorship.mine('introducer')).introducer.payoutRequest?.amountCents, 400);
   const overview = await sponsorship.overview();
+  assert.deepEqual(overview.payoutRequests.map(item => [item.introducer.name, item.amountCents, item.hasPayout]), [['David Noir', 400, true]]);
   assert.equal(overview.statements.length, 1);
-  assert.equal(overview.statements[0].payable, false, 'sous le seuil de 50 €');
-  await sponsorship.markStatementPaid(admin, 'introducer', earning.month);
-  assert.equal(data.get('introducer_earnings/s1').status, 'PAID');
+  assert.equal(overview.statements[0].cents, 400, 'aucun montant minimum');
+  await assert.rejects(sponsorship.markStatementPaid(admin, 'introducer', earning.month, '2999-01-01'), /Date du virement/);
+  await sponsorship.markStatementPaid(admin, 'introducer', earning.month, today, 'VIR-2027-001');
+  assert.deepEqual([data.get('introducer_earnings/s1').status, data.get('introducer_earnings/s1').paidOn, data.get('introducer_earnings/s1').paidReference], ['PAID', today, 'VIR-2027-001']);
+  assert.equal(data.get('introducer_payout_requests/introducer').status, 'PAID', 'la demande est close une fois tout payé');
+  assert.equal((await sponsorship.mine('introducer')).introducer.payoutRequest, null);
+  const after = await sponsorship.overview();
+  assert.deepEqual(after.payments.map(item => [item.cents, item.paidOn, item.reference, item.introducer.name]), [[400, today, 'VIR-2027-001', 'David Noir']]);
+  assert.deepEqual((await sponsorship.mine('introducer')).introducer.payments, [{ month: earning.month, cents: 400, paidOn: today }]);
   await assert.rejects(sponsorship.markStatementPaid(admin, 'introducer', earning.month), /Rien à payer/);
 });
 
@@ -199,4 +215,94 @@ test('code apporteur seulement pour un nouveau compte sans annonce ; rattachemen
   await sponsorship.adminAttachOwner(admin, 'claire@example.com', introducer);
   assert.equal(data.get('introducer_links/owner').source, 'ADMIN');
   await assert.rejects(sponsorship.adminAttachOwner(admin, 'david@example.com', introducer), /lui-même/);
+});
+
+test('campagnes et versions supprimables ; ce qui est déjà enregistré pour un filleul ou un propriétaire ne change pas', async () => {
+  const { sponsorship, data } = setup();
+  await sponsorship.saveCampaign(admin, { name: 'Rentrée', startsAt: today, endsAt: inAYear, tenant: { kind: 'AMOUNT', value: 3000 }, sponsor: { kind: 'AMOUNT', value: 3000 } });
+  const { referral, introducer } = await sponsorship.ensureCodes('sponsor');
+  await sponsorship.attachCode('filleul', referral);
+  await sponsorship.saveTerms(admin, { ratePercent: 20, durationMonths: 6, effectiveFrom: today });
+  await sponsorship.attachCode('owner', introducer);
+  const overview = await sponsorship.overview();
+  const campaignId = overview.campaigns[0].id, termsId = overview.terms[0].id;
+  assert.equal(overview.campaignStates[campaignId], 'CURRENT');
+  assert.equal(overview.termsStates[termsId], 'CURRENT');
+  await sponsorship.deleteCampaign(admin, campaignId);
+  await sponsorship.deleteTerms(admin, termsId);
+  const after = await sponsorship.overview();
+  assert.equal(after.campaigns.length, 0);
+  assert.equal(after.current.id, 'default');
+  assert.equal(after.currentTerms.ratePercent, 10);
+  assert.deepEqual(data.get('referral_links/filleul').tenant, { kind: 'AMOUNT', value: 3000 });
+  assert.equal(data.get('introducer_links/owner').ratePercent, 20);
+  await assert.rejects(sponsorship.deleteCampaign(admin, campaignId), /introuvable/);
+});
+
+test('campagne sans date de fin : en vigueur sans limite, remplacée par une campagne plus récente, arrêtable', async () => {
+  const { sponsorship } = setup();
+  await sponsorship.saveCampaign(admin, { name: 'Permanente', startsAt: today, noEnd: true, tenant: { kind: 'AMOUNT', value: 2500 }, sponsor: { kind: 'AMOUNT', value: 2500 } });
+  let overview = await sponsorship.overview();
+  const permanent = overview.campaigns[0];
+  assert.equal(permanent.endsAt, '9999-12-31');
+  assert.equal(overview.current.id, permanent.id);
+  assert.equal((await sponsorship.publicTerms()).campaignEndsAt, null, 'aucune date de fin affichée au public');
+  // A more aggressive campaign for a few weeks takes over, then the permanent one applies again.
+  await sponsorship.saveCampaign(admin, { name: 'Coup de pouce', startsAt: today, endsAt: inAYear, tenant: { kind: 'AMOUNT', value: 5000 }, sponsor: { kind: 'AMOUNT', value: 5000 } });
+  overview = await sponsorship.overview();
+  assert.equal(overview.current.name, 'Coup de pouce');
+  assert.equal(overview.campaignStates[permanent.id], 'REPLACED');
+  await sponsorship.deleteCampaign(admin, overview.current.id);
+  assert.equal((await sponsorship.overview()).current.id, permanent.id);
+  await sponsorship.endCampaign(admin, permanent.id);
+  assert.equal((await sponsorship.overview()).current.id, 'default');
+});
+
+test('filleul : réduction gardée tant que les frais Haven ne la couvrent pas, puis appliquée à la réservation suivante', async () => {
+  const { sponsorship, data, db } = setup();
+  await sponsorship.saveCampaign(admin, { name: 'Dix euros', startsAt: today, noEnd: true, tenant: { kind: 'AMOUNT', value: 1000 }, sponsor: { kind: 'AMOUNT', value: 1000 } });
+  const { referral } = await sponsorship.ensureCodes('sponsor');
+  await sponsorship.attachCode('filleul', referral);
+  const small = await quoteFor(db, sponsorship, 'filleul', '', 800);
+  assert.deepEqual([small.referralSponsorId, small.totalCents], [undefined, 0], '8 € de frais : la réduction de 10 € attend');
+  store(data, 'short', { platformFee: 8 });
+  await sponsorship.onPaid('short');
+  assert.equal(data.get('referral_links/filleul').usedBookingId, undefined);
+  const bigger = await quoteFor(db, sponsorship, 'filleul', '', 1800);
+  assert.deepEqual([bigger.referralSponsorId, bigger.referralCents, bigger.totalCents], ['sponsor', 1000, 1000]);
+  store(data, 'long', { platformFee: 8, discount: bigger });
+  await sponsorship.onPaid('long');
+  assert.equal(data.get('referral_links/filleul').usedBookingId, 'long');
+  assert.equal((await quoteFor(db, sponsorship, 'filleul', '', 5000)).totalCents, 0, 'une seule fois');
+  // The sponsor's 10 € waits for a stay whose fee covers it.
+  data.get('bookings/short').checkInReportId = 'in';
+  await sponsorship.onArrival('short');
+  assert.equal((await quoteFor(db, sponsorship, 'sponsor', '', 900)).totalCents, 0);
+  assert.equal((await quoteFor(db, sponsorship, 'sponsor', '', 1200)).totalCents, 1000);
+});
+
+test('boost d’un apporteur après coup : un propriétaire, tous, et ses futurs propriétaires ; gains déjà calculés inchangés', async () => {
+  const { sponsorship, data } = setup();
+  const { introducer } = await sponsorship.ensureCodes('introducer');
+  await sponsorship.attachCode('owner', introducer);
+  store(data, 'before', { checkInReportId: 'in', platformFee: 20 });
+  await sponsorship.onArrival('before');
+  assert.equal(data.get('introducer_earnings/before').cents, 200, '10 % de base');
+  await assert.rejects(sponsorship.boostIntroducer(admin, { introducerId: 'introducer', ownerId: 'owner', ratePercent: 80, durationMonths: 12 }), /50 %/);
+  await sponsorship.boostIntroducer(admin, { introducerId: 'introducer', ownerId: 'owner', ratePercent: 20, durationMonths: 24 });
+  const link = data.get('introducer_links/owner');
+  assert.deepEqual([link.ratePercent, link.durationMonths, link.before], [20, 24, { ratePercent: 10, durationMonths: 12 }]);
+  assert.ok(link.endsAt > new Date(Date.now() + 700 * 86_400_000).toISOString(), 'durée prolongée depuis la 1re réservation');
+  store(data, 'after', { checkInReportId: 'in', platformFee: 20 });
+  await sponsorship.onArrival('after');
+  assert.equal(data.get('introducer_earnings/after').cents, 400);
+  assert.equal(data.get('introducer_earnings/before').cents, 200, 'inchangé');
+  // Future owners of this introducer get the boost too.
+  await sponsorship.boostIntroducer(admin, { introducerId: 'introducer', allOwners: true, future: true, ratePercent: 15, durationMonths: 18 });
+  await sponsorship.attachCode('newcomer', introducer);
+  assert.deepEqual([data.get('introducer_links/newcomer').ratePercent, data.get('introducer_links/newcomer').durationMonths], [15, 18]);
+  assert.equal(data.get('introducer_links/owner').ratePercent, 15);
+  assert.equal((await sponsorship.mine('introducer')).introducer.terms.ratePercent, 15);
+  await sponsorship.removeIntroducerOverride(admin, 'introducer');
+  assert.equal((await sponsorship.mine('introducer')).introducer.terms.ratePercent, 10);
 });

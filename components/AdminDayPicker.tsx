@@ -11,7 +11,8 @@ const keyOf = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}
 const fromKey = (key: string) => new Date(`${key}T12:00:00`);
 const shift = (key: string, days: number) => { const date = fromKey(key); date.setDate(date.getDate() + days); return keyOf(date); };
 
-export function AdminDayPicker({ value, onChange, label = 'Date' }: { value: string; onChange: (value: string) => void; label?: string }) {
+/** `min` / `max` (YYYY-MM-DD, optional) close the days outside the allowed range, for example no transfer in the future. */
+export function AdminDayPicker({ value, onChange, label = 'Date', min, max }: { value: string; onChange: (value: string) => void; label?: string; min?: string; max?: string }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => { const date = fromKey(value); return new Date(date.getFullYear(), date.getMonth(), 1); });
   const box = useRef<HTMLDivElement>(null);
@@ -28,17 +29,19 @@ export function AdminDayPicker({ value, onChange, label = 'Date' }: { value: str
   const first = (view.getDay() + 6) % 7;
   const count = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
   const words = fromKey(value).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const arrow = 'haven-touch-action flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-haven-ink hover:bg-gray-50';
+  const arrow = 'haven-touch-action flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-haven-ink hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-30';
+  const allowed = (key: string) => (!min || key >= min) && (!max || key <= max);
+  const todayAllowed = allowed(today);
 
   return <div ref={box} className="relative">
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-label="Jour précédent" onClick={() => onChange(shift(value, -1))} className={arrow}><ChevronLeft size={16} /></button>
+      <button type="button" aria-label="Jour précédent" disabled={!allowed(shift(value, -1))} onClick={() => onChange(shift(value, -1))} className={arrow}><ChevronLeft size={16} /></button>
       <button type="button" aria-expanded={open} aria-label={`${label} : ${words}`} onClick={() => setOpen(state => !state)}
         className="inline-flex min-h-10 min-w-0 items-center gap-2 rounded-full border border-gray-200 bg-white px-4 text-sm font-semibold text-haven-ink first-letter:uppercase hover:border-haven-navy/40">
         <CalendarDays size={15} className="shrink-0 text-haven-red" aria-hidden="true" /><span className="truncate first-letter:uppercase">{words}</span>
       </button>
-      <button type="button" aria-label="Jour suivant" onClick={() => onChange(shift(value, 1))} className={arrow}><ChevronRight size={16} /></button>
-      {value !== today && <button type="button" onClick={() => onChange(today)} className="text-sm font-semibold text-haven-navy underline">Aujourd’hui</button>}
+      <button type="button" aria-label="Jour suivant" disabled={!allowed(shift(value, 1))} onClick={() => onChange(shift(value, 1))} className={arrow}><ChevronRight size={16} /></button>
+      {value !== today && todayAllowed && <button type="button" onClick={() => onChange(today)} className="text-sm font-semibold text-haven-navy underline">Aujourd’hui</button>}
     </div>
     {open && <div className="absolute left-0 top-full z-20 mt-2 w-[min(20rem,calc(100vw-3rem))] rounded-3xl border border-gray-100 bg-white p-4 shadow-2xl">
       <div className="mb-3 flex items-center justify-between">
@@ -53,9 +56,9 @@ export function AdminDayPicker({ value, onChange, label = 'Date' }: { value: str
           const key = keyOf(new Date(view.getFullYear(), view.getMonth(), index + 1));
           const chosen = key === value;
           return <div key={key} className="flex h-10 items-center justify-center">
-            <button type="button" aria-pressed={chosen} aria-label={fromKey(key).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            <button type="button" aria-pressed={chosen} disabled={!allowed(key)} aria-label={fromKey(key).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
               onClick={() => { onChange(key); setOpen(false); }}
-              className={`relative flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${chosen ? 'scale-110 bg-haven-navy text-white shadow-lg' : `text-gray-700 hover:bg-haven-navy/10 ${key === today ? 'border border-haven-navy/20' : ''}`}`}>
+              className={`relative flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent ${chosen ? 'scale-110 bg-haven-navy text-white shadow-lg' : `text-gray-700 hover:bg-haven-navy/10 ${key === today ? 'border border-haven-navy/20' : ''}`}`}>
               {index + 1}
               {key === today && !chosen && <span aria-hidden="true" className="absolute bottom-1 h-1 w-1 rounded-full bg-haven-navy" />}
             </button>

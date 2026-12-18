@@ -3,7 +3,7 @@ import { UserAvatar } from './UserAvatar';
 import React, { useState, useRef, useEffect } from 'react';
 import { UserRole } from '../types';
 import { Button } from './Button';
-import { Globe, LayoutDashboard, ChevronDown, ArrowRight, LogOut, User as UserIcon, Settings, Shield, MessageSquare, UserRoundCog, ArrowRightLeft } from 'lucide-react';
+import { Globe, LayoutDashboard, ChevronDown, ArrowRight, LogOut, User as UserIcon, Settings, Shield, MessageSquare, UserRoundCog, ArrowRightLeft , Gift } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Logo } from './Logo';
 import { LANGUAGE_CHOICE_ENABLED, useLanguage } from '../contexts/LanguageContext';
@@ -220,6 +220,14 @@ export const Header: React.FC = () => {
                             className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-haven-ink rounded-xl transition-colors"
                           >
                             <Settings size={18} /> {tr("Mon compte")} </Link>
+                        )}
+                        {!isAdmin && (
+                          <Link
+                            to="/recommandations"
+                            onClick={() => setIsUserMenuOpen(false)}
+                            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-haven-ink rounded-xl transition-colors"
+                          >
+                            <Gift size={18} /> {tr("Parrainage")} </Link>
                         )}
                       </div>
 
